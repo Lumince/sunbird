@@ -66,6 +66,10 @@ world with-gateway-send {
    import gateway-send;
 }
 
+world with-spotify {
+   import spotify;
+}
+
 world with-global-shortcuts {
    import global-shortcuts;
 }
@@ -81,6 +85,7 @@ world plugin {
    include with-messages;
    include with-native;
    include with-gateway-send;
+   include with-spotify;
    include with-global-shortcuts;
    export settings-handler;
    export ui-handler;

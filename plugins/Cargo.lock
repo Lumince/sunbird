@@ -77,7 +77,6 @@ dependencies = [
 
 [[package]]
 name = "call-timer"
-version = "0.3.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -721,6 +720,13 @@ dependencies = [
 [[package]]
 name = "spoiler-mode"
 version = "1.4.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "spotify-now-playing"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]

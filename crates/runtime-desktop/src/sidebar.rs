@@ -50,6 +50,7 @@ static COLLAPSED: AtomicBool = AtomicBool::new(false);
 /// What the last publish added past the sidebar for the folder column, as
 /// `f32` bits.
 static PUBLISHED_EXTRA: AtomicU32 = AtomicU32::new(0);
+static LAST_WIDTH: AtomicU32 = AtomicU32::new(0);
 static WIDTH: OnceLock<WidthFn> = OnceLock::new();
 static COLUMN: OnceLock<WidthFn> = OnceLock::new();
 static PUBLISH: OnceLock<PublishFn> = OnceLock::new();
@@ -246,6 +247,12 @@ pub fn ready_for_row() -> bool {
    ready() && HANDLE.get().is_some()
 }
 
+/// The most recent uncollapsed sidebar width in logical pixels, when known.
+pub fn last_width() -> Option<f32> {
+   let bits = LAST_WIDTH.load(Ordering::Acquire);
+   (bits != 0).then(|| f32::from_bits(bits))
+}
+
 unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32 {
    // SAFETY: the getter receives the original arguments.
    let saved = || unsafe { WIDTH.wait()(root, cx) };
@@ -254,14 +261,21 @@ unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32
    };
    let row = crate::rail_row::active();
    let collapsed = collapsed();
+   // The sidebar's own width while it is open, which user panels match.
+   let remember = |width: f32| {
+      if !collapsed && width > 0.0 {
+         LAST_WIDTH.store(width.to_bits(), Ordering::Release);
+      }
+      width
+   };
    let width = match layout {
       // Discord subtracts the rail from the column even under a row.
       Layout::Column if collapsed => return rail_width().unwrap_or_else(saved),
-      Layout::Column if row => return saved() + rail_width().unwrap_or_default(),
-      Layout::Column => return saved(),
+      Layout::Column if row => return remember(saved()) + rail_width().unwrap_or_default(),
+      Layout::Column => return remember(saved()),
       Layout::Publish if collapsed && row => 0.0,
       Layout::Publish if collapsed => rail_width().unwrap_or_else(saved),
-      Layout::Publish => saved(),
+      Layout::Publish => remember(saved()),
    };
    // The channel list subtracts this adjustment from its own rows.
    let extra = if row {

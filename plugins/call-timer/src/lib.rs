@@ -51,11 +51,6 @@ fn format(ms: u64) -> String {
 
 fn drawn(since: u64) -> Panel {
    Panel {
-      image:    None,
-      title:    "In call".to_owned(),
-      subtitle: format(now().saturating_sub(since)),
-      progress: None,
-      buttons:  Vec::new(),
    }
 }
 
@@ -87,7 +82,6 @@ struct CallTimer;
    platform: "desktop",
    grants: [gateway],
    description: "Shows how long you have been in a voice call (Desktop, after a restart)",
-   version: "0.3.0",
    author: "pieter0101",
 )]
 impl Plugin for CallTimer {

@@ -62,6 +62,8 @@ pub use phoenix_runtime::{
    DmSectionMove,
    DmSectionOrder,
    DmSectionSpec,
+   SpotifyRepeat,
+   SpotifyState,
 };
 pub use recorder::Host;
 pub use session::{
