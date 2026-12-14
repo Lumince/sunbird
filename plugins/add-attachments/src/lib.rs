@@ -3,7 +3,10 @@
 // plugins can't open a file picker so the menu row types /attach and discord's
 // own picker does the rest
 
-use std::cell::RefCell;
+use std::{
+   cell::RefCell,
+   collections::HashSet,
+};
 
 use sunbird::plugin::{
    commands::{
@@ -74,6 +77,9 @@ thread_local! {
    // dropping these takes the row and the command back out
    static HELD: RefCell<Option<(Action, Command)>> = const { RefCell::new(None) };
    static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
+   // one upload per message at a time, two at once would each patch from the
+   // same old list and the second one would wipe out the first file
+   static BUSY: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
 // your own normal messages and replies only, voice messages break if you edit
@@ -238,6 +244,8 @@ struct AddAttachments;
    grants: [discord_write, http],
    description: "Adds attachments to messages you already sent",
    version: "1.0.0",
+   // phones send /attach as typed text without a picker so it can't work there yet
+   platform: "desktop",
    author: "proimpacts",
 )]
 impl Plugin for AddAttachments {
@@ -287,7 +295,11 @@ impl Plugin for AddAttachments {
          message: id,
          at: now(),
       }));
-      let _ = insert_composer("/attach ");
+      if let Err(err) = insert_composer("/attach ") {
+         TARGET.take();
+         toast(&format!("Couldn't type /attach: {}", err.name()));
+         return;
+      }
       toast("Press Enter to pick a file");
    }
 
@@ -315,8 +327,14 @@ impl Plugin for AddAttachments {
             }
          })
          .collect();
+      if !BUSY.with_borrow_mut(|busy| busy.insert(target.message)) {
+         toast("Still adding the last file to that message");
+         return Outcome::None;
+      }
       toast("Uploading...");
-      match attach(target, &files).await {
+      let result = attach(target, &files).await;
+      BUSY.with_borrow_mut(|busy| busy.remove(&target.message));
+      match result {
          Ok(()) => toast("Attachment added"),
          Err(why) => toast(&format!("Couldn't add it: {why}")),
       }
