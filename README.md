@@ -143,6 +143,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`spotify-share-commands`](plugins/spotify-share-commands) | Shares your current Spotify track, album or artist with /track, /album and /artist |
 | [`spotify-now-playing`](plugins/spotify-now-playing) | Shows your Spotify track above the account row, with cover art and playback controls (Desktop) |
 | [`taptap`](plugins/taptap) | Double-tap a message to reply, or your own to edit |
+| [`volume-booster`](docs/volume-booster.md) | Extends Phoenix's native voice and Go Live sliders independently up to 1000%. Phoenix keeps each person's levels (Windows x64) |
 
 </details>
 
