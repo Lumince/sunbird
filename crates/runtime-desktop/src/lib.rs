@@ -1565,13 +1565,21 @@ impl Platform for Desktop {
       #[cfg(not(any(x86_desktop, arm64_desktop)))]
       let drawn = None::<u64>;
       let meta = |key| store::meta(&database, key).ok().flatten();
+      let channel = drawn.map(|channel| channel.to_string()).or_else(|| {
+         meta("selected")
+            .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
+            .map(|selected| selected.channel_id)
+      });
+      // The server is the open channel's, from the key Phoenix keeps the
+      // channel under. DMs have none.
+      let guild = channel
+         .as_deref()
+         .and_then(|channel| channel.parse().ok())
+         .and_then(|channel| store::channel_guild_in(&database, channel))
+         .map(|guild| guild.to_string());
       Here {
-         channel: drawn.map(|channel| channel.to_string()).or_else(|| {
-            meta("selected")
-               .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
-               .map(|selected| selected.channel_id)
-         }),
-         guild:   None,
+         channel,
+         guild,
          me:      meta("me")
             .and_then(|raw| serde_json::from_str::<Me>(&raw).ok())
             .map(|me| me.id),
