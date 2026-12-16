@@ -31,6 +31,7 @@ members  = [
   "favorite-emoji-first",
   "fix-embeds",
   "font-changer",
+  "friends-since",
   "game-activity-toggle",
   "gif-names",
   "gif-paste",
