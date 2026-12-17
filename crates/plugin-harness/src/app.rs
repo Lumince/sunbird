@@ -1835,6 +1835,41 @@ impl App {
       RECORDER.looks()
    }
 
+   /// Activities the plugin set on the profile, oldest first; `None` is a
+   /// clear.
+   #[must_use]
+   pub fn activities(&self) -> Vec<Option<serde_json::Value>> {
+      RECORDER.activity()
+   }
+
+   /// Every platform call the plugin made so far, one line each.
+   #[must_use]
+   pub fn trace(&self) -> Vec<String> {
+      self.session.trace()
+   }
+
+   /// Waits up to ten seconds for activities that `matches` accepts.
+   ///
+   /// # Panics
+   ///
+   /// When ten seconds pass without a match.
+   pub fn wait_for_activity(&self, mut matches: impl FnMut(&[Option<serde_json::Value>]) -> bool) {
+      const WAIT: Duration = Duration::from_secs(10);
+      let deadline = Instant::now() + WAIT;
+      loop {
+         let activities = RECORDER.activity();
+         if matches(&activities) {
+            return;
+         }
+         assert!(
+            Instant::now() < deadline,
+            "no matching activity within {WAIT:?}, the plugin called:\n{}",
+            self.session.trace().join("\n")
+         );
+         thread::sleep(POLL);
+      }
+   }
+
    /// The page the plugin has open.
    ///
    /// # Panics

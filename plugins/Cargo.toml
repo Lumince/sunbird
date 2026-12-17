@@ -43,6 +43,7 @@ members  = [
   "message-tags",
   "middle-click-autoscroll",
   "more-quick-reactions",
+  "music-rich-presence",
   "native-titlebar",
   "new-guild-settings",
   "no-accidental-calls",
