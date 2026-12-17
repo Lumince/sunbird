@@ -2222,6 +2222,16 @@ impl App {
          .expect("the plugin settles")
    }
 
+   /// Whether the running build has gateway event `name` registered.
+   ///
+   /// A scenario can return early when a pinned build lacks an optional
+   /// event, then deliver it with [`App::change`] so a handler that refused
+   /// the payload is not mistaken for a missing event.
+   #[must_use]
+   pub fn has_event(&self, name: &str) -> bool {
+      self.session.has_event(name)
+   }
+
    /// Has `caller` start a call in `dm` that rings the account, and tells
    /// whether Discord then rings for it.
    ///

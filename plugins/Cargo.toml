@@ -76,6 +76,7 @@ members  = [
   "silent-typing",
   "spoiler-mode",
   "spotify-now-playing",
+  "spotify-share-commands",
   "spotify-tweaks",
   "stream-codec-selector",
   "taptap",

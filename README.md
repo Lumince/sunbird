@@ -138,6 +138,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`notification-volume`](plugins/notification-volume) | Plays notification, call and other app sounds quieter (Desktop) |
 | [`pin-dms`](plugins/pin-dms) | Pins private channels and group DMs into collapsible colored categories, from the DM header or right-click menus (Desktop) |
 | [`scroll-speed-fix`](plugins/scroll-speed-fix) | Fixes slow mouse wheel scrolling in messages and DMs when Discord is zoomed in (Linux desktop) |
+| [`spotify-share-commands`](plugins/spotify-share-commands) | Shares your current Spotify track, album or artist with /track, /album and /artist |
 | [`spotify-now-playing`](plugins/spotify-now-playing) | Shows your Spotify track above the account row, with cover art and playback controls (Desktop) |
 | [`taptap`](plugins/taptap) | Double-tap a message to reply, or your own to edit |
 
