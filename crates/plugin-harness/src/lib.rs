@@ -29,6 +29,7 @@ pub use app::{
    Keys,
    Message,
    Method,
+   Page,
    Panel,
    Posted,
    Preview,

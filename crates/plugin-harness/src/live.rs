@@ -670,6 +670,7 @@ impl Live<'_> {
 
       let mut report = self.plugins(token)?;
       report.take(probe::probe(shell, token)?);
+      self.dm_header(token, &mut report);
 
       let spot = &self.microcord;
       let link = format!("discord://-/channels/{}/{}", spot.server, spot.channel);
@@ -742,5 +743,23 @@ impl Live<'_> {
 
       report.take(probe::probe(shell, token)?);
       Ok(report)
+   }
+
+   /// The Direct Messages header drew a plugin button, which starts with
+   /// `pin-dms`'s new category button on the Home view the client opens on.
+   fn dm_header(&self, token: &str, report: &mut Report) {
+      let drew = wait("the Direct Messages header's plugin button", DRAWN, || {
+         probe::drawn_slots(self.shell, token)
+            .ok()
+            .flatten()
+            .filter(|slots| slots.contains(&MountSlot::DmHeaderActions))
+      });
+      if drew.is_ok() {
+         report.notes.push("drew dm-header-actions".to_owned());
+      } else {
+         report
+            .failures
+            .push("the Direct Messages header drew no plugin button".to_owned());
+      }
    }
 }

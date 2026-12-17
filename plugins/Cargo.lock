@@ -84,6 +84,7 @@ dependencies = [
 
 [[package]]
 name = "canary"
+version = "0.1.1"
 version = "0.1.0"
 dependencies = [
  "sunbird-sdk",
@@ -510,6 +511,7 @@ dependencies = [
 [[package]]
 name = "pin-dms"
 version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
