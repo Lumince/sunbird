@@ -26,6 +26,7 @@ mod disable_call_idle;
 mod double_click_voice_channel;
 mod edit_users;
 mod emoji_spam;
+mod fake_deafen;
 mod example;
 mod fake_profile_themes;
 mod favorite_anything;

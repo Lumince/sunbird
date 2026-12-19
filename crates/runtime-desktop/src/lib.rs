@@ -1646,6 +1646,7 @@ impl Platform for Desktop {
                .then_some(())
                .ok_or_else(|| LookError::Failed("the CSS sets no supported tokens".to_owned()))
          },
+         Look::ElementRules(css) => elements::add_layer(id, css),
          Look::Fonts { main, mono } => {
             if !gpui_font::is_supported() {
                return Err(LookError::NotOnThisPlatform);
@@ -1662,6 +1663,7 @@ impl Platform for Desktop {
    }
 
    fn drop_look(&self, id: u64) {
+      elements::drop_layer(id);
       looks::release(&looks::Owner::Wasm(id));
       timestamps::release(id);
    }

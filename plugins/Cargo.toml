@@ -23,6 +23,7 @@ members  = [
   "edit-users",
   "emoji-spam",
   "example",
+  "fake-deafen",
   "fake-profile-themes",
   "favorite-anything",
   "fix-embeds",
