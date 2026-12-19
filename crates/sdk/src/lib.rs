@@ -266,6 +266,14 @@ pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
 }
 
+/// The `tweaks.take` name that lets the avatar crop tool zoom up to `percent`
+/// (200 to 1000) on Desktop for Windows, in place of 200. The highest any
+/// plugin holds wins.
+#[must_use]
+pub fn avatar_zoom(percent: u16) -> String {
+   format!("avatar-zoom-{percent}")
+}
+
 /// Percent-encodes `value` as a URL component, leaving RFC 3986 unreserved
 /// bytes unchanged.
 #[must_use]

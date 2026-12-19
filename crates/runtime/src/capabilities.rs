@@ -116,6 +116,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::NativeTitlebar
          | Tweak::QuickReactions(_)
          | Tweak::SoundVolume(_)
+         | Tweak::AvatarZoom(_)
          | Tweak::PreserveVoiceVolume
          | Tweak::NativeVoiceVolume(_)
          | Tweak::IdleTimeout(_)
@@ -141,6 +142,10 @@ impl Tweak {
    /// The highest count a plugin may set. libdiscord keeps 42 frecent emojis
    /// before the take.
    pub const MAX_QUICK_REACTIONS: u8 = 20;
+   /// The lowest and highest avatar crop zoom a plugin may set, as a
+   /// percentage.
+   pub const MIN_AVATAR_ZOOM: u16 = 200;
+   pub const MAX_AVATAR_ZOOM: u16 = 1000;
 
    /// Discord goes idle after this many minutes on its own, and a plugin can
    /// only put that off.
@@ -166,10 +171,16 @@ impl Tweak {
             Err(UiRefusal::Failed)
          },
          Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
-         Self::NoAnimationTypingDots
+         Self::AvatarZoom(_)
+         | Self::NoAnimationTypingDots
             if os != "windows" || arch != "x86_64" =>
          {
             Err(UiRefusal::NotOnThisPlatform)
+         },
+         Self::AvatarZoom(percent)
+            if !(Self::MIN_AVATAR_ZOOM..=Self::MAX_AVATAR_ZOOM).contains(&percent) =>
+         {
+            Err(UiRefusal::Failed)
          },
          Self::IdleTimeout(_) if os != "windows" => Err(UiRefusal::NotOnThisPlatform),
          Self::IdleTimeout(minutes) if (1..Self::DISCORD_IDLE_MINUTES).contains(&minutes) => {

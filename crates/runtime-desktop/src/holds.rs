@@ -63,6 +63,7 @@ pub enum Hold {
    SuperReactions,
    QuickReactions(u8),
    SoundVolume(u8),
+   AvatarZoom(u16),
    #[cfg(all(windows, target_arch = "x86_64"))]
    PreserveVoiceVolume,
    #[cfg(all(windows, target_arch = "x86_64"))]
@@ -111,6 +112,7 @@ impl Hold {
          Self::SuperReactions => "super reactions",
          Self::QuickReactions(_) => "quick reactions",
          Self::SoundVolume(_) => "sound volume",
+         Self::AvatarZoom(_) => "avatar zoom",
          #[cfg(all(windows, target_arch = "x86_64"))]
          Self::PreserveVoiceVolume => "voice volume synchronization",
          #[cfg(all(windows, target_arch = "x86_64"))]
@@ -226,6 +228,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::Folders(_) => crate::folder_toggle::ready(),
       Hold::QuickReactions(_) => reactions::ready(),
       Hold::SoundVolume(_) => sound_volume::ready(),
+      #[cfg(x86_desktop)]
+      Hold::AvatarZoom(_) => crate::avatar_zoom::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::AvatarZoom(_) => false,
       #[cfg(all(windows, target_arch = "x86_64"))]
       Hold::PreserveVoiceVolume => crate::voice_sync::available(),
       #[cfg(all(windows, target_arch = "x86_64"))]
@@ -337,6 +343,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenRow(_)
          | Hold::NoF1
          | Hold::SoundVolume(_)
+         | Hold::AvatarZoom(_)
          | Hold::Sound(..)
          | Hold::IdleTimeout(_)
          | Hold::HiddenCount(_)
@@ -441,6 +448,10 @@ fn apply(held: &[Held]) {
    }));
    sound_volume::set(held.iter().filter_map(|entry| {
       if let Hold::SoundVolume(percent) = entry.hold { Some(percent) } else { None }
+   }));
+   #[cfg(x86_desktop)]
+   crate::avatar_zoom::set(held.iter().filter_map(|entry| {
+      if let Hold::AvatarZoom(percent) = entry.hold { Some(percent) } else { None }
    }));
    crate::custom_sounds::set(held.iter().filter_map(|entry| {
       match entry.hold {

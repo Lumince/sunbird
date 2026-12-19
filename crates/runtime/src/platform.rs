@@ -292,6 +292,9 @@ pub enum Tweak {
    QuickReactions(u8),
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
+   /// The avatar crop tool zooms up to this percentage in place of 200.
+   /// Windows x86-64 only.
+   AvatarZoom(u16),
    StreamCodecs(crate::codecs::Preferences),
    /// Keep extended voice and stream levels local during synchronization.
    PreserveVoiceVolume,
@@ -364,6 +367,7 @@ const HORIZONTAL_SERVERS: &str = "horizontal-servers";
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
+const AVATAR_ZOOM: &str = "avatar-zoom-";
 #[test]
 fn volume_tweak_accepts_legacy_and_sdk_names() {
    use crate::native_scale::VolumeLimit;
@@ -443,6 +447,9 @@ impl FromStr for Tweak {
             }
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
+            }
+            if let Some(percent) = name.strip_prefix(AVATAR_ZOOM) {
+               return percent.parse().map(Self::AvatarZoom).map_err(drop);
             }
             if let Some(minutes) = name.strip_prefix(IDLE_TIMEOUT) {
                return minutes.parse().map(Self::IdleTimeout).map_err(drop);

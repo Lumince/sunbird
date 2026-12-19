@@ -6,6 +6,8 @@ pub mod abi;
 #[cfg(desktop_locators)]
 pub mod autocomplete;
 #[cfg(desktop_locators)]
+pub mod avatar_zoom;
+#[cfg(desktop_locators)]
 pub mod badge;
 #[cfg(desktop_locators)]
 pub mod call_idle;
@@ -2032,6 +2034,20 @@ pub const LOCATORS: &[Locator] = &[
          }
       },
    },
+   Locator {
+      name:     "avatar zoom",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format != phoenix_hook::image::Format::Pe {
+            Ok(avatar_zoom::WINDOWS_ONLY.to_owned())
+         } else if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(avatar_zoom::X86_ONLY.to_owned())
+         } else {
+            avatar_zoom::range_load(ix).map(|at| format!("range {at:#x}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
    Locator {
       name:     "bundled sounds",
       families: DESKTOP,

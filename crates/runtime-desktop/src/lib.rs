@@ -8,6 +8,8 @@ mod accessories;
 mod activity;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod autoscroll;
+#[cfg(x86_desktop)]
+mod avatar_zoom;
 mod avatar_viewer;
 mod backdrop;
 mod badges;
@@ -686,6 +688,9 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
    feature("sound_volume", || sound_volume::install(&image, &ix));
+   #[cfg(x86_desktop)]
+   feature("avatar_zoom", || avatar_zoom::install(&image, &ix));
+   #[cfg(x86_desktop)]
    feature("typing_dots", || typing_dots::install(&image, &ix));
    feature("custom_sounds", || custom_sounds::install(&image, &ix));
    #[cfg(windows)]
@@ -1494,6 +1499,7 @@ impl Platform for Desktop {
          Tweak::NativeVoiceVolume(_) => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::StreamCodecs(options) => return phoenix_runtime::codecs::take(options),
          Tweak::SoundVolume(percent) => Hold::SoundVolume(percent),
+         Tweak::AvatarZoom(percent) => Hold::AvatarZoom(percent),
          Tweak::IdleTimeout(minutes) => Hold::IdleTimeout(minutes),
          Tweak::NoHaptics => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::NoF1 => Hold::NoF1,

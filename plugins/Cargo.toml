@@ -92,6 +92,7 @@ members  = [
   "text-replace",
   "translate",
   "typing-indicator",
+  "unlocked-avatar-zoom",
   "unsuppress-embeds",
   "valid-user",
   "volume-booster",
