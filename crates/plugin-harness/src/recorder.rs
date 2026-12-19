@@ -150,6 +150,7 @@ struct State {
    parallel: bool,
    /// The URLs the plugins asked of them, oldest first.
    fetched:  Vec<String>,
+   voice:    BTreeMap<u64, String>,
    /// The panel drawn above the account's own, when one is.
    panel:    Option<PanelSpec>,
    /// The custom Home DM list layout when a plugin holds it.
@@ -336,6 +337,7 @@ impl Recorder {
             switch:   None,
             parallel: false,
             fetched:  Vec::new(),
+            voice:    BTreeMap::new(),
             panel:    None,
             dm_list:  None,
             lens:     None,
@@ -434,6 +436,10 @@ impl Recorder {
 
    pub fn page(&self) -> Option<(u64, PageSpec)> {
       self.with(|state| state.page.clone())
+   }
+
+   pub fn voice_status(&self) -> Option<String> {
+      self.with(|state| state.voice.values().next().cloned())
    }
 
    pub fn panel(&self) -> Option<PanelSpec> {
@@ -1098,6 +1104,21 @@ impl Platform for Recorder {
    fn remove_shortcut(&self, id: u64) {
       record(format!("remove_shortcut {id:?}"));
       self.free(&format!("shortcut {id}"));
+   }
+
+   fn voice_status(&self) -> Result<(), UiRefusal> {
+      self.asked("voice_status".to_owned(), Host::desktop_ui)
+   }
+
+   fn show_voice_status(&self, id: u64, text: Option<&str>) {
+      self.set(format!("voice status {id}"), text.is_some());
+      self.with(|state| {
+         if let Some(text) = text {
+            state.voice.insert(id, text.to_owned());
+         } else {
+            state.voice.remove(&id);
+         }
+      });
    }
 
    fn show_user_panel(&self, id: u64, panel: Option<&PanelSpec>) {

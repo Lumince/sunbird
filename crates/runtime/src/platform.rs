@@ -1598,6 +1598,13 @@ pub trait Platform: Sync {
    /// Ends the recording plugin `owner` started, which then takes no key.
    fn cancel_shortcut_recording(&self, _owner: &str) {}
 
+   /// Whether the voice connection panel can show an extra line.
+   fn voice_status(&self) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   fn show_voice_status(&self, _id: u64, _text: Option<&str>) {}
+
    /// Whether this platform can draw wasm user panels now.
    fn user_panels(&self) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
