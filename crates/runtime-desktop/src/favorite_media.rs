@@ -79,6 +79,27 @@ type RenderFn = unsafe extern "C" fn(
    u8,
    usize,
 ) -> usize;
+/// [`RenderFn`] with the byte 101686 adds before the context.
+type RenderWideFn = unsafe extern "C" fn(
+   usize,
+   usize,
+   *const u8,
+   f32,
+   f32,
+   f32,
+   usize,
+   u8,
+   u8,
+   u8,
+   u8,
+   u8,
+   u8,
+   usize,
+   usize,
+   u8,
+   u8,
+   usize,
+) -> usize;
 /// `(builder, clickable, captures)`, the captures holding the `MediaItem`
 /// second.
 type ClickFn = unsafe extern "C" fn(usize, u8, *const usize) -> usize;
@@ -106,6 +127,7 @@ static ACCESSORY: OnceLock<AccessoryFn> = OnceLock::new();
 static ANIMATED: OnceLock<AnimatedFn> = OnceLock::new();
 static EXTENSION: OnceLock<ExtensionFn> = OnceLock::new();
 static RENDER: OnceLock<RenderFn> = OnceLock::new();
+static RENDER_WIDE: OnceLock<RenderWideFn> = OnceLock::new();
 static CLICK: OnceLock<ClickFn> = OnceLock::new();
 static CLICK_POINTER: OnceLock<ClickPointerFn> = OnceLock::new();
 static VIDEO_RENDER: OnceLock<VideoRenderFn> = OnceLock::new();
@@ -159,9 +181,22 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let _ = FOUND.set(found);
    // Installation runs before Discord starts its threads, and each locator
    // checks the ABI its detour below takes.
+   if found.render_wide {
+      // SAFETY: the renderer reads exactly eighteen arguments, three of them
+      // floats, a byte flag in the thirteenth, and the MediaItem animation.
+      if let Some(orig) = unsafe {
+         crate::hook_sret(
+            image,
+            found.render,
+            render_wide as *const () as usize,
+            "favorite media render",
+         )
+      } {
+         let _ = RENDER_WIDE.set(orig);
+      }
    // SAFETY: the renderer reads exactly seventeen arguments, three of them
    // floats, a byte flag in the thirteenth, and the MediaItem animation.
-   if let Some(orig) = unsafe {
+   } else if let Some(orig) = unsafe {
       crate::hook_sret(
          image,
          found.render,
@@ -727,15 +762,6 @@ extern "C" fn render(
    a16: u8,
    context: usize,
 ) -> usize {
-   let play = if play == 0
-      && !item.is_null()
-      && ENABLED.load(Ordering::Acquire)
-      && FOUND.get().is_some_and(|found| promoted_image(item, found))
-   {
-      1
-   } else {
-      play
-   };
    let media = Media {
       id: index,
       item,
@@ -743,15 +769,70 @@ extern "C" fn render(
       width,
       height,
    };
-   let outer = RENDERING_MEDIA.replace(Some(media));
-   // SAFETY: forwards Discord's arguments, with playback requested only for a
-   // still image whose animation is its own URL.
-   let result = unsafe {
-      RENDER.wait()(
-         message, index, item, width, height, scale, a7, a8, a9, a10, a11, a12, play, a14, a15,
-         a16, context,
-      )
+   rendering(media, play, |play| {
+      // SAFETY: forwards Discord's arguments, with playback requested only
+      // for a still image whose animation is its own URL.
+      unsafe {
+         RENDER.wait()(
+            message, index, item, width, height, scale, a7, a8, a9, a10, a11, a12, play, a14, a15,
+            a16, context,
+         )
+      }
+   })
+}
+
+extern "C" fn render_wide(
+   message: usize,
+   index: usize,
+   item: *const u8,
+   width: f32,
+   height: f32,
+   scale: f32,
+   a7: usize,
+   a8: u8,
+   a9: u8,
+   a10: u8,
+   a11: u8,
+   a12: u8,
+   play: u8,
+   a14: usize,
+   a15: usize,
+   a16: u8,
+   a17: u8,
+   context: usize,
+) -> usize {
+   let media = Media {
+      id: index,
+      item,
+      context: context as *const u8,
+      width,
+      height,
    };
+   rendering(media, play, |play| {
+      // SAFETY: as in `render`, with the extra byte forwarded as it came.
+      unsafe {
+         RENDER_WIDE.wait()(
+            message, index, item, width, height, scale, a7, a8, a9, a10, a11, a12, play, a14, a15,
+            a16, a17, context,
+         )
+      }
+   })
+}
+
+/// Runs the renderer with `media` recorded for this thread and playback
+/// requested for a still image whose animation is its own URL.
+fn rendering(media: Media, play: u8, call: impl FnOnce(u8) -> usize) -> usize {
+   let play = if play == 0
+      && !media.item.is_null()
+      && ENABLED.load(Ordering::Acquire)
+      && FOUND.get().is_some_and(|found| promoted_image(media.item, found))
+   {
+      1
+   } else {
+      play
+   };
+   let outer = RENDERING_MEDIA.replace(Some(media));
+   let result = call(play);
    RENDERING_MEDIA.set(outer);
    result
 }

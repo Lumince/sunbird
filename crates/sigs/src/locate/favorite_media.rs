@@ -72,6 +72,10 @@ pub struct FavoriteMedia {
    pub embed_animated_call: usize,
    pub animated_test:       AnimatedTest,
    pub render:              usize,
+   /// The renderer takes one more byte just before its trailing context
+   /// (from build 101686), which the runtime has to forward too.
+   #[serde(default)]
+   pub render_wide:         bool,
    pub clickable:           usize,
    pub click_flag:          ClickFlag,
    pub animation:           usize,
@@ -327,7 +331,7 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
    };
    let (accessory, gif_format, animated) = accessory_selector(ix, abi)?;
    let video = video_star(ix, abi, accessory, animated).ok();
-   let render = attachment_renderer(ix, animation)?;
+   let (render, render_wide) = attachment_renderer(ix, animation)?;
    let poster = video
       .as_ref()
       .and_then(|video| poster_star(ix, abi, render, video).ok());
@@ -352,6 +356,7 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
          Err(()) => AnimatedTest::Extension,
       },
       render,
+      render_wide,
       clickable,
       click_flag,
       animation,
@@ -442,6 +447,7 @@ fn video_star(ix: &Index<'_>, abi: Abi, accessory: usize, animated: usize) -> Fo
       .ok_or("video render does not test its context")?;
    video_parts(
       ix,
+      abi,
       render,
       (&body, &flow, call),
       VideoContext::Field(at_offset(context)?),
@@ -504,6 +510,7 @@ fn shared_video_star(ix: &Index<'_>, abi: Abi, method: usize, tag: u32) -> Found
       .ok_or("video accessory vtable is not a field")?;
    video_parts(
       ix,
+      abi,
       render,
       (&body, &flow, call),
       VideoContext::Shared(at_offset(shared)?),
@@ -558,14 +565,16 @@ fn is_vtable(ix: &Index<'_>, table: usize) -> bool {
 /// The parts both renders share, from their accessory `call`.
 fn video_parts(
    ix: &Index<'_>,
+   abi: Abi,
    render: usize,
    (body, flow, call): (&Body, &Flow, &flow::Call),
    context: VideoContext,
    no_accessory: u32,
    props: Option<(usize, usize)>,
 ) -> Found<VideoStar> {
-   let Some(Val::FieldAddr(COMPONENT, favorite)) = call.int(2) else {
-      return Err("video accessory has no metadata".to_owned());
+   let favorite = match call.int(2) {
+      Some(Val::FieldAddr(COMPONENT, favorite)) => favorite,
+      _ => favorite_arg(abi, &body.code, call.index).ok_or("video accessory has no metadata")?,
    };
    let Some(Val::Frame(out)) = call.int(0) else {
       return Err("video accessory has no slot".to_owned());
@@ -590,6 +599,39 @@ fn video_parts(
       src,
       size,
    })
+}
+
+/// The component offset of the `Option<&GifFavorite>` a call passes third,
+/// read from the code where the flow loses track of the component: from
+/// 101686 the render adds to its component register in code after a jump,
+/// which the straight-line flow carries on past. The argument comes from
+/// `cmovne arg, src` after `lea src, [base + offset]`, with `base` copied
+/// from the component argument at the start.
+fn favorite_arg(abi: Abi, code: &[Instruction], call: usize) -> Option<i64> {
+   let writes = |insn: &Instruction, reg: Register| {
+      insn.op0_kind() == OpKind::Register && insn.op0_register().full_register() == reg
+   };
+   let before = &code[call.saturating_sub(24)..call];
+   let arg = abi.reg(2);
+   let cmov = before.iter().rposition(|insn| writes(insn, arg))?;
+   let picked = &before[cmov];
+   if picked.mnemonic() != Mnemonic::Cmovne || picked.op1_kind() != OpKind::Register {
+      return None;
+   }
+   let src = picked.op1_register().full_register();
+   let lea = &before[before[..cmov].iter().rposition(|insn| writes(insn, src))?];
+   let base = lea.memory_base().full_register();
+   let copies_component = code.iter().take(32).any(|insn| {
+      insn.mnemonic() == Mnemonic::Mov
+         && writes(insn, base)
+         && insn.op1_kind() == OpKind::Register
+         && insn.op1_register().full_register() == abi.reg(COMPONENT)
+   });
+   (lea.mnemonic() == Mnemonic::Lea
+      && lea.memory_index() == Register::None
+      && !matches!(base, Register::RSP | Register::RBP)
+      && copies_component)
+      .then(|| lea.memory_displacement64().cast_signed())
 }
 
 fn at_usize(value: u64) -> Found<usize> {
@@ -657,7 +699,9 @@ fn player_finish(body: &Body, flow: &Flow, out: i64) -> Found<(usize, usize)> {
       };
       if (earlier.index..last.index).any(|n| body.slot(n) == Some(out)) {
          animated += 1;
-      } else {
+      } else if matches!(last.int(1), Some(Val::Frame(_))) {
+         // `children` moves a root built in the frame; from 101686 another
+         // branch finishes an element built from static data instead.
          player.push((body.code[call.index].ip(), last.target));
       }
    }
@@ -752,13 +796,15 @@ fn accessory_selector(ix: &Index<'_>, abi: Abi) -> Found<(usize, u8, usize)> {
 
 /// Discord's attachment media renderer. Its thirteenth argument asks for
 /// animated playback, the only route to the animated component that draws the
-/// GIF star; without it every item becomes a plain image.
-fn attachment_renderer(ix: &Index<'_>, animation: usize) -> Found<usize> {
-   Ok(ix
+/// GIF star; without it every item becomes a plain image. Returns whether it
+/// takes the wider form with one more byte before its context.
+fn attachment_renderer(ix: &Index<'_>, animation: usize) -> Found<(usize, bool)> {
+   let render = ix
       .literal(b"media-{}")
-      .filter(|func| renderer_abi(ix, *func, animation))
-      .one("attachment media renderer")?
-      .start)
+      .filter(|func| renderer_abi(ix, *func, animation).is_some())
+      .one("attachment media renderer")?;
+   let wide = renderer_abi(ix, render, animation) == Some(true);
+   Ok((render.start, wide))
 }
 
 /// The renderer's media wrapper takes `!playing` as its first byte argument:
@@ -832,8 +878,9 @@ fn clickable_wrapper(ix: &Index<'_>, abi: Abi, render: usize) -> Found<(usize, C
 
 /// The renderer takes seventeen arguments, three of them floats: it reads the
 /// last from the stack, a byte from the thirteenth (the playback flag) and
-/// tests the `MediaItem`'s optional animation.
-fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
+/// tests the `MediaItem`'s optional animation. From 101686 it takes eighteen,
+/// a new byte before the context; `Some(true)` marks that wider form.
+fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> Option<bool> {
    let (ints, play) = match ix.isa {
       Isa::X86_64 { win64: true } => (17, 0x68),
       _ => (14, 0x20),
@@ -852,12 +899,19 @@ fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
          reads_play |= at + offset == play && matches!(step.native, Native::X86(Mnemonic::Mov));
       }
    });
-   reads_play
-      && locate::stack_arity(ix, &func) == Some(ints)
-      && steps.iter().any(|s| {
-         matches!(s.op, Op::CmpMem { offset, size: 8, value: u64::MAX, .. }
-            if usize::try_from(offset).ok() == Some(animation))
-      })
+   let compares = steps.iter().any(|s| {
+      matches!(s.op, Op::CmpMem { offset, size: 8, value: u64::MAX, .. }
+         if usize::try_from(offset).ok() == Some(animation))
+   });
+   if !reads_play || !compares {
+      return None;
+   }
+   // From 101686 a byte sits between the last flag and the context.
+   match locate::stack_arity(ix, &func)? {
+      n if n == ints => Some(false),
+      n if n == ints + 1 => Some(true),
+      _ => None,
+   }
 }
 
 /// The selector `(out, window, metadata, id, format, allowed, selected,
@@ -1311,13 +1365,34 @@ fn play_cover(ix: &Index<'_>, abi: Abi, body: &Body, flow: &Flow, shared: usize)
       .filter_map(|helper| {
          let body = Body::at(ix, abi, helper)?;
          let flow = body.flow(ix);
-         cover(&body, &flow, cover_id(ix, abi, &flow, shared).ok()?).ok()
+         let site = cover(&body, &flow, cover_id(ix, abi, &flow, shared).ok()?).ok()?;
+         let loads = ix
+            .text(PLAY_COVER)
+            .into_iter()
+            .flat_map(|at| ix.loads_of(at..at + 1))
+            .filter(|&(load, _)| ix.function(load).is_some_and(|func| func.start == helper))
+            .count();
+         Some((site, loads))
       })
       .collect::<Vec<_>>();
    if sites.is_empty() {
       return inline;
    }
-   only(sites, "play cover helpers")
+   // From 101686 the renderer also calls the plain image's cover helper,
+   // which names the cover once; the video's names it on both branches.
+   let pick = |sites: Vec<usize>| only(sites, "play cover helpers");
+   pick(sites.iter().map(|&(site, _)| site).collect()).or_else(|err| {
+      let twice = sites
+         .iter()
+         .filter(|&&(_, loads)| loads >= 2)
+         .map(|&(site, _)| site)
+         .collect::<Vec<_>>();
+      if twice.is_empty() {
+         Err(err)
+      } else {
+         pick(twice)
+      }
+   })
 }
 
 const PLAY_COVER: &[u8] = b"attachment-play-cover";
