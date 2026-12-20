@@ -1083,6 +1083,8 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
    // Setters run one or two calls between the store and the handler's call.
    const REACH: usize = 16;
    const SETTERS: usize = 3;
+   /// The largest helper that stores the page for its setter.
+   const HELPER: usize = 0x400;
 
    let offset = isize::try_from(page_offset).map_err(|err| err.to_string())?;
    let reads = |steps: &[Step]| {
@@ -1105,7 +1107,15 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
                .filter(|&(_, callee)| callee == handler.start)
                .any(|(site, _)| {
                   let call = steps.partition_point(|step| step.at < site);
-                  steps[call.saturating_sub(REACH)..call].iter().any(stores)
+                  let window = &steps[call.saturating_sub(REACH)..call];
+                  // 2.0.101686 and later store it through a small helper.
+                  window.iter().any(stores)
+                     || window.iter().any(|step| {
+                        matches!(step.op, Op::Call(callee) if callee != handler.start
+                        && ix.func(callee).is_ok_and(|helper| {
+                           helper.size() <= HELPER && helper.steps().iter().any(stores)
+                        }))
+                     })
                })
          });
          setters.count() >= SETTERS
@@ -1140,6 +1150,10 @@ pub fn settings_page_select(
 ) -> Found<PageSelect> {
    // The store opens the setter on every build seen.
    const HEAD: usize = 16;
+   /// The largest setter that stores the page through a helper.
+   const SETTER: usize = 0x80;
+   /// The largest such helper.
+   const HELPER: usize = 0x400;
    // The select's call, compare and branch, and the setter's arguments.
    const REACH: usize = 12;
 
@@ -1148,15 +1162,36 @@ pub fn settings_page_select(
       ix.isa.arg(0).ok_or("no state register")?,
       ix.isa.arg(1).ok_or("no page register")?,
    );
+   // 2.0.101686 and later store it through a helper the setter calls first
+   // with its own arguments.
+   let stores_page = |func: usize| {
+      ix.func(func).is_ok_and(|helper| {
+         helper.size() <= HELPER
+            && helper
+               .steps()
+               .iter()
+               .any(|step| matches!(step.op, Op::Store { offset: at, size: 1, .. } if at == offset))
+      })
+   };
    let mut setters = ix
       .func(changed)?
       .callers()
       .iter()
       .filter(|func| {
-         func.flat_steps().iter().take(HEAD).any(|step| {
+         let head = func.flat_steps();
+         let head = &head[..head.len().min(HEAD)];
+         head.iter().any(|step| {
             matches!(step.op, Op::Store { value: Value::Reg(value), base, offset: at, size: 1 }
                if value == page && base == state && at == offset)
-         })
+         }) || func.size() <= SETTER && {
+            let first = head.iter().position(|step| matches!(step.op, Op::Call(_)));
+            first.is_some_and(|first| {
+               let kept = head[..first]
+                  .iter()
+                  .all(|step| step.writes & (1 << state | 1 << page) == 0);
+               matches!(head[first].op, Op::Call(helper) if kept && stores_page(helper))
+            })
+         }
       })
       .map(|func| func.start)
       .collect::<Vec<_>>();
