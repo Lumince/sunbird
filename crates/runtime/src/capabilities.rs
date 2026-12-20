@@ -39,6 +39,19 @@ impl MenuTarget {
    }
 }
 
+/// Discord's own menu rows Desktop can put a plugin's row next to, by name.
+pub const DESKTOP_ROWS: &[&str] = &[
+   "mark-read",
+   "mute",
+   "privacy",
+   "roles",
+   "close-dm",
+   "leave-group",
+   "copy-text",
+   "copy-link",
+   "delete",
+];
+
 impl MenuSide {
    /// Phones place a row at the top of the message menu or leave it above
    /// Delete.

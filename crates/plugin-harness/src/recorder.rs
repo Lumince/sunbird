@@ -46,6 +46,7 @@ use phoenix_runtime::{
    ImageLens,
    Look,
    LookError,
+   MenuSide,
    MenuTarget,
    MountSlot,
    Notice,
@@ -75,6 +76,7 @@ use phoenix_runtime::{
    WasmTab,
    account::FrontAccount,
    capabilities::{
+      DESKTOP_ROWS,
       MobileSlot,
       MobileTweak,
    },
@@ -121,6 +123,8 @@ struct State {
    host:     Host,
    /// Menu rows by the menu they sit in, with their labels.
    actions:  Vec<(MenuTarget, String, u64)>,
+   /// Where the rows asked to go, by the side of Discord's own row.
+   places:   BTreeMap<u64, (MenuSide, String)>,
    /// Buttons on message media, with their labels.
    media:    Vec<(String, u64)>,
    /// The status each scripted Discord request gets, and the body when the
@@ -321,6 +325,7 @@ impl Recorder {
             kept:     BTreeSet::new(),
             host:     Host::Linux,
             actions:  Vec::new(),
+            places:   BTreeMap::new(),
             media:    Vec::new(),
             replies:  Vec::new(),
             requests: Vec::new(),
@@ -415,6 +420,11 @@ impl Recorder {
             .map(|(_, label, id)| (*id, label.clone()))
             .collect()
       })
+   }
+
+   /// The side of Discord's own row that `action` asked to be on.
+   pub fn place(&self, action: u64) -> Option<(MenuSide, String)> {
+      self.with(|state| state.places.get(&action).cloned())
    }
 
    /// The ids of the media buttons labeled `label`, oldest first.
@@ -1085,6 +1095,29 @@ impl Platform for Recorder {
       Ok(())
    }
 
+   fn place_action(&self, id: u64, side: MenuSide, row: &str) -> Result<(), UiRefusal> {
+      let in_message_menu = self.with(|state| {
+         state
+            .actions
+            .iter()
+            .any(|(target, _, action)| *action == id && *target == MenuTarget::Message)
+      });
+      self.asked(format!("place_action {id} {side:?} {row}"), |host| {
+         if host.desktop() {
+            DESKTOP_ROWS
+               .contains(&row)
+               .then_some(())
+               .ok_or(UiRefusal::NotFoundInThisBuild)
+         } else if in_message_menu {
+            side.on_mobile(row)
+         } else {
+            Err(UiRefusal::NotOnThisPlatform)
+         }
+      })?;
+      self.with(|state| state.places.insert(id, (side, row.to_owned())));
+      Ok(())
+   }
+
    fn decorator_added(&self, decorator: &WasmDecorator) {
       record(format!(
          "decorator_added {} {:?} priority={}",
@@ -1222,7 +1255,10 @@ impl Platform for Recorder {
    fn action_removed(&self, action: &WasmAction) {
       record(format!("action_removed {action:?}"));
       self.free(&format!("action {}", action.id));
-      self.with(|state| state.actions.retain(|(_, _, id)| *id != action.id));
+      self.with(|state| {
+         state.actions.retain(|(_, _, id)| *id != action.id);
+         state.places.remove(&action.id);
+      });
    }
 
    fn gif_action_removed(&self, action: &WasmGifAction) {
