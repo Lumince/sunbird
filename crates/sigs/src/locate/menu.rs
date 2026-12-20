@@ -1353,7 +1353,13 @@ pub fn target_menus(ix: &Index<'_>, item_size: usize) -> Found<TargetMenus> {
                items: None,
             })
          },
-         Err(err) => item_menu(ix, build).map_err(|other| format!("{what} menu: {err}; {other}")),
+         Err(err) => {
+            item_menu(ix, build)
+               .or_else(|other| {
+                  action_menu(ix, build, item_size).ok_or_else(|| format!("{err}; {other}"))
+               })
+               .map_err(|err| format!("{what} menu: {err}"))
+         },
       }
    };
    let guild = menu("server", &[
@@ -1382,6 +1388,36 @@ pub fn target_menus(ix: &Index<'_>, item_size: usize) -> Found<TargetMenus> {
       },
       _ => Ok(menus),
    }
+}
+
+/// The person menu from 101686: `build` returns a list of actions, and its
+/// one caller, which takes the same id by value right after the return slot,
+/// turns them into the rows and hands those to the rows step. That caller is
+/// the menu then.
+#[cfg(desktop_locators)]
+fn action_menu(ix: &Index<'_>, build: usize, item_size: usize) -> Option<TargetMenu> {
+   let id = ix.isa.slot_arg(0)?;
+   let renderer = ix.func(build).ok()?.callers().one("").ok()?;
+   crate::locate::hookable(ix, renderer.start).ok()?;
+   if crate::locate::stack_arity(ix, &renderer).is_some_and(|args| args > 8) {
+      return None;
+   }
+   // The id reaches `build` unchanged, and the caller reads nothing through it.
+   let steps = renderer.flat_steps();
+   let head = &steps[..steps.len().min(MENU_HEAD)];
+   let mut by_value = true;
+   flow::follow(ix.isa, head, id, |step, holds| {
+      if matches!(step.op, Op::Load { base, .. } | Op::LoadPair { base, .. } if holds(base)) {
+         by_value = false;
+      }
+   });
+   let rows = menu_rows(ix, renderer.start, item_size).ok()?;
+   by_value.then_some(TargetMenu {
+      build: renderer.start,
+      rows,
+      id_arg: 0,
+      items: None,
+   })
 }
 
 /// The dropdown the account panel opens to set a status (Online, Idle, Do
