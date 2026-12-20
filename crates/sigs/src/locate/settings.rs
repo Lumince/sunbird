@@ -350,13 +350,19 @@ pub enum SectionArgs {
 ///
 /// The byte is read off `self` or a copy of it, at an offset a page byte sits
 /// at. 2.0.100825 dropped `account-loading`, which this used to find it by
-/// alone.
+/// alone, and 2.0.101991 dropped `privacy-loading` and
+/// `notifications-loading`, so the same function is then found by
+/// `family-center-loading`.
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
    const HEAD: usize = 96;
 
    let func = ix
       .literal(b"privacy-loading")
-      .one("settings page loading ids load")?;
+      .one("settings page loading ids load")
+      .or_else(|_| {
+         ix.literal(b"family-center-loading")
+            .one("settings page loading ids load")
+      })?;
    // The hidden return pointer takes the first argument register on x86-64
    // and x8 on arm64, so `self` arrives second or first.
    let this = ix.isa.slot_arg(0).ok_or("no self register")?;
