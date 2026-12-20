@@ -2825,13 +2825,37 @@ pub const WINDOWS_RESTART_SCRIPT: &str = r#"
             }
             "#;
 
-/// Where [`WINDOWS_RESTART_SCRIPT`] sits, read from the image alone.
+/// The prefixes of the restart script's environment variables: `ZED_` until
+/// 2.0.101686, `GPUI_` from 2.0.101991.
+#[cfg(desktop_locators)]
+pub const WINDOWS_RESTART_PREFIXES: [&str; 2] = ["ZED_", "GPUI_"];
+
+/// [`WINDOWS_RESTART_SCRIPT`] with its variables under `prefix`.
+#[cfg(desktop_locators)]
+#[must_use]
+pub fn windows_restart_script_for(prefix: &str) -> String {
+   WINDOWS_RESTART_SCRIPT.replace("ZED_", prefix)
+}
+
+/// Where [`WINDOWS_RESTART_SCRIPT`] sits, under either of
+/// [`WINDOWS_RESTART_PREFIXES`], read from the image alone.
 #[cfg(desktop_locators)]
 pub fn windows_restart_script(image: &Image<'_>) -> Found<usize> {
-   crate::one(
-      "Windows restart script",
-      &image.find_data(WINDOWS_RESTART_SCRIPT.as_bytes()),
-   )
+   let found = WINDOWS_RESTART_PREFIXES
+      .into_iter()
+      .flat_map(|prefix| image.find_data(windows_restart_script_for(prefix).as_bytes()))
+      .collect::<Vec<_>>();
+   crate::one("Windows restart script", &found)
+}
+
+/// Which of [`WINDOWS_RESTART_PREFIXES`] the script at `at` uses.
+#[cfg(desktop_locators)]
+#[must_use]
+pub fn windows_restart_prefix(image: &Image<'_>, at: usize) -> Option<&'static str> {
+   WINDOWS_RESTART_PREFIXES.into_iter().find(|prefix| {
+      let script = windows_restart_script_for(prefix);
+      image.read(at, script.len()) == Some(script.as_bytes())
+   })
 }
 
 /// The `ClientAccessGate` read the runtime makes answer "no gate".

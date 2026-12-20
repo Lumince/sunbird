@@ -22,7 +22,9 @@ use phoenix_hook::{
 };
 use phoenix_sigs::locate::{
    WINDOWS_RESTART_SCRIPT,
+   windows_restart_prefix,
    windows_restart_script,
+   windows_restart_script_for,
 };
 
 /// GPUI's restart script, relaunching through the launcher that started this
@@ -90,10 +92,18 @@ fn redirect_script(image: &Image<'static>) {
    const {
       assert!(RESTART_SCRIPT.len() <= WINDOWS_RESTART_SCRIPT.len());
    }
+   // 2.0.101991 renamed the variables from `ZED_` to `GPUI_`.
+   let prefix = windows_restart_prefix(image, addr).unwrap_or("ZED_");
+   let original = windows_restart_script_for(prefix);
+   let ours = RESTART_SCRIPT.replace("ZED_", prefix);
+   if ours.len() > original.len() {
+      log::warn!("could not redirect Discord restart: the script is too long for {prefix}");
+      return;
+   }
    // GPUI passes the script as a Rust string slice, so keep its original
    // length.
-   let mut script = [b' '; WINDOWS_RESTART_SCRIPT.len()];
-   script[..RESTART_SCRIPT.len()].copy_from_slice(RESTART_SCRIPT.as_bytes());
+   let mut script = vec![b' '; original.len()];
+   script[..ours.len()].copy_from_slice(ours.as_bytes());
    // SAFETY: the locator matched the script and Discord has yet to start.
    if let Err(err) = unsafe { image.write_code(addr, &script) } {
       log::warn!("could not redirect Discord restart: {err}");
