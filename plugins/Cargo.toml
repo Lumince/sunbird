@@ -79,6 +79,7 @@ members  = [
   "scroll-speed-fix",
   "send-and-forget",
   "send-timestamps",
+  "server-info",
   "server-list-indicators",
   "server-time-limit",
   "session-notifier",

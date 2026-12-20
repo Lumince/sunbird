@@ -753,6 +753,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "server-info"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "server-list-indicators"
 version = "1.1.0"
 dependencies = [
@@ -983,15 +990,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "volume-booster"
-version = "0.4.1"
+name = "voice-message-button"
+version = "1.0.0"
 dependencies = [
  "sunbird-sdk",
 ]
 
 [[package]]
-name = "voice-message-button"
-version = "1.0.0"
+name = "volume-booster"
+version = "0.4.1"
 dependencies = [
  "sunbird-sdk",
 ]
