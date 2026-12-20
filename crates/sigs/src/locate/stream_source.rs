@@ -31,6 +31,9 @@ use crate::{
 };
 
 const START_AS_OP: &[u8] = b"discord_desktop_voice::voice::op_runner::run<discord_desktop_voice::voice::op_runner::account_op_then<discord_desktop_voice::voice::go_live::start_as::";
+/// [`START_AS_OP`] from 101686, which is generic over what holds the start:
+/// nothing for the source tiles, a native picker click for the OS picker.
+const START_AS_HOLDING_OP: &[u8] = b"discord_desktop_voice::voice::op_runner::run<discord_desktop_voice::voice::op_runner::account_op_then<discord_desktop_voice::voice::go_live::start_as_holding<()>";
 const STOP_TILE_OP: &[u8] = b"discord_desktop_voice::voice::op_runner::run<discord_desktop_voice::voice::op_runner::account_op_then<discord_desktop_voice::voice::watch_and_leave::op_offering_feedback<discord_desktop_voice::voice::watch_and_leave::stream_op_with_feedback<discord_desktop_voice::voice::watch_and_leave::stop_stream_tile::";
 /// The largest wrapper that opens the window on its default tab, 62 bytes on
 /// Windows 101321.
@@ -69,14 +72,21 @@ fn start_entry(ix: &Index<'_>) -> Found<usize> {
    let [Some(source), Some(preset), Some(value), Some(window)] = [0, 1, 2, 3].map(|n| ix.isa.arg(n)) else {
       return Err("Go Live requires four argument registers".into());
    };
-   let tiles = walk(ix, START_AS_OP)?.callers().filter(|f| {
-      f.head(20).windows(5).any(|steps| matches!(
-         [steps[0].op, steps[1].op, steps[2].op, steps[3].op, steps[4].op],
-         [Op::Move { src: a, .. }, Op::Move { src: b, .. }, Op::Move { src: c, .. },
-          Op::Store { value: Value::Reg(d), size: 8, .. }, Op::Load { size: 8, .. }]
-            if [a, b, c, d] == [window, value, preset, source]
-      ))
-   });
+   let op = walk(ix, START_AS_OP).or_else(|err| {
+      walk(ix, START_AS_HOLDING_OP).map_err(|holding| format!("{err}; {holding}"))
+   })?;
+   let is_start = |f: &Func<'_>| f.head(20).windows(5).any(|steps| matches!(
+      [steps[0].op, steps[1].op, steps[2].op, steps[3].op, steps[4].op],
+      [Op::Move { src: a, .. }, Op::Move { src: b, .. }, Op::Move { src: c, .. },
+       Op::Store { value: Value::Reg(d), size: 8, .. }, Op::Load { size: 8, .. }]
+         if [a, b, c, d] == [window, value, preset, source]
+   ));
+   // 101991 inlines the start into the op's runner, which then takes the
+   // start's arguments itself and is called from the source tiles' closures.
+   if is_start(&op) {
+      return Ok(op.start);
+   }
+   let tiles = op.callers().filter(|f| is_start(f));
    Ok(tiles.one("Go Live source tiles")?.start)
 }
 
