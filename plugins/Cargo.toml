@@ -38,6 +38,7 @@ members  = [
   "gif-shuffle",
   "global-badges",
   "hide-composer-buttons",
+  "hide-device-menus",
   "hide-media",
   "horizontal-server-list",
   "ignore-activities",

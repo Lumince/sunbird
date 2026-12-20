@@ -41,6 +41,7 @@ mod gif_paste;
 mod gif_shuffle;
 mod global_badges;
 mod hide_composer_buttons;
+mod hide_device_menus;
 mod hide_media;
 mod horizontal_server_list;
 mod ignore_activities;

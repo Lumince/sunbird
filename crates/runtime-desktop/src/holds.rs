@@ -128,7 +128,7 @@ impl Hold {
          Self::IdleTimeout(_) => "idle timeout",
          Self::HiddenGift => "gift button",
          Self::HiddenCalls => "DM call buttons",
-         Self::HiddenRow(_) => "DM list rows",
+         Self::HiddenRow(_) => "DM list rows and account menus",
          Self::NoF1 => "F1 key",
          Self::Spotify(_) => "Spotify",
          Self::SpotifyPremium => "Spotify profile",

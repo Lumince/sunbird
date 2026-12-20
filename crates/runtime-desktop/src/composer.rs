@@ -157,22 +157,34 @@ pub fn hide_gift(hide: bool) -> bool {
    true
 }
 
-/// DM sidebar rows `phoenix.ui.hide` takes by name.
+/// DM sidebar rows and account row menus `phoenix.ui.hide` takes by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
    Nitro,
    Shop,
    Quests,
+   /// The device menu beside the account row's microphone button.
+   InputMenu,
+   /// The device menu beside the account row's headphones button.
+   OutputMenu,
 }
 
 impl Row {
-   const ALL: [Self; 3] = [Self::Nitro, Self::Shop, Self::Quests];
+   const ALL: [Self; 5] = [
+      Self::Nitro,
+      Self::Shop,
+      Self::Quests,
+      Self::InputMenu,
+      Self::OutputMenu,
+   ];
 
    pub fn named(name: &str) -> Option<Self> {
       match name {
          "dm.nitro" => Some(Self::Nitro),
          "dm.shop" => Some(Self::Shop),
          "dm.quests" => Some(Self::Quests),
+         "account.input-menu" => Some(Self::InputMenu),
+         "account.output-menu" => Some(Self::OutputMenu),
          _ => None,
       }
    }
@@ -183,6 +195,8 @@ impl Row {
          Self::Nitro => &[b"dm-nitro-row"],
          Self::Shop => &[b"dm-shop-row", b"dm-shop-row-item"],
          Self::Quests => &[b"dm-quests"],
+         Self::InputMenu => &[b"account-input-menu"],
+         Self::OutputMenu => &[b"account-output-menu"],
       }
    }
 
