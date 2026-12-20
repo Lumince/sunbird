@@ -63,6 +63,24 @@ pub fn svg_builders(ix: &Index<'_>) -> Found<SvgBuilders> {
    };
    let mut draws = draws(ix)?;
    draws.dedup_by_key(|(func, _)| func.start);
+   // 2.0.101686 and later also load the icon elsewhere: keep the draw that
+   // loads it straight into `Svg::path`'s pointer argument.
+   if draws.len() > 1
+      && let Some(ptr) = isa.slot_arg(1)
+   {
+      let into_path = draws
+         .iter()
+         .filter(|(func, load)| {
+            func.steps().iter().any(|step| {
+               step.at == *load && matches!(step.op, Op::Addr { reg, .. } if reg == ptr)
+            })
+         })
+         .cloned()
+         .collect::<Vec<_>>();
+      if into_path.len() == 1 {
+         draws = into_path;
+      }
+   }
    let (func, load) = one("bundled SVG draw", &draws)?;
    // macOS arm64 sets up a call's return slot and arguments in outlined stubs,
    // so a stub can be the first call after the path load.
