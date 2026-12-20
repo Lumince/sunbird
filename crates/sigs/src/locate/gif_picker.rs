@@ -394,9 +394,17 @@ pub fn gif_send(ix: &Index<'_>) -> Found<usize> {
 /// picker's constructor and `gif_shared` call it, the only client GIF op with
 /// two callers that writes that miss.
 pub fn gif_front_page(ix: &Index<'_>) -> Found<usize> {
-   ix.source("client/src/ops/gif_picker.rs")
+   let ops = || ix.source("client/src/ops/gif_picker.rs");
+   ops()
       .filter(|func| func.callers().iter().count() == 2 && writes_miss(ix, func))
       .one("GIF front page cache read")
+      .or_else(|err| {
+         // 2.0.101686 and later read it from a third place too.
+         ops()
+            .filter(|func| func.callers().iter().count() == 3 && writes_miss(ix, func))
+            .one("GIF front page cache read with three callers")
+            .map_err(|why| format!("{err}; {why}"))
+      })
       .map(|func| func.start)
 }
 
