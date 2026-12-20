@@ -514,7 +514,20 @@ fn row_badge(ix: &Index<'_>, link: &[u8], label: &[u8]) -> Found<(usize, usize)>
 /// Follows the count argument of the call at `site` in `list` back through
 /// register copies and stack spills to the call that returned it.
 fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> Found<usize> {
-   let mut reg = ix.isa.slot_arg(count).ok_or("no count argument register")?;
+   let reg = ix.isa.slot_arg(count).ok_or("no count argument register")?;
+   count_from(ix, list, site, reg, true)
+}
+
+/// [`count_source`] from register `reg`. Since 2.0.101991 the friends row
+/// takes the count as an argument, so where the count is still in an argument
+/// register at `list`'s entry this goes on in `list`'s one caller, once.
+fn count_from(
+   ix: &Index<'_>,
+   list: &Func<'_>,
+   site: usize,
+   mut reg: Reg,
+   to_caller: bool,
+) -> Found<usize> {
    let steps = list.steps();
    let regs = regs_of(ix, &steps);
    let frame = |index: usize, base: Reg, offset: isize| {
@@ -566,6 +579,24 @@ fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> F
             return Err(format!("the count at {:#x} is no call's result", step.at));
          },
          _ => {},
+      }
+   }
+   let arg = (0..4).find(|&index| ix.isa.arg(index) == Some(reg));
+   if to_caller
+      && spilled.is_none()
+      && let Some(arg) = arg
+      && let Ok(caller) = list.callers().one("the badge row's caller")
+   {
+      let sites = caller
+         .calls_at()
+         .into_iter()
+         .filter(|&(_, callee)| caller.through_outlined(callee).unwrap_or(callee) == list.start)
+         .map(|(at, _)| at)
+         .collect::<Vec<usize>>();
+      if let [at] = sites[..]
+         && let Some(reg) = ix.isa.arg(arg)
+      {
+         return count_from(ix, &caller, at, reg, false);
       }
    }
    Err(format!("the badge call at {site:#x} has no count source"))
