@@ -48,6 +48,7 @@ pub mod codecs;
 pub mod console;
 pub mod debug;
 pub mod discord;
+pub mod encoders;
 pub mod favorites;
 pub mod fetch;
 pub mod gateway;

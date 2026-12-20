@@ -305,6 +305,17 @@ pub fn stream_codecs(video: &str, fallback: &str, audio: &str, force: bool) -> S
    format!("stream-codecs:{video}:{fallback}:{audio}:{force}")
 }
 
+/// The `tweaks.take` name that keeps Discord's media engine from encoding
+/// video with `backends`, like `["intel-dx11", "intel-cpu"]` for Intel Quick
+/// Sync, on Desktop for Windows. The engine reads the list when it starts, so
+/// a hold taken after that reaches Discord's next start. Every plugin's
+/// backends are skipped. The host refuses unknown backends, an empty list
+/// and `libvpx`, VP8's only encoder.
+#[must_use]
+pub fn deny_encoders(backends: &[&str]) -> String {
+   format!("deny-encoders:{}", backends.join(","))
+}
+
 /// The `tweaks.take` name that sets Discord's go-idle timeout on Windows.
 ///
 /// Discord goes idle after `minutes` without input, or never for 0. It goes

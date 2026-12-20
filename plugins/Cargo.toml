@@ -91,6 +91,7 @@ members  = [
   "spotify-share-commands",
   "spotify-tweaks",
   "stream-codec-selector",
+  "stream-encoder-filter",
   "taptap",
   "text-replace",
   "translate",

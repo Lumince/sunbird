@@ -47,6 +47,7 @@ mod elements;
 mod double_click;
 mod edits;
 mod emoji;
+mod encoders;
 #[cfg(x86_desktop)]
 mod favorite_media;
 #[cfg(x86_desktop)]
@@ -1508,6 +1509,7 @@ impl Platform for Desktop {
          Tweak::IdleTimeout(minutes) => Hold::IdleTimeout(minutes),
          Tweak::NoHaptics => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::NoF1 => Hold::NoF1,
+         Tweak::DenyEncoders(set) => Hold::DenyEncoders(set),
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)

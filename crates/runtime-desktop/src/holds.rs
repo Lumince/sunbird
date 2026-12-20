@@ -13,6 +13,7 @@ use std::sync::{
 use phoenix_runtime::{
    FolderAct,
    RowLook,
+   encoders::Encoders,
 };
 
 #[cfg(all(target_os = "linux", x86_desktop))] use crate::wheel;
@@ -86,6 +87,8 @@ pub enum Hold {
    GifPaste,
    PlainFolders,
    Folders(FolderAct),
+   /// Video encoder backends the media engine skips ([`crate::encoders`]).
+   DenyEncoders(Encoders),
 }
 
 struct Held {
@@ -136,6 +139,7 @@ impl Hold {
          Self::GifPaste => "GIF picker",
          Self::PlainFolders => "server folders",
          Self::Folders(_) => "server folder toggles",
+         Self::DenyEncoders(_) => "video encoders",
       }
    }
 }
@@ -256,7 +260,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::SuperReactions => super_reactions::ready(),
       Hold::HiddenCalls => call_buttons::ready(),
       Hold::HiddenRow(_) => composer::buttons::ids_hooked(),
-      Hold::HiddenCount(_) | Hold::CallIdleOff(_) | Hold::NoF1 => true,
+      Hold::HiddenCount(_) | Hold::CallIdleOff(_) | Hold::NoF1 | Hold::DenyEncoders(_) => true,
    };
    note(owner, &hold, taken);
    if !taken {
@@ -354,7 +358,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::Sound(..)
          | Hold::IdleTimeout(_)
          | Hold::HiddenCount(_)
-         | Hold::CallIdleOff(_) => {},
+         | Hold::CallIdleOff(_)
+         | Hold::DenyEncoders(_) => {},
       }
       false
    });
@@ -507,4 +512,12 @@ fn apply(held: &[Held]) {
       if let Hold::HiddenRow(row) = entry.hold { Some(row) } else { None }
    }));
    phoenix_ui_desktop::take_f1(held.iter().any(|entry| entry.hold == Hold::NoF1));
+   crate::encoders::deny(
+      held
+         .iter()
+         .filter_map(|entry| {
+            if let Hold::DenyEncoders(set) = entry.hold { Some(set) } else { None }
+         })
+         .fold(Encoders::default(), Encoders::union),
+   );
 }

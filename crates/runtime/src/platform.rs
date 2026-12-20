@@ -299,6 +299,9 @@ pub enum Tweak {
    /// Windows x86-64 only.
    AvatarZoom(u16),
    StreamCodecs(crate::codecs::Preferences),
+   /// The media engine never encodes video with these backends. Read when the
+   /// engine starts, so a hold taken later reaches the next start.
+   DenyEncoders(crate::encoders::Encoders),
    /// Keep extended voice and stream levels local during synchronization.
    PreserveVoiceVolume,
    /// Voice and stream ceiling in half steps (2 through 10, default 4).
@@ -371,6 +374,10 @@ const HORIZONTAL_SERVERS: &str = "horizontal-servers";
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
 const AVATAR_ZOOM: &str = "avatar-zoom-";
+/// The name of [`Tweak::DenyEncoders`] before its backends, like
+/// `deny-encoders:intel-dx11,intel-cpu`.
+const DENY_ENCODERS: &str = "deny-encoders:";
+
 #[test]
 fn volume_tweak_accepts_legacy_and_sdk_names() {
    use crate::native_scale::VolumeLimit;
@@ -445,6 +452,9 @@ impl FromStr for Tweak {
             }
             if let Some(options) = name.strip_prefix("stream-codecs:") {
                return options.parse().map(Self::StreamCodecs);
+            }
+            if let Some(list) = name.strip_prefix(DENY_ENCODERS) {
+               return list.parse().map(Self::DenyEncoders);
             }
             if let Some(steps) = name.strip_prefix("native-voice-volume-") {
                return steps.parse().map(Self::NativeVoiceVolume);

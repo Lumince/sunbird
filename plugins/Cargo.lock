@@ -837,6 +837,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stream-encoder-filter"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "sunbird-sdk"
 version = "0.8.7"
 dependencies = [
