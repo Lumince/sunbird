@@ -145,6 +145,7 @@ pub fn active() -> bool {
    [&ACTIVE, &CLICKS, &WASM_ACTIVE, &WASM_CLICKS]
       .iter()
       .any(|flag| flag.load(Ordering::Acquire))
+      || crate::media_actions::active()
 }
 
 fn row_json(message: u64) -> String {
