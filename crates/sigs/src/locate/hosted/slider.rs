@@ -36,8 +36,15 @@ use crate::{
 };
 
 /// Slider ids Discord passes `Slider::new` as literals. 101056 dropped
-/// menu-saturation.
-const ANCHORS: [&[u8]; 3] = [b"menu-saturation", b"image-crop-zoom", b"checkpoint-volume"];
+/// menu-saturation. From 101686 image-crop-zoom names a div and
+/// checkpoint-volume sits in Discord twice, so the soundboard's slider comes
+/// last.
+const ANCHORS: [&[u8]; 4] = [
+   b"menu-saturation",
+   b"image-crop-zoom",
+   b"checkpoint-volume",
+   b"soundboard-volume-slider",
+];
 /// The tail of the state's type name (`leyline::slider::value::SliderState`
 /// on 100825), which the functions holding one name.
 const STATE: &[u8] = b"::SliderState";
@@ -98,22 +105,29 @@ pub struct StateLayout {
 pub fn slider(ix: &Index<'_>) -> Found<Option<Slider>> {
    let mut misses = Vec::new();
    let mut inlines = false;
-   let mut made = None;
    for anchor in ANCHORS {
+      let what = String::from_utf8_lossy(anchor);
       match new_at(ix, anchor) {
+         // From 101686 an anchor can name something else, a div among them, so
+         // a candidate counts only once the rest of the slider reads off it.
          Ok(Some(new)) => {
-            made = Some(new);
-            break;
+            match slider_at(ix, new) {
+               Ok(found) => return Ok(Some(found)),
+               Err(err) => misses.push(format!("{what}: {err}")),
+            }
          },
          Ok(None) => inlines = true,
-         Err(err) => misses.push(format!("{}: {err}", String::from_utf8_lossy(anchor))),
+         Err(err) => misses.push(format!("{what}: {err}")),
       }
    }
-   let new = match made {
-      Some(new) => new,
-      None if inlines => return Ok(None),
-      None => return Err(misses.join("; ")),
-   };
+   if inlines {
+      return Ok(None);
+   }
+   Err(misses.join("; "))
+}
+
+/// The rest of [`Slider`], read off `Slider::new` at `new`.
+fn slider_at(ix: &Index<'_>, new: usize) -> Found<Slider> {
    let (into_any, size) = fields::into_any(ix, "slider::Slider")?;
    let built = extent(ix, new, 8)?;
    if built > size {
@@ -124,7 +138,7 @@ pub fn slider(ix: &Index<'_>) -> Found<Option<Slider>> {
    let marks = empty_vec(ix, new, MARK_ALIGN).or_else(|_| dangling(ix, new))?;
    let (percent, no_bubble) = flags(ix, new)?;
    let (state_new, state) = state_new(ix)?;
-   Ok(Some(Slider {
+   Ok(Slider {
       new,
       into_any,
       marks,
@@ -133,13 +147,16 @@ pub fn slider(ix: &Index<'_>) -> Found<Option<Slider>> {
       size,
       state_new,
       state,
-   }))
+   })
 }
 
 /// The `Slider::new` the page loading `anchor` calls with it as the id, or
 /// `None` when the page inlines it.
 fn new_at(ix: &Index<'_>, anchor: &[u8]) -> Found<Option<usize>> {
-   let (page, hit, calls) = anchored_calls(ix, anchor)?;
+   let (page, hit, calls) = match anchored_calls(ix, anchor) {
+      Ok(found) => found,
+      Err(err) => return shared_new(ix, anchor).ok_or(err).map(Some),
+   };
    if inlined(ix, &page, hit) {
       return Ok(None);
    }
@@ -149,6 +166,33 @@ fn new_at(ix: &Index<'_>, anchor: &[u8]) -> Found<Option<usize>> {
       .find(|call| is_addr(call.args[0], hit) && call.args[1] == Val::Imm(len))
       .map(|call| Some(call.callee))
       .ok_or_else(|| format!("{page:?} doesn't make a Slider"))
+}
+
+/// From 101686 checkpoint-volume's text sits in Discord twice: the
+/// `Slider::new` the pages loading it call with it as the id, when they agree
+/// on one.
+fn shared_new(ix: &Index<'_>, anchor: &[u8]) -> Option<usize> {
+   let len = u64::try_from(anchor.len()).ok()?;
+   let mut news = Vec::new();
+   for hit in ix.text(anchor) {
+      for page in ix.loaders(hit..hit + 1).iter() {
+         let Ok(calls) = super::calls_from(ix, page, hit) else {
+            continue;
+         };
+         news.extend(
+            calls
+               .iter()
+               .find(|call| is_addr(call.args[0], hit) && call.args[1] == Val::Imm(len))
+               .map(|call| call.callee),
+         );
+      }
+   }
+   news.sort_unstable();
+   news.dedup();
+   match news[..] {
+      [new] => Some(new),
+      _ => None,
+   }
 }
 
 /// `new`'s run of 8 `bool`s, zeroed but for the last, `percent`: the first
