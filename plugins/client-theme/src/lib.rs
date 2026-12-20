@@ -70,6 +70,7 @@ struct ClientTheme;
    version: "0.1.0",
    min_sunbird: "2026.12.19.2012",
    author: "rainyyyz",
+   enabled: false,
 )]
 impl Plugin for ClientTheme {
    async fn init() -> Result<(), String> {

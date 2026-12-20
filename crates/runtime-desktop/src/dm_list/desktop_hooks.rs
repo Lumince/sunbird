@@ -69,14 +69,16 @@ const CHANNEL_TOKEN_BIT: usize = 1usize << (usize::BITS - 1);
 const DRAG_THRESHOLD_PX: f32 = 5.0;
 const HEADER_ACTION_SIZE_PX: f32 = 22.0;
 const HEADER_ACTION_ICON_PX: f32 = 16.0;
-/// Discord's DM header controls sit 35 px below our wrapper's top at 100% zoom,
-/// so a 22 px button starts 24 px down.
-const HEADER_ACTION_TOP_PX: f32 = 24.0;
-/// Space left for Discord's own More and Add DM buttons in the DM header.
-const HEADER_ACTIONS_RIGHT_PX: f32 = 68.0;
+/// Discord's DM header controls sit about 27 px below our wrapper's top at 100%
+/// zoom on 2.0.101991 (35 px on earlier builds), so a 22 px button starts 16 px
+/// down.
+const HEADER_ACTION_TOP_PX: f32 = 16.0;
+/// Space left for Discord's own More and Add DM buttons in the DM header, so
+/// the first action sits one button's spacing left of More.
+const HEADER_ACTIONS_RIGHT_PX: f32 = 41.0;
 /// The top strip of the header wrapper kept out of the reveal hitbox so the
 /// space above the header does not reveal the actions.
-const HEADER_ACTION_REVEAL_TOP_PX: f32 = 18.0;
+const HEADER_ACTION_REVEAL_TOP_PX: f32 = 16.0;
 
 type RenderDmListFn = unsafe extern "C" fn(
    *mut RawAnyElement,

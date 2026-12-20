@@ -121,6 +121,7 @@ struct MessageLatency;
    version: "0.3.0",
    author: "amaanq",
    tags: Hook,
+   enabled: false,
 )]
 impl Plugin for MessageLatency {
    async fn init() -> Result<(), String> {

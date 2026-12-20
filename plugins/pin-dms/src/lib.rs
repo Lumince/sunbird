@@ -1509,6 +1509,7 @@ struct PinDms;
    version: "0.2.0",
    min_sunbird: "2026.12.20.1653",
    author: "Based on Vencord's PinDMs by Ven and Aria",
+   enabled: false,
 )]
 impl Plugin for PinDms {
    async fn init() -> Result<(), String> {

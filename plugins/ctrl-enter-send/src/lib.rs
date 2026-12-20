@@ -24,6 +24,7 @@ struct CtrlEnterSend;
    description: "Enter starts a new line and Ctrl+Enter sends (Desktop)",
    version: "0.1.0",
    author: "Sunbird",
+   enabled: false,
 )]
 impl Plugin for CtrlEnterSend {
    async fn init() -> Result<(), String> {
