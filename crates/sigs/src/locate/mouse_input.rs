@@ -74,7 +74,11 @@ pub fn mouse_input(ix: &Index<'_>, dispatch: usize, first: u32) -> Found<MouseIn
    let steps = func.steps();
    let mut found = tables(&steps)
       .filter_map(|table| {
-         let case = |index: usize| case(ix, &steps, target(ix, &func, table, index)?);
+         let case = |index: usize| {
+            target(ix, &func, table, index)
+               .and_then(|start| case(ix, &steps, start))
+               .or_else(|| chained(ix, &func, &steps, index))
+         };
          Some([case(DOWN)?, case(UP)?, case(MOVE)?, case(WHEEL)?])
       })
       .collect::<Vec<_>>();
@@ -136,6 +140,45 @@ fn tables(steps: &[Step]) -> impl Iterator<Item = usize> + '_ {
             matches!(step.op, Op::LoadIndexed { base, scale: 4, size: 4, .. } if base == reg)
          })
          .then_some(target)
+   })
+}
+
+/// The case for `index` where the dispatcher tests it ahead of its table:
+/// since 2.0.101991, `cmp ecx, index` branches to a small table by mouse button
+/// whose cases each copy the event, so any of them tells the layout.
+fn chained(ix: &Index<'_>, func: &Func<'_>, steps: &[Step], index: usize) -> Option<Case> {
+   use iced_x86::{
+      Decoder,
+      DecoderOptions,
+      Mnemonic,
+   };
+
+   const REACH: usize = 24;
+   const BUTTONS: usize = 6;
+   let index = u64::try_from(index).ok()?;
+   steps.windows(3).find_map(|window| {
+      let [cmp, branch, next] = window else {
+         return None;
+      };
+      let (Op::Cmp { value, .. }, Op::Branch(taken)) = (cmp.op, branch.op) else {
+         return None;
+      };
+      if value != index {
+         return None;
+      }
+      let code = ix.image.read(branch.at, usize::from(branch.len))?;
+      let start = match Decoder::with_ip(64, code, branch.at as u64, DecoderOptions::NONE)
+         .decode()
+         .mnemonic()
+      {
+         Mnemonic::Je => taken,
+         Mnemonic::Jne => next.at,
+         _ => return None,
+      };
+      let from = steps.iter().position(|step| step.at == start)?;
+      let near = &steps[from..steps.len().min(from + REACH)];
+      let table = tables(near).next()?;
+      (0..BUTTONS).find_map(|button| case(ix, steps, target(ix, func, table, button)?))
    })
 }
 
