@@ -636,7 +636,8 @@ pub struct ChannelToolbar {
 /// takes the id, sets its click handler, and appends it to the toolbar it
 /// returns with the last call before its first return past the build.
 pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
-   let (load, members_id) = exact_load(ix, TOOLBAR_MEMBERS_ID)?;
+   let (load, members_id) = exact_load(ix, TOOLBAR_MEMBERS_ID)
+      .or_else(|err| button_id_load(ix).map_err(|why| format!("{err}; {why}")))?;
    let toolbar = ix
       .function(load)
       .ok_or_else(|| format!("the members button id load at {load:#x} is in no function"))?;
@@ -830,6 +831,41 @@ fn flat_calls(func: &Func<'_>) -> Vec<(usize, usize)> {
          }
       })
       .collect()
+}
+
+/// The load of [`TOOLBAR_MEMBERS_ID`] that reaches a call as its id and
+/// length, where other ids starting with it (`tb-members-host`) and other
+/// uses of it are loaded too, as on 2.0.101686 and later.
+fn button_id_load(ix: &Index<'_>) -> Found<(usize, usize)> {
+   let (Some(id_arg), Some(len_arg)) = (ix.isa.slot_arg(0), ix.isa.slot_arg(1)) else {
+      return Err("no id argument registers".to_owned());
+   };
+   let len = TOOLBAR_MEMBERS_ID.len() as u64;
+   let loads = ix
+      .text(TOOLBAR_MEMBERS_ID)
+      .into_iter()
+      .flat_map(|at| ix.loads_of(at..at + 1))
+      .filter(|&(site, target)| {
+         let Some(func) = ix.function(site) else {
+            return false;
+         };
+         let steps = func.flat_steps();
+         let mut loaded = false;
+         let mut passed = false;
+         flow::walk(ix.isa, &steps, |_, step, regs| {
+            loaded |= step.at == site;
+            if matches!(step.op, Op::Call(_))
+               && loaded
+               && regs[usize::from(id_arg)] == Val::Addr(target)
+               && regs[usize::from(len_arg)] == Val::Imm(len)
+            {
+               passed = true;
+            }
+         });
+         passed
+      })
+      .collect::<Vec<_>>();
+   one("tb-members load passed as an id", &loads)
 }
 
 /// The one load of `id`'s exact address, and that address. Ids are packed back
