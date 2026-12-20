@@ -114,6 +114,49 @@ pub fn ready_source(ix: &Index<'_>, text: usize) -> Found<ReadySource> {
    Ok(ReadySource { handler, text })
 }
 
+/// What the READY handler logs when its walk over READY's text gives up and
+/// parses it whole.
+const WALKED: &[u8] = b"READY's walk fell back to one whole parse";
+/// The size up to which the handler parses READY in one piece (2 MB), which it
+/// compares the text's length with right after reading it.
+const WHOLE: u64 = 0x20_0001;
+
+/// [`ReadySource`] where no [`ready_text`] is left (101686 walks every READY):
+/// the caller of the walk that reads the text and at once compares its length,
+/// the second return register, with [`WHOLE`].
+pub fn walked_source(ix: &Index<'_>) -> Found<ReadySource> {
+   let mut found = Vec::new();
+   for walk in ix.literal(WALKED).iter() {
+      for caller in walk.callers().iter() {
+         let steps = caller.steps();
+         for (at, step) in steps.iter().enumerate() {
+            let Op::Call(text) = step.op else {
+               continue;
+            };
+            let compares = steps[at + 1..]
+               .iter()
+               .take(3)
+               .any(|next| matches!(next.op, Op::Cmp { value: WHOLE, .. }));
+            if compares {
+               found.push((caller.start, text));
+            }
+         }
+      }
+   }
+   found.sort_unstable();
+   found.dedup();
+   let (handler, text) = crate::only(found, "READY text reads")?;
+   Ok(ReadySource { handler, text })
+}
+
+/// [`ready_source`] through [`ready_text`], or [`walked_source`] when the
+/// handler has no text parse of its own.
+pub fn any_source(ix: &Index<'_>, parse: &Func<'_>) -> Found<ReadySource> {
+   ready_text(ix, parse)
+      .and_then(|text| ready_source(ix, text))
+      .or_else(|err| walked_source(ix).map_err(|walked| format!("{err}; {walked}")))
+}
+
 /// Whether `func` stores `ptr` and `len` as it got them to adjacent words.
 fn stores_text(func: &Func<'_>, ptr: Reg, len: Reg) -> bool {
    let mut live = 1_u32 << ptr | 1 << len;

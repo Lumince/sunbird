@@ -2680,7 +2680,7 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| {
          let parse = ready_parse(ix)?;
-         let source = ready::ready_source(ix, ready::ready_text(ix, &parse)?)?;
+         let source = ready::any_source(ix, &parse)?;
          Ok(format!(
             "{} (text {})",
             hookable(ix, source.handler)?,

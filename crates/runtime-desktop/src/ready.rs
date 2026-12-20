@@ -99,7 +99,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let found = crate::located::get("ready::ready_source", || {
       let handler = gateway::original_handler("READY").ok_or("no READY handler")?;
       let parse = ready::ready_parse(ix, handler)?;
-      ready::ready_source(ix, ready::ready_text(ix, &parse)?)
+      ready::any_source(ix, &parse)
    });
    let source = match found {
       Ok(source) => source,
