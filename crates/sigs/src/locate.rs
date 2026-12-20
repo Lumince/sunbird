@@ -2843,9 +2843,13 @@ pub fn windows_restart_script(image: &Image<'_>) -> Found<usize> {
 pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    const STUB: usize = 64;
 
-   let page = ix
+   let page = match ix
       .literal(b"desktop_access_gate_blocked")
-      .one("access gate page")?;
+      .one("access gate page")
+   {
+      Ok(page) => page,
+      Err(err) => return gate_read_by_entity(ix).map_err(|why| format!("{err}; {why}")),
+   };
    let reads = page
       .calls()
       .windows(2)
@@ -2858,6 +2862,33 @@ pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
       .collect::<Vec<Func<'ix>>>();
 
    crate::one("access gate read", &reads).or_else(|_| gate_read_by_cmp(ix, &page))
+}
+
+/// The gate read where the blocked page no longer names itself, as on
+/// 2.0.101991: the one small function that calls two of the entity readers
+/// that name `ClientAccessGate`, reading the gate off `DiscordApp`.
+fn gate_read_by_entity<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
+   const READ: usize = 0x200;
+
+   let readers = ix
+      .literal(b"ClientAccessGate")
+      .iter()
+      .map(|func| func.start)
+      .collect::<std::collections::BTreeSet<usize>>();
+   let mut counts = std::collections::BTreeMap::<usize, usize>::new();
+   for &reader in &readers {
+      for caller in ix.func(reader)?.callers().iter() {
+         if caller.size() <= READ && !readers.contains(&caller.start) {
+            *counts.entry(caller.start).or_default() += 1;
+         }
+      }
+   }
+   let reads = counts
+      .into_iter()
+      .filter(|&(_, count)| count >= 2)
+      .filter_map(|(start, _)| ix.func(start).ok())
+      .collect::<Vec<Func<'ix>>>();
+   crate::one("access gate read by ClientAccessGate", &reads)
 }
 
 /// The gate read where the `access(..) != 2` test is inlined into the page:
