@@ -14,6 +14,7 @@ mod block_keywords;
 mod blur_nsfw;
 mod call_timer;
 mod clear_urls;
+mod client_theme;
 mod collapse_channels;
 mod copy_user_urls;
 mod ctrl_enter_send;
