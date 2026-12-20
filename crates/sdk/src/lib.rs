@@ -188,6 +188,10 @@ names! {
       /// The typing indicator's three dots stay still in place of pulsing.
       /// Windows x86-64 only.
       NoAnimationTypingDots = "no-animation-typing-dots",
+      /// Jump goes straight to a blocked or ignored person's message without
+      /// asking to unblock or unignore them first. Spam keeps its prompt.
+      /// Windows x86-64 only.
+      NoUnblockToJump = "no-unblock-to-jump",
       /// In a message box Enter starts a new line and Ctrl+Enter (Command+Enter on macOS)
       /// sends. x86-64 and macOS.
       CtrlEnterSend = "ctrl-enter-send",

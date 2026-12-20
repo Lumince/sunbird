@@ -76,6 +76,8 @@ pub mod http;
 #[cfg(desktop_locators)]
 pub mod image;
 #[cfg(desktop_locators)]
+pub mod jump_gate;
+#[cfg(desktop_locators)]
 pub mod lottie;
 #[cfg(desktop_locators)]
 pub mod macos;
@@ -2034,6 +2036,21 @@ pub const LOCATORS: &[Locator] = &[
          }
       },
    },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "jump gate",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format != phoenix_hook::image::Format::Pe {
+            Ok(jump_gate::WINDOWS_ONLY.to_owned())
+         } else if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(jump_gate::X86_ONLY.to_owned())
+         } else {
+            jump_gate::gate(ix).map(|gate| format!("decision {:#x}", gate.at))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
    Locator {
       name:     "avatar zoom",
       families: DESKTOP,

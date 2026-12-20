@@ -87,6 +87,8 @@ mod icon_packs;
 mod icons;
 mod idle_timeout;
 mod js;
+#[cfg(x86_desktop)]
+mod jump_gate;
 #[cfg(target_os = "macos")]
 mod krisp;
 mod located;
@@ -692,6 +694,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("avatar_zoom", || avatar_zoom::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("typing_dots", || typing_dots::install(&image, &ix));
+   #[cfg(x86_desktop)]
+   feature("jump_gate", || jump_gate::install(&image, &ix));
    feature("custom_sounds", || custom_sounds::install(&image, &ix));
    #[cfg(windows)]
    feature("idle_timeout", idle_timeout::windows::install);
@@ -1484,6 +1488,7 @@ impl Platform for Desktop {
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
          Tweak::NoAnimationTypingDots => Hold::NoTypingDots,
+         Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,
          Tweak::GifPaste => Hold::GifPaste,
          Tweak::PlainFolderIcons => Hold::PlainFolders,

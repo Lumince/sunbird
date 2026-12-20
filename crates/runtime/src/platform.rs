@@ -278,6 +278,9 @@ pub enum Tweak {
    NoAnimationMessageFade,
    /// The typing indicator's dots stay still. Windows x86-64 only.
    NoAnimationTypingDots,
+   /// Jump goes straight to a blocked or ignored person's message without
+   /// asking to unblock or unignore them. Windows x86-64 only.
+   NoUnblockToJump,
    /// In a message box Enter starts a new line and Ctrl+Enter sends.
    CtrlEnterSend,
    /// A GIF chosen in the picker goes into the message box instead of being
@@ -423,6 +426,7 @@ impl FromStr for Tweak {
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
+         "no-unblock-to-jump" => Self::NoUnblockToJump,
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
          "plain-folder-icons" => Self::PlainFolderIcons,

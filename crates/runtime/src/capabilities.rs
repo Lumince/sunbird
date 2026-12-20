@@ -128,6 +128,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::MiddleClickAutoscroll
          | Tweak::NoAnimationMessageFade
          | Tweak::NoAnimationTypingDots
+         | Tweak::NoUnblockToJump
          | Tweak::CtrlEnterSend
          | Tweak::GifPaste
          | Tweak::FolderColumn
@@ -173,6 +174,7 @@ impl Tweak {
          Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
          Self::AvatarZoom(_)
          | Self::NoAnimationTypingDots
+         | Self::NoUnblockToJump
             if os != "windows" || arch != "x86_64" =>
          {
             Err(UiRefusal::NotOnThisPlatform)
