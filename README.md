@@ -146,7 +146,9 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`no-unblock-to-jump`](plugins/no-unblock-to-jump) | Jumps to a blocked or ignored person's message without asking you to unblock them first (Windows desktop) |
 | [`custom-sounds`](plugins/custom-sounds) | Silences or replaces individual Discord sounds (Desktop) |
 | [`notification-volume`](plugins/notification-volume) | Plays notification, call and other app sounds quieter (Desktop) |
+| [`pause-invites-forever`](plugins/pause-invites-forever) | Keeps a server's invites paused until you resume them, instead of for a day at most |
 | [`pin-dms`](plugins/pin-dms) | Pins private channels and group DMs into collapsible colored categories, from the DM header or right-click menus (Desktop) |
+| [`plain-folder-icons`](plugins/plain-folder-icons) | Shows a plain folder icon on collapsed server folders instead of their servers' icons (Desktop) |
 | [`scroll-speed-fix`](plugins/scroll-speed-fix) | Fixes slow mouse wheel scrolling in messages and DMs when Discord is zoomed in (Linux desktop) |
 | [`spotify-share-commands`](plugins/spotify-share-commands) | Shares your current Spotify track, album or artist with /track, /album and /artist |
 | [`spotify-now-playing`](plugins/spotify-now-playing) | Shows your Spotify track above the account row, with cover art and playback controls (Desktop) |

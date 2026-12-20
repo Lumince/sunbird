@@ -572,6 +572,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pause-invites-forever"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "pin-dms"
 version = "0.2.0"
 dependencies = [

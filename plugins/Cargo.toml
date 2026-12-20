@@ -65,6 +65,7 @@ members  = [
   "no-profile-themes",
   "no-reply-mention",
   "notification-volume",
+  "pause-invites-forever",
   "pin-dms",
   "preview-message",
   "questify",
