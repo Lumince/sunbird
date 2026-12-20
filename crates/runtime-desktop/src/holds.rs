@@ -89,6 +89,9 @@ pub enum Hold {
    Folders(FolderAct),
    /// Video encoder backends the media engine skips ([`crate::encoders`]).
    DenyEncoders(Encoders),
+   /// Go Live's screen sound leaves out only the media engine's process
+   /// ([`crate::stream_audio`]).
+   StreamDiscordAudio,
 }
 
 struct Held {
@@ -140,6 +143,7 @@ impl Hold {
          Self::PlainFolders => "server folders",
          Self::Folders(_) => "server folder toggles",
          Self::DenyEncoders(_) => "video encoders",
+         Self::StreamDiscordAudio => "stream sound",
       }
    }
 }
@@ -261,6 +265,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::HiddenCalls => call_buttons::ready(),
       Hold::HiddenRow(_) => composer::buttons::ids_hooked(),
       Hold::HiddenCount(_) | Hold::CallIdleOff(_) | Hold::NoF1 | Hold::DenyEncoders(_) => true,
+      #[cfg(windows)]
+      Hold::StreamDiscordAudio => true,
+      #[cfg(not(windows))]
+      Hold::StreamDiscordAudio => false,
    };
    note(owner, &hold, taken);
    if !taken {
@@ -359,7 +367,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::IdleTimeout(_)
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_)
-         | Hold::DenyEncoders(_) => {},
+         | Hold::DenyEncoders(_)
+         | Hold::StreamDiscordAudio => {},
       }
       false
    });
@@ -520,4 +529,6 @@ fn apply(held: &[Held]) {
          })
          .fold(Encoders::default(), Encoders::union),
    );
+   #[cfg(windows)]
+   crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
 }

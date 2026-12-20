@@ -152,6 +152,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`scroll-speed-fix`](plugins/scroll-speed-fix) | Fixes slow mouse wheel scrolling in messages and DMs when Discord is zoomed in (Linux desktop) |
 | [`spotify-share-commands`](plugins/spotify-share-commands) | Shares your current Spotify track, album or artist with /track, /album and /artist |
 | [`spotify-now-playing`](plugins/spotify-now-playing) | Shows your Spotify track above the account row, with cover art and playback controls (Desktop) |
+| [`stream-discord-audio`](plugins/stream-discord-audio) | Lets people watching your screen stream hear videos you play in Discord, while calls stay out (Windows desktop) |
 | [`stream-encoder-filter`](plugins/stream-encoder-filter) | Keeps Go Live and camera encoding off the GPUs you pick, like an Intel iGPU next to an NVIDIA card, so streams don't stutter (Windows desktop) |
 | [`taptap`](plugins/taptap) | Double-tap a message to reply, or your own to edit |
 | [`unlocked-avatar-zoom`](plugins/unlocked-avatar-zoom) | Lets the avatar crop tool zoom in up to 10 times in place of 2 (Windows desktop) |

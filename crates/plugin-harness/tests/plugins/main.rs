@@ -92,6 +92,7 @@ mod spotify_now_playing;
 mod spotify_share_commands;
 mod spotify_tweaks;
 mod stream_codec_selector;
+mod stream_discord_audio;
 mod stream_encoder_filter;
 mod taptap;
 mod text_replace;

@@ -837,6 +837,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stream-discord-audio"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "stream-encoder-filter"
 version = "1.0.0"
 dependencies = [

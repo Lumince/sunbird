@@ -135,7 +135,8 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::HorizontalServers(_)
          | Tweak::PlainFolderIcons
          | Tweak::Folders(_)
-         | Tweak::DenyEncoders(_) => Err(UiRefusal::NotOnThisPlatform),
+         | Tweak::DenyEncoders(_)
+         | Tweak::StreamDiscordAudio => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 }
@@ -161,7 +162,10 @@ impl Tweak {
          Self::NativeTitlebar if os != "linux" => Err(UiRefusal::NotOnThisPlatform),
          // Changing the environment is only safe while other threads read it
          // on Windows, and the engine's macOS encoders don't read the list.
-         Self::DenyEncoders(_) if os != "windows" => Err(UiRefusal::NotOnThisPlatform),
+         // Only Windows' engine runs Go Live's sound in a process of its own.
+         Self::DenyEncoders(_) | Self::StreamDiscordAudio if os != "windows" => {
+            Err(UiRefusal::NotOnThisPlatform)
+         },
          Self::NoAnimationMessageFade if arch != "x86_64" => Err(UiRefusal::NotOnThisPlatform),
          Self::MiddleClickAutoscroll | Self::CtrlEnterSend if arch != "x86_64" && os != "macos" => {
             Err(UiRefusal::NotOnThisPlatform)

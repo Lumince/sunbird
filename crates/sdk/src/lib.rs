@@ -172,6 +172,14 @@ names! {
       SpotifyFreeListenAlong = "spotify-free-listen-along",
       /// Go Live offers its Nitro and boost tiers (1080p, 1440p, Source, 60 FPS).
       UnlockStreamQuality = "unlock-stream-quality",
+      /// Go Live of a whole screen keeps the sound of videos Discord plays
+      /// itself. Windows leaves out the sound of every app Discord runs, so
+      /// calls never echo into the stream. This leaves out only the media
+      /// engine's own process, where calls, streams you watch and soundboard
+      /// sounds play, and lets the rest of Discord in, such as attachment
+      /// videos and Discord's own notification and call sounds. Reaches the
+      /// next stream. Windows only.
+      StreamDiscordAudio = "stream-discord-audio",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",

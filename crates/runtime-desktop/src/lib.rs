@@ -137,6 +137,7 @@ mod spotify;
 mod staff;
 mod sticker;
 mod stream;
+mod stream_audio;
 #[cfg(all(windows, x86_desktop))]
 mod stream_source;
 mod super_reactions;
@@ -1510,6 +1511,7 @@ impl Platform for Desktop {
          Tweak::NoHaptics => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::NoF1 => Hold::NoF1,
          Tweak::DenyEncoders(set) => Hold::DenyEncoders(set),
+         Tweak::StreamDiscordAudio => Hold::StreamDiscordAudio,
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)

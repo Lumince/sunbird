@@ -306,6 +306,10 @@ pub enum Tweak {
    PreserveVoiceVolume,
    /// Voice and stream ceiling in half steps (2 through 10, default 4).
    NativeVoiceVolume(crate::native_scale::VolumeLimit),
+   /// Go Live's sound of the whole screen leaves out only the media engine's
+   /// own process, where calls play, so videos Discord plays itself reach
+   /// the stream. Windows only.
+   StreamDiscordAudio,
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
 }
@@ -429,6 +433,7 @@ impl FromStr for Tweak {
          "spotify-keep-activity-when-idle" => Self::SpotifyKeepActivityWhenIdle,
          "spotify-free-listen-along" => Self::SpotifyFreeListenAlong,
          "unlock-stream-quality" => Self::UnlockStreamQuality,
+         "stream-discord-audio" => Self::StreamDiscordAudio,
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
