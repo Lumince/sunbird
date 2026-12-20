@@ -1661,7 +1661,11 @@ pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
    const CALLERS: usize = 4;
    const REPEATS: usize = 50;
 
+   // 2.0.101686 and later call the apply helper about 30 times.
+   const FEWER_REPEATS: usize = 25;
+
    let mut found = Vec::new();
+   let mut fewer = Vec::new();
    let sources = ["ops/settings.rs", "ops/settings/edits.rs"];
    for func in sources.into_iter().flat_map(|path| ix.source(path)) {
       if func.callers().len() < CALLERS {
@@ -1671,9 +1675,17 @@ pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
       for (_, callee) in func.calls_at() {
          *counts.entry(callee).or_default() += 1;
       }
-      if counts.values().copied().max().unwrap_or(0) >= REPEATS {
+      let most = counts.values().copied().max().unwrap_or(0);
+      if most >= REPEATS {
          found.push(func.start);
+      } else if most >= FEWER_REPEATS {
+         fewer.push(func.start);
       }
+   }
+   if found.is_empty() {
+      fewer.sort_unstable();
+      fewer.dedup();
+      found = fewer;
    }
    let setter = only(found, "user settings setter")?;
    Abi::sret(&[Arg::Ptr, Arg::Ptr, Arg::Scalar, Arg::Ptr])
