@@ -168,7 +168,23 @@ fn store(ix: &Index<'_>, reload: usize, client: usize) -> Found<Store> {
 }
 
 /// The function that calls every one of `flip`'s callees but one.
+///
+/// 2.0.101991 makes the click's setter a short wrapper that calls the arrow
+/// keys' setter with the folder's state flipped and then reports, so that
+/// setter is the wrapper's first callee, which the arrow keys call too.
 fn sibling(ix: &Index<'_>, flip: usize) -> Found<usize> {
+   const WRAPPER: usize = 0x40;
+   let wrapper = ix.func(flip)?;
+   if wrapper.size() <= WRAPPER
+      && let [setter, _report] = wrapper.calls()[..]
+      && ix
+         .func(setter)?
+         .callers()
+         .iter()
+         .any(|func| func.start != flip)
+   {
+      return Ok(setter);
+   }
    let callees = |func: &Func<'_>| func.calls().into_iter().collect::<BTreeSet<_>>();
    let flips = callees(&ix.func(flip)?);
    let first = ix.func(flip)?.call(0)?;
