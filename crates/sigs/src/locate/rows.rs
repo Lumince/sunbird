@@ -893,6 +893,18 @@ fn is_child(ix: &Index<'_>, target: usize) -> bool {
       })
 }
 
+/// The register a `test reg, reg` tests.
+fn test_of(step: &Step) -> Option<Reg> {
+   match step.op {
+      Op::Test {
+         lhs,
+         rhs: Value::Reg(rhs),
+         ..
+      } if lhs == rhs => Some(lhs),
+      _ => None,
+   }
+}
+
 /// The frame slots after the `dm-status` load at `anchor`: the row copies the
 /// option from its props, `mov rax, [r]; mov [frame+some], rax; mov rax,
 /// [r+8]; mov [frame+user], rax`, and tests `cmp qword ptr [frame+some], 0`.
@@ -942,7 +954,8 @@ fn option_user(steps: &[Step], anchor: usize, base: Reg) -> Option<(usize, usize
          .take_while(|step| step.writes & 1 << tag == 0)
          .find_map(|step| frame_slot(store(step)).filter(|&(reg, _)| reg == tag))
          .map(|(_, some)| some)?;
-      let tested = steps.iter().any(|step| {
+      // 2.0.101991 reloads the tag into a register and tests that later.
+      let tested = steps.iter().enumerate().any(|(at, step)| {
          step.op
             == Op::CmpMem {
                base,
@@ -950,6 +963,14 @@ fn option_user(steps: &[Step], anchor: usize, base: Reg) -> Option<(usize, usize
                size: 8,
                value: 0,
             }
+            || load(step).is_some_and(|(reg, from, offset)| {
+               from == base
+                  && offset == some
+                  && steps[at + 1..]
+                     .iter()
+                     .find(|next| test_of(next) == Some(reg) || next.writes & 1 << reg != 0)
+                     .is_some_and(|next| test_of(next) == Some(reg))
+            })
       });
       (props == from && tested)
          .then_some((usize::try_from(some).ok()?, usize::try_from(user).ok()?))
