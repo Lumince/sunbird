@@ -173,6 +173,10 @@ pub struct PanelSpec {
    pub subtitle:       String,
    pub progress:       Option<ProgressSpec>,
    pub buttons:        Vec<PanelButtonSpec>,
+   /// 0xAARRGGBB in place of the theme's accent.
+   pub accent:         Option<u32>,
+   /// Drawn behind the content, cropped and dimmed.
+   pub backdrop:       Option<String>,
 }
 
 /// How playback repeats, as a player reports it.

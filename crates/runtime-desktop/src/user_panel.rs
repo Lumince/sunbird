@@ -96,6 +96,10 @@ pub struct Panel {
    pub subtitle:       String,
    pub progress:       Option<Progress>,
    pub buttons:        Vec<Button>,
+   /// 0xAARRGGBB in place of the theme's accent.
+   pub accent:         Option<u32>,
+   /// A URL drawn behind the content, cropped to fill the panel and dimmed.
+   pub backdrop:       Option<String>,
 }
 
 static PANELS: Mutex<Vec<Panel>> = Mutex::new(Vec::new());
@@ -157,6 +161,12 @@ const BUTTONS_PX: f32 = 28.0;
 const IMAGE_GAP_PX: f32 = 8.0;
 const IMAGE_RADIUS_PX: f32 = 4.0;
 const CARD_RADIUS_PX: f32 = 8.0;
+/// How much of a backdrop the dimming layer hides, so text over it stays
+/// readable.
+const BACKDROP_DIM: f32 = 0.6;
+/// How far apart, as a share of its width, the backdrop's copies are drawn
+/// to soften it.
+const BACKDROP_SOFTEN: f32 = 1.0 / 48.0;
 
 fn expanded_px() -> f32 {
    crate::sidebar::last_width().map_or(280.0, |w| (w - PAD_PX * 2.0 - 2.0).clamp(220.0, 390.0))
@@ -458,8 +468,18 @@ fn card(panel: &Panel, top: f32, px: f32) -> Option<RawDiv> {
    let line = mana_theme::color_to_hsla(palette.border, None);
    let track = line;
    let icon = mana_theme::color_to_hsla(palette.icon, None);
-   let accent = mana_theme::color_to_hsla(palette.accent, None);
-   let accent_bg = mana_theme::color_to_hsla(palette.accent, Some(0.18));
+   let (accent, accent_bg) = panel.accent.map_or_else(
+      || {
+         (
+            mana_theme::color_to_hsla(palette.accent, None),
+            mana_theme::color_to_hsla(palette.accent, Some(0.18)),
+         )
+      },
+      |argb| {
+         let accent = crate::gpui::argb_to_hsla(argb);
+         (accent, [accent[0], accent[1], accent[2], 0.18])
+      },
+   );
    let muted = mana_theme::color_to_hsla(palette.text_muted, None);
    let mut card = v_stack(chrome_px(GAP_PX))?;
    style_div(&mut card, |s| {
@@ -483,6 +503,11 @@ fn card(panel: &Panel, top: f32, px: f32) -> Option<RawDiv> {
       }
       s.hsla(s.at.border_color, line);
    });
+   if let Some(url) = &panel.backdrop
+      && let Some(backdrop) = backdrop(url, px)
+   {
+      card = push_div(card, backdrop);
+   }
    card = push_div(card, heading(panel)?);
    if let Some(progress) = &panel.progress {
       card = push_div(card, progress_bar(progress, track, accent, muted)?);
@@ -518,6 +543,70 @@ fn attach_clicks(div: &mut RawDiv, left_id: Option<u64>, right_id: Option<u64>) 
    if interactive {
       style_div(div, |s| s.set(s.at.mouse_cursor, CURSOR_POINTING_HAND));
    }
+}
+
+/// `url` cropped to fill a panel `px` tall, behind a layer that dims it. Its
+/// own children are absolute, so it takes no room from the panel's content,
+/// which draws over it.
+fn backdrop(url: &str, px: f32) -> Option<RawDiv> {
+   let width = crate::sidebar::last_width().unwrap_or(280.0);
+   // A square as wide as the panel, or as tall when that is more, centered, so
+   // the image fills the panel whatever fit GPUI gives it.
+   let side = width.max(px);
+   let mut frame = raw_div()?;
+   style_div(&mut frame, |s| {
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      for inset in s.at.inset {
+         s.length(inset, gpui_px(0.0));
+      }
+      s.length(s.at.size[0], W_FULL);
+      s.length(s.at.size[1], W_FULL);
+      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+      if floating() {
+         s.lengths(&s.at.corner_radii, gpui_px(CARD_RADIUS_PX));
+      }
+   });
+   // GPUI has no blur filter, so the cover is drawn at nine small offsets
+   // and averaged: the k-th copy at 1/k opacity leaves each an equal share.
+   // That softens it like a light blur. Each copy is wider by the offset on
+   // both sides so none leaves a gap at the panel's edge.
+   let spread = side * BACKDROP_SOFTEN;
+   let drawn = spread.mul_add(2.0, side);
+   let mut layer = 0.0f32;
+   for dy in [0.0, -spread, spread] {
+      for dx in [0.0, -spread, spread] {
+         let Some(mut image) = image_any(url, drawn, drawn, 0.0) else {
+            continue;
+         };
+         layer += 1.0;
+         let mut holder = raw_div()?;
+         style_div(&mut holder, |s| {
+            s.set(s.at.position, POSITION_ABSOLUTE);
+            s.length(s.at.inset[0], gpui_px((px - drawn) / 2.0 + dy));
+            s.length(s.at.inset[3], gpui_px((width - drawn) / 2.0 + dx));
+            s.length(s.at.size[0], gpui_px(drawn));
+            s.length(s.at.size[1], gpui_px(drawn));
+            if layer > 1.0 {
+               s.float(s.at.opacity, 1.0 / layer);
+            }
+         });
+         push_any(&mut holder, &mut image);
+         frame = push_div(frame, holder);
+      }
+   }
+   let mut dim = raw_div()?;
+   style_div(&mut dim, |s| {
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      for inset in s.at.inset {
+         s.length(inset, gpui_px(0.0));
+      }
+      s.length(s.at.size[0], W_FULL);
+      s.length(s.at.size[1], W_FULL);
+      s.solid_background([0.0, 0.0, 0.0, BACKDROP_DIM]);
+   });
+   frame = push_div(frame, dim);
+   Some(frame)
 }
 
 /// The panel's title over its subtitle, after its image when it has one, or the

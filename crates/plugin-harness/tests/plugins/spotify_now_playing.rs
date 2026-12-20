@@ -387,3 +387,50 @@ scenario!(paused_track_persists_when_sessions_replace_drops, |app| {
    assert!(app.try_change(Change::SessionsReplace { activities: "[]" }));
    assert_eq!(app.panel(), None);
 });
+
+scenario!(draws_the_vencord_look_over_the_cover, |app| {
+   app.spotify(Some(playing()));
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+
+   let panel = app.panel().expect("the track is drawn");
+   assert_eq!(panel.accent, Some(0xFF1D_B954));
+   assert_eq!(panel.backdrop.as_deref(), Some(COVER));
+});
+
+scenario!(asks_for_the_cover_size_each_place_draws, |app| {
+   let mut state = playing();
+   state.image_url = Some("https://i.scdn.co/image/ab67616d0000b273abc".to_owned());
+   app.spotify(Some(state));
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+
+   let panel = app.panel().expect("the track is drawn");
+   assert_eq!(
+      panel.image.as_deref(),
+      Some("https://i.scdn.co/image/ab67616d00004851abc")
+   );
+   assert_eq!(
+      panel.backdrop.as_deref(),
+      Some("https://i.scdn.co/image/ab67616d00001e02abc")
+   );
+   app.press_panel_image();
+   assert_eq!(
+      app.panel().expect("track is drawn").image.as_deref(),
+      Some("https://i.scdn.co/image/ab67616d0000b273abc")
+   );
+});
+
+scenario!(keeps_the_theme_look_when_switched_off, |app| {
+   app.setting("vencord-look").switch(false);
+   app.spotify(Some(playing()));
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+
+   let panel = app.panel().expect("the track is drawn");
+   assert_eq!(panel.accent, None);
+   assert_eq!(panel.backdrop, None);
+});

@@ -2923,6 +2923,7 @@ impl ui::HostVoiceStatus for Guest {
 pub struct UserPanel {
    id:      u64,
    buttons: Vec<PanelButtonId>,
+   look:    Option<ui::PanelLook>,
 }
 
 /// A user panel button's tag and the platform id its presses come back as.
@@ -2985,7 +2986,12 @@ impl Guest {
    /// `panel` as the platform draws it, its buttons with the ids in `ids`.
    /// An image the plugin has no grant for is left out, and so is such an
    /// icon, so its button shows its label.
-   fn panel_spec(&self, panel: ui::Panel, ids: &[PanelButtonId]) -> PanelSpec {
+   fn panel_spec(
+      &self,
+      panel: ui::Panel,
+      ids: &[PanelButtonId],
+      look: Option<&ui::PanelLook>,
+   ) -> PanelSpec {
       let mut rest = ids.iter().map(|button| button.id);
       let buttons = panel
          .buttons
@@ -3027,6 +3033,10 @@ impl Guest {
          subtitle: panel.subtitle,
          progress,
          buttons,
+         accent: look.and_then(|look| look.accent),
+         backdrop: look
+            .and_then(|look| look.backdrop.clone())
+            .filter(|uri| self.plugin.permissions.image(uri)),
       }
    }
 
@@ -3037,7 +3047,11 @@ impl Guest {
       let Ok(user_panel) = self.table.get(held) else {
          return;
       };
-      let (id, before) = (user_panel.id, user_panel.buttons.clone());
+      let (id, before, look) = (
+         user_panel.id,
+         user_panel.buttons.clone(),
+         user_panel.look.clone(),
+      );
       let tags = panel.as_ref().map_or_default(|panel| {
          let mut tags: Vec<u32> = panel.buttons.iter().map(|button| button.tag).collect();
          tags.extend(panel.image_tag);
@@ -3061,7 +3075,7 @@ impl Guest {
          }
       }
       drop(mounts);
-      let spec = panel.map(|panel| self.panel_spec(panel, &ids));
+      let spec = panel.map(|panel| self.panel_spec(panel, &ids, look.as_ref()));
       if let Ok(user_panel) = self.table.get_mut(held) {
          user_panel.buttons = ids;
       }
@@ -3074,6 +3088,12 @@ impl Guest {
 impl ui::HostUserPanel for Guest {
    fn update(&mut self, held: Resource<UserPanel>, panel: Option<ui::Panel>) {
       self.show_user_panel(&held, panel);
+   }
+
+   fn set_look(&mut self, held: Resource<UserPanel>, look: ui::PanelLook) {
+      if let Ok(user_panel) = self.table.get_mut(&held) {
+         user_panel.look = Some(look);
+      }
    }
 
    fn drop(&mut self, held: Resource<UserPanel>) -> wasmtime::Result<()> {
@@ -3686,6 +3706,7 @@ impl ui::Host for Guest {
          .push(UserPanel {
             id:      next_id(),
             buttons: Vec::new(),
+            look:    None,
          })
          .map_err(|_| ui::UiError::Failed)?;
       self.show_user_panel(&held, panel);

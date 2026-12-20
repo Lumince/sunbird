@@ -54,6 +54,7 @@ use sunbird::plugin::{
       Node,
       Panel,
       PanelButton,
+      PanelLook,
       PanelProgress,
       Slider,
       Space,
@@ -89,6 +90,47 @@ struct Options {
       default = false
    )]
    spotify_uris:        bool,
+   #[setting(
+      key = "vencord-look",
+      title = "Vencord look",
+      description = "Draws the player in Spotify green over a dimmed, soft copy of the cover art, \
+                     like Vencord's SpotifyControls (Desktop)",
+      default = true
+   )]
+   vencord_look:        bool,
+}
+
+/// Spotify's green, 0xAARRGGBB.
+const SPOTIFY_GREEN: u32 = 0xFF1D_B954;
+/// The size codes in a Spotify cover URL, for 640, 300 and 64 pixels.
+const COVER_640: &str = "ab67616d0000b273";
+const COVER_300: &str = "ab67616d00001e02";
+const COVER_64: &str = "ab67616d00004851";
+
+/// Cover `url` at the size `code` names. The panel scales a picture without
+/// smoothing it first, so a copy far larger or smaller than where it draws
+/// comes out jagged or blocky: each place asks for the size nearest its own.
+/// A URL with no known size code is kept as it is.
+fn sized_cover(url: &str, code: &str) -> String {
+   [COVER_640, COVER_300, COVER_64]
+      .iter()
+      .find(|size| url.contains(*size))
+      .map_or_else(|| url.to_owned(), |size| url.replacen(size, code, 1))
+}
+
+/// How the panel looks with cover `image`, by the Vencord look setting.
+fn look(image: Option<&str>) -> PanelLook {
+   if Options::load().vencord_look {
+      PanelLook {
+         accent:   Some(SPOTIFY_GREEN),
+         backdrop: image.map(|url| sized_cover(url, COVER_300)),
+      }
+   } else {
+      PanelLook {
+         accent:   None,
+         backdrop: None,
+      }
+   }
 }
 
 const COPY_LINK: u32 = 1;
@@ -449,8 +491,11 @@ fn drawn(
          false,
       ));
    }
+   // The thumbnail draws about 44 points square, the expanded cover up to
+   // about 390.
+   let size = if cover_expanded { COVER_640 } else { COVER_64 };
    Panel {
-      image: image.map(ToOwned::to_owned),
+      image: image.map(|url| sized_cover(url, size)),
       image_expanded: cover_expanded,
       image_tag: image
          .is_some()
@@ -723,6 +768,7 @@ fn redraw() {
          if let Some(track) = &state.track
             && !pause_timed_out(state.paused_since)
          {
+            panel.set_look(&look(state.image.as_deref()));
             panel.update(Some(&drawn(
                track,
                state.player.as_ref(),
@@ -797,6 +843,7 @@ fn update_track(track: Option<Track>) -> Option<(Track, u64)> {
       state.dialog = None;
       if let Some(panel) = &state.panel {
          if let Some(track) = &state.track {
+            panel.set_look(&look(None));
             panel.update(Some(&drawn(track, None, None, false, state.ui_epoch)));
          } else {
             panel.update(None);
@@ -907,7 +954,7 @@ async fn open_controls(expected_epoch: u64, expected_ui_epoch: u64) -> Result<()
       let cover = Node::create(
          DIALOG_TEXT,
          &Component::Image(Image {
-            url:    url.clone(),
+            url:    sized_cover(url, COVER_640),
             width:  288,
             height: 288,
          }),

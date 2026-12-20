@@ -1329,6 +1329,8 @@ impl Platform for Desktop {
                }
             })
             .collect(),
+         accent: panel.accent,
+         backdrop: panel.backdrop.clone(),
       });
    }
 

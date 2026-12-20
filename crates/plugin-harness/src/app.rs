@@ -742,6 +742,10 @@ pub struct Panel {
    pub progress:       Option<PanelProgress>,
    /// Its buttons' labels, in the order it drew them.
    pub buttons:        Vec<String>,
+   /// 0xAARRGGBB in place of the theme's accent, when the plugin set one.
+   pub accent:         Option<u32>,
+   /// The picture URL drawn behind it, when the plugin set one.
+   pub backdrop:       Option<String>,
 }
 
 /// A gateway event delivered by the harness.
@@ -2429,6 +2433,8 @@ impl App {
                .into_iter()
                .map(|button| button.label)
                .collect(),
+            accent:         panel.accent,
+            backdrop:       panel.backdrop,
          }
       })
    }

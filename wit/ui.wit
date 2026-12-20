@@ -490,6 +490,15 @@ interface ui {
       buttons: list<panel-button>,
    }
 
+   /// How a user panel is drawn, beyond its content.
+   record panel-look {
+      /// Fills the progress bar and active buttons in place of the theme's accent.
+      accent: option<argb>,
+      /// A URL drawn behind the panel's content, cropped to fill it and dimmed so text stays
+      /// readable, like a song's cover art. One the plugin has no grant for is left out.
+      backdrop: option<string>,
+   }
+
    /// A line under the channel name in the desktop voice connection panel.
    /// Only the first line, up to 64 characters, is shown. Dropping it removes the line.
    /// On clients without this panel, updates have no effect.
@@ -502,6 +511,9 @@ interface ui {
    resource user-panel {
       /// Draws it anew, or hides it until the next `update` with `none`.
       update: func(panel: option<panel>);
+      /// How the panel is drawn from the next `update` on. Desktop only; phones keep the theme's
+      /// look.
+      set-look: func(look: panel-look);
    }
 
    /// A tab of its own on profiles. Its tag gets `opened(user)` when a profile shows it, and the
