@@ -79,6 +79,10 @@ const WORD: usize = size_of::<usize>();
 type CollectFn = unsafe extern "C" fn(*mut u8, *mut usize) -> *mut u8;
 type ConvertFn = unsafe extern "C" fn(*mut u8, Word, *const u8, Word, Word) -> *mut u8;
 type LookupFn = unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, Word) -> *mut u8;
+/// [`LookupFn`] with two more words after the text, the matcher from
+/// 2.0.101991.
+type WideLookupFn =
+   unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, Word, Word, Word) -> *mut u8;
 type SubmitFn = unsafe extern "C" fn(*mut u8, Word, u64, *const u8, usize, Word) -> *mut u8;
 type ExecuteFn =
    unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, *mut u8) -> *mut u8;
@@ -145,6 +149,7 @@ static IDS_FIT: AtomicU8 = AtomicU8::new(UNSURE);
 
 static COLLECT: OnceLock<CollectFn> = OnceLock::new();
 static MATCHER: OnceLock<LookupFn> = OnceLock::new();
+static MATCHER_WIDE: OnceLock<WideLookupFn> = OnceLock::new();
 static BY_ID: OnceLock<LookupFn> = OnceLock::new();
 static SUBMIT: OnceLock<SubmitFn> = OnceLock::new();
 static EXECUTE: OnceLock<ExecuteFn> = OnceLock::new();
@@ -545,7 +550,11 @@ unsafe fn hook_runs(
    let hooked = unsafe {
       [
          hook!(image, code.collect => collect, &COLLECT),
-         hook!(image, code.matcher => matcher, &MATCHER),
+         if code.matcher_wide {
+            hook!(image, code.matcher => matcher_wide, &MATCHER_WIDE)
+         } else {
+            hook!(image, code.matcher => matcher, &MATCHER)
+         },
          hook!(image, code.by_id => by_id, &BY_ID),
          hook!(image, submit => submit_detour, &SUBMIT),
          hook!(image, run.execute => execute, &EXECUTE),
@@ -1388,7 +1397,54 @@ unsafe extern "C" fn matcher(
    intl: Word,
    intl_vtable: Word,
 ) -> *mut u8 {
-   let orig = orig(&MATCHER);
+   // SAFETY: forwarded from Discord's call.
+   if unsafe { plugin_match(out, state, text, len, intl, intl_vtable) } {
+      return out;
+   }
+   // SAFETY: forwards the matcher's arguments.
+   unsafe { orig(&MATCHER)(out, state, channel, text, len, intl, intl_vtable) }
+}
+
+/// [`matcher`] for 2.0.101991 and later, whose matcher takes two more words
+/// after the text: `matcher(out, state, channel, text, len, a, flag, intl,
+/// intl_vtable)`.
+#[expect(clippy::too_many_arguments, reason = "Discord's matcher's arguments")]
+unsafe extern "C" fn matcher_wide(
+   out: *mut u8,
+   state: Word,
+   channel: Word,
+   text: *const u8,
+   len: usize,
+   extra: Word,
+   flag: Word,
+   intl: Word,
+   intl_vtable: Word,
+) -> *mut u8 {
+   // SAFETY: forwarded from Discord's call.
+   if unsafe { plugin_match(out, state, text, len, intl, intl_vtable) } {
+      return out;
+   }
+   // SAFETY: forwards the matcher's arguments.
+   unsafe {
+      orig(&MATCHER_WIDE)(out, state, channel, text, len, extra, flag, intl, intl_vtable)
+   }
+}
+
+/// Fills `out` with the plugin command `text` names, if it names one, and
+/// asks for fresh suggestions as an option is typed.
+///
+/// # Safety
+///
+/// `text` points at `len` readable bytes or is null, and `out` holds a whole
+/// match.
+unsafe fn plugin_match(
+   out: *mut u8,
+   state: Word,
+   text: *const u8,
+   len: usize,
+   intl: Word,
+   intl_vtable: Word,
+) -> bool {
    // SAFETY: the composer's text, `len` bytes.
    let typed = unsafe { text_at(text, len) };
    let found = std::panic::catch_unwind(|| {
@@ -1410,8 +1466,7 @@ unsafe extern "C" fn matcher(
       Some((located, entry, command, rest, section))
    });
    let Ok(Some((located, entry, command, rest, section))) = found else {
-      // SAFETY: forwards the matcher's arguments.
-      return unsafe { orig(out, state, channel, text, len, intl, intl_vtable) };
+      return false;
    };
    let tail = located.code.command_size;
    // SAFETY: `out` holds a whole match: the command, the section's `String`
@@ -1425,7 +1480,7 @@ unsafe extern "C" fn matcher(
       write_word(out, tail + 4 * WORD, rest.as_ptr() as usize);
       write_word(out, tail + 5 * WORD, rest.len());
    }
-   out
+   true
 }
 
 /// What is typed for option `name`: Discord writes `name:value` pills, so the
@@ -2501,6 +2556,7 @@ mod tests {
          convert:      callee,
          make:         callee,
          matcher:      callee,
+         matcher_wide: false,
          by_id:        callee,
          command_size: 0x238,
          id_at:        0x190,

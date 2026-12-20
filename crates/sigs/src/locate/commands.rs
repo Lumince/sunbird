@@ -319,6 +319,10 @@ pub struct BuiltinCode {
    /// Option<Matched>`, `Matched` being the command, the section's `String`,
    /// a flag byte, then the `&str` after the name.
    pub matcher:      Callee,
+   /// Whether the matcher takes two more words after `len`, before `intl`,
+   /// as from 2.0.101991.
+   #[serde(default)]
+   pub matcher_wide: bool,
    /// `by_id(out, state, channel, id, len, intl, intl_vtable) ->
    /// Option<Command>` for a `-{kind}` id.
    pub by_id:        Callee,
@@ -336,6 +340,8 @@ pub struct BuiltinCode {
 /// caller:  matcher(&m, ..); if m.tag != NONE && m.id.len == len && bcmp(m.id.ptr, ..)
 /// ```
 pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> {
+   const WIDE_MATCHER: usize = 9;
+
    let listing = listing(ix, table)?;
    let collect = ix.func(
       *listing
@@ -359,10 +365,13 @@ pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> 
          ![collect.start, matcher.func].contains(&func.start) && !collected.contains(&func.start)
       })
       .one("built-in command by id")?;
+   // 2.0.101991's matcher takes two more words after the text.
+   let matcher_wide = reached_arity(ix, &ix.func(matcher.func)?) == Some(WIDE_MATCHER);
+   let matcher_args = if matcher_wide { WIDE_MATCHER } else { 7 };
    for (func, most, what) in [
       (collect.start, 2, "collect"),
       (make.start, 5, "convert"),
-      (matcher.func, 7, "matcher"),
+      (matcher.func, matcher_args, "matcher"),
       (by_id.start, 7, "lookup by id"),
    ] {
       at_most(ix, func, most, what)?;
@@ -372,6 +381,7 @@ pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> 
       convert: Callee::of(ix, &convert),
       make: Callee::of(ix, &make),
       matcher,
+      matcher_wide,
       by_id: Callee::of(ix, &by_id),
       command_size,
       id_at,
