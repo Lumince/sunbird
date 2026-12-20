@@ -150,6 +150,12 @@ pub fn pending_delete(ix: &Index<'_>, family: Family) -> Found<PendingDelete> {
    let mut removes = if direct.is_empty() { alternate } else { direct };
    removes.sort_unstable();
    removes.dedup();
+   if removes.is_empty() {
+      removes = confirmed_removes(ix, &replay, &replayed, &messages, &steps);
+   }
+   if removes.is_empty() {
+      removes = wrapped_removes(ix, &replay, &replayed, &messages, &steps);
+   }
    let [remove] = removes[..] else {
       return Err(format!(
          "pending delete removal matched {} times",
@@ -162,6 +168,76 @@ pub fn pending_delete(ix: &Index<'_>, family: Family) -> Found<PendingDelete> {
       remove,
       replay_remove,
    })
+}
+
+/// The removal where its confirm wrapper is inlined (macOS x86-64
+/// 2.0.101557): its callers are the startup replay, functions in the record's
+/// flow and the confirm paths, which that flow doesn't reach. The replay's
+/// other message operations are called only from the replay and that flow.
+fn confirmed_removes(
+   ix: &Index<'_>,
+   replay: &Func<'_>,
+   replayed: &[usize],
+   messages: &[usize],
+   steps: &[usize],
+) -> Vec<usize> {
+   let mut removes = replayed
+      .iter()
+      .copied()
+      .filter(|callee| messages.contains(callee))
+      .filter(|&callee| {
+         ix.func(callee).is_ok_and(|func| {
+            let callers = func.callers();
+            let others = callers
+               .iter()
+               .filter(|caller| caller.start != replay.start)
+               .collect::<Vec<_>>();
+            callers.iter().any(|caller| caller.start == replay.start)
+               && others.iter().any(|caller| steps.contains(&caller.start))
+               && others.iter().any(|caller| !steps.contains(&caller.start))
+         })
+      })
+      .collect::<Vec<_>>();
+   removes.sort_unstable();
+   removes.dedup();
+   removes
+}
+
+/// The removal from 101686, where it has taken in the old removal's confirm
+/// wrapper and the replay inlines it: the `messages.rs` function in the
+/// record's flow, which the replay doesn't call, calling the store's removal
+/// that only it and the replay call. It still takes `(store, channel,
+/// message)`.
+fn wrapped_removes(
+   ix: &Index<'_>,
+   replay: &Func<'_>,
+   replayed: &[usize],
+   messages: &[usize],
+   steps: &[usize],
+) -> Vec<usize> {
+   let mut removes = steps
+      .iter()
+      .copied()
+      .filter(|step| messages.contains(step))
+      .filter(|&step| {
+         ix.func(step).is_ok_and(|func| {
+            !func.callers().iter().any(|caller| caller.start == replay.start)
+               && func.calls().iter().any(|&callee| {
+                  replayed.contains(&callee)
+                     && ix.func(callee).is_ok_and(|inner| {
+                        let callers = inner.callers();
+                        callers.len() == 2
+                           && callers
+                              .iter()
+                              .all(|caller| caller.start == replay.start || caller.start == step)
+                     })
+               })
+         })
+      })
+      .collect::<Vec<_>>();
+   removes.sort_unstable();
+   removes.dedup();
+   removes
 }
 
 /// The replayed `messages.rs` function only the replay calls whose calls are
