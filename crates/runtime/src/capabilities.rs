@@ -136,7 +136,9 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::PlainFolderIcons
          | Tweak::Folders(_)
          | Tweak::DenyEncoders(_)
-         | Tweak::StreamDiscordAudio => Err(UiRefusal::NotOnThisPlatform),
+         | Tweak::StreamDiscordAudio
+         | Tweak::YoutubeEmbedAds
+         | Tweak::YoutubeEmbedUnblock => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 }
@@ -170,7 +172,10 @@ impl Tweak {
          Self::MiddleClickAutoscroll | Self::CtrlEnterSend if arch != "x86_64" && os != "macos" => {
             Err(UiRefusal::NotOnThisPlatform)
          },
-         Self::PreserveVoiceVolume | Self::NativeVoiceVolume(_)
+         Self::PreserveVoiceVolume
+         | Self::NativeVoiceVolume(_)
+         | Self::YoutubeEmbedAds
+         | Self::YoutubeEmbedUnblock
             if os != "windows" || arch != "x86_64" =>
          {
             Err(UiRefusal::NotOnThisPlatform)

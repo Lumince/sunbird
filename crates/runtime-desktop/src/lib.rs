@@ -46,6 +46,8 @@ mod edge_scroll;
 mod elements;
 mod double_click;
 mod edits;
+#[cfg(all(windows, x86_desktop))]
+mod embed_script;
 mod emoji;
 mod encoders;
 #[cfg(x86_desktop)]
@@ -609,6 +611,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("context_menu", || context_menu::install(&image, &ix));
    feature("gif_menu", || gif_menu::install(&image, &ix));
    feature("completions", || completions::install(&image, &ix));
+   #[cfg(all(windows, x86_desktop))]
+   feature("embed_script", || embed_script::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
    feature("user_settings", || user_settings::install(&ix));
@@ -1512,6 +1516,8 @@ impl Platform for Desktop {
          Tweak::NoF1 => Hold::NoF1,
          Tweak::DenyEncoders(set) => Hold::DenyEncoders(set),
          Tweak::StreamDiscordAudio => Hold::StreamDiscordAudio,
+         Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
+         Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)

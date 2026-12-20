@@ -180,6 +180,14 @@ names! {
       /// videos and Discord's own notification and call sounds. Reaches the
       /// next stream. Windows only.
       StreamDiscordAudio = "stream-discord-audio",
+      /// `YouTube` embeds play without ads, stripped from the player's
+      /// responses before it reads them. Reaches the next embed that opens.
+      /// Windows x86-64 only.
+      YoutubeEmbedAds = "youtube-embed-ads",
+      /// A `YouTube` embed the video's owner keeps off other sites, like many
+      /// label music videos, reopens on `youtube-nocookie.com`, which plays
+      /// it. Reaches the next embed that opens. Windows x86-64 only.
+      YoutubeEmbedUnblock = "youtube-embed-unblock",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",

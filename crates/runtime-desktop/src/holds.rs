@@ -92,6 +92,11 @@ pub enum Hold {
    /// Go Live's screen sound leaves out only the media engine's process
    /// ([`crate::stream_audio`]).
    StreamDiscordAudio,
+   /// `YouTube` embeds strip their ads ([`crate::embed_script`]).
+   YoutubeEmbedAds,
+   /// Refused `YouTube` embeds reopen on `youtube-nocookie.com`
+   /// ([`crate::embed_script`]).
+   YoutubeEmbedUnblock,
 }
 
 struct Held {
@@ -144,6 +149,8 @@ impl Hold {
          Self::Folders(_) => "server folder toggles",
          Self::DenyEncoders(_) => "video encoders",
          Self::StreamDiscordAudio => "stream sound",
+         Self::YoutubeEmbedAds => "YouTube embed ads",
+         Self::YoutubeEmbedUnblock => "refused YouTube embeds",
       }
    }
 }
@@ -269,6 +276,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::StreamDiscordAudio => true,
       #[cfg(not(windows))]
       Hold::StreamDiscordAudio => false,
+      #[cfg(all(windows, x86_desktop))]
+      Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => crate::embed_script::hooked(),
+      #[cfg(not(all(windows, x86_desktop)))]
+      Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
    };
    note(owner, &hold, taken);
    if !taken {
@@ -368,7 +379,9 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_)
          | Hold::DenyEncoders(_)
-         | Hold::StreamDiscordAudio => {},
+         | Hold::StreamDiscordAudio
+         | Hold::YoutubeEmbedAds
+         | Hold::YoutubeEmbedUnblock => {},
       }
       false
    });
@@ -531,4 +544,9 @@ fn apply(held: &[Held]) {
    );
    #[cfg(windows)]
    crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
+   #[cfg(all(windows, x86_desktop))]
+   crate::embed_script::set(
+      held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),
+      held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedUnblock),
+   );
 }
