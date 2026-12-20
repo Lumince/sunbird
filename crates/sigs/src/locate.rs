@@ -2643,13 +2643,14 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          let found = channel::channel_toolbar(ix)?;
          Ok(format!(
-            "button {}, append {}, id {:#x}, sizes {:#x}/{:#x}, click +{:#x}",
+            "button {}, append {}, id {:#x}, sizes {:#x}/{:#x}, click +{:#x}, cx arg {}",
             hookable(ix, found.button)?,
             hookable(ix, found.append)?,
             found.members_id,
             found.button_size,
             found.toolbar_size,
-            found.on_click
+            found.on_click,
+            found.cx_arg
          ))
       },
    },

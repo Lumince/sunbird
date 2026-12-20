@@ -628,6 +628,10 @@ pub struct ChannelToolbar {
    pub toolbar_size: usize,
    /// The button's `Option<Rc<dyn Fn>>` click handler: data, then vtable.
    pub on_click:     usize,
+   /// Which of `button`'s arguments, the return slot counted as 0, is `cx`:
+   /// 7 up to 101652, and 6 from 101686, whose builder drops the unused byte
+   /// before it.
+   pub cx_arg:       usize,
 }
 
 /// Finds [`ChannelToolbar`] from the member list button's id.
@@ -727,6 +731,18 @@ pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
           scratch buffers"
       ));
    }
+   // arm64 takes all eight arguments in registers, and keeps the old shape.
+   let x86 = matches!(ix.isa, Isa::X86_64 { .. });
+   let cx_arg = match crate::locate::stack_arity(ix, &ix.func(button)?) {
+      Some(7) => 6,
+      Some(8) => 7,
+      None if !x86 => 7,
+      arity => {
+         return Err(format!(
+            "the members toolbar button builder {button:#x} takes {arity:?} arguments, not 7 or 8"
+         ));
+      },
+   };
    Ok(ChannelToolbar {
       button,
       append,
@@ -734,6 +750,7 @@ pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
       button_size,
       toolbar_size,
       on_click,
+      cx_arg,
    })
 }
 

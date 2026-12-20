@@ -39,16 +39,19 @@ use crate::gpui::{
    SharedString,
 };
 
-/// `button(out, id, id_len, icon, tooltip, selected, _, cx) -> out`.
+/// `button(out, id, id_len, icon, tooltip, selected, _, cx) -> out` up to
+/// 101652, and `button(out, id, id_len, icon, tooltip, selected, cx)` from
+/// 101686. The last three are passed at full width, so `cx` survives in
+/// either place, and the 101686 builder never reads the eighth.
 type ButtonFn = unsafe extern "C" fn(
    *mut u8,
    *const u8,
    usize,
    u32,
    *mut SharedString,
-   u8,
-   u8,
-   *mut c_void,
+   usize,
+   usize,
+   usize,
 ) -> *mut u8;
 /// `append(out, &mut toolbar, &mut button) -> out`.
 type AppendFn = unsafe extern "C" fn(*mut u8, *mut u8, *mut u8) -> *mut u8;
@@ -69,6 +72,8 @@ static APPEND: OnceLock<AppendFn> = OnceLock::new();
 static MEMBERS_ID: AtomicUsize = AtomicUsize::new(0);
 static ON_CLICK: AtomicUsize = AtomicUsize::new(0);
 static TOOLBAR_SIZE: AtomicUsize = AtomicUsize::new(0);
+/// Which builder argument is `cx`, the return slot counted as 0: 6 or 7.
+static CX_ARG: AtomicUsize = AtomicUsize::new(0);
 static READY: AtomicBool = AtomicBool::new(false);
 static BUTTONS: RwLock<Vec<HeaderButton>> = RwLock::new(Vec::new());
 static WORKER: OnceLock<mpsc::Sender<u64>> = OnceLock::new();
@@ -102,6 +107,11 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    MEMBERS_ID.store(found.members_id, Ordering::Release);
    ON_CLICK.store(found.on_click, Ordering::Release);
    TOOLBAR_SIZE.store(found.toolbar_size, Ordering::Release);
+   if !matches!(found.cx_arg, 6 | 7) {
+      log::warn!("header buttons: cx is argument {}, none are drawn", found.cx_arg);
+      return;
+   }
+   CX_ARG.store(found.cx_arg, Ordering::Release);
    let hooked = hook(
       image,
       &BUTTON,
@@ -184,16 +194,17 @@ unsafe extern "C" fn button_detour(
    id_len: usize,
    icon: u32,
    tooltip: *mut SharedString,
-   selected: u8,
-   flag: u8,
-   cx: *mut c_void,
+   a5: usize,
+   a6: usize,
+   a7: usize,
 ) -> *mut u8 {
    if id as usize == MEMBERS_ID.load(Ordering::Acquire) {
-      APP.set(cx as usize);
+      let cx = if CX_ARG.load(Ordering::Acquire) == 6 { a6 } else { a7 };
+      APP.set(cx);
    }
    let button = *BUTTON.wait();
-   // SAFETY: forwards the builder's own arguments.
-   unsafe { button(out, id, id_len, icon, tooltip, selected, flag, cx) }
+   // SAFETY: forwards the builder's own arguments, each at full width.
+   unsafe { button(out, id, id_len, icon, tooltip, a5, a6, a7) }
 }
 
 unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut u8) -> *mut u8 {
@@ -228,6 +239,12 @@ fn add(toolbar: *mut u8, button: &HeaderButton, cx: *mut c_void) {
    let mut raw = Scratch::<{ layout::SCRATCH_CAP }>::zeroed();
    let mut out = Scratch::<{ layout::SCRATCH_CAP }>::zeroed();
    let mut tooltip = SharedString::from_str(&button.label);
+   // Not selected, the unused byte 0 where the builder has one, then `cx`.
+   let (a6, a7) = if CX_ARG.load(Ordering::Acquire) == 6 {
+      (cx as usize, 0)
+   } else {
+      (0, cx as usize)
+   };
    // SAFETY: Discord's builder with the member list button's argument
    // shapes; it moves `tooltip` into the button and writes at most the
    // decoded button size, which fits `raw`.
@@ -239,8 +256,8 @@ fn add(toolbar: *mut u8, button: &HeaderButton, cx: *mut c_void) {
          u32::from(button.icon),
          &raw mut tooltip,
          0,
-         0,
-         cx,
+         a6,
+         a7,
       );
    }
    // `tooltip` now belongs to the button, which has no Drop of ours to run.
