@@ -38,8 +38,9 @@ use crate::{
 };
 
 /// Callers passing `img(&str)` an asset path, 26 to 30 on Windows, Linux and
-/// macOS builds so far.
-const MIN_PATH_SITES: usize = 8;
+/// macOS builds so far, and 7 on Windows 2.0.101991, where most asset images
+/// go through `img(ImageSource)` instead.
+const MIN_PATH_SITES: usize = 6;
 
 /// Callers of `img(&str)` that move the `Img` into `into_any_element`: 3 on
 /// Windows and Linux x86-64, 2 on macOS and 1 on Linux arm64, where the rest
@@ -393,13 +394,27 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
          });
       }
    }
-   let copies_interactivity = |callee: usize| {
+   let copies_here = |callee: usize| {
       ix.func(callee).is_ok_and(|func| {
          func.steps().iter().any(|step| {
             matches!(step.op, Op::Imm { reg, value }
                if Some(reg) == isa.arg(2) && value == interactivity as u64)
          })
       })
+   };
+   // 2.0.101991 splits `img(&str)` into the source conversion and an
+   // `img(ImageSource)` that copies the interactivity one call further in.
+   let copies_interactivity = |callee: usize| {
+      copies_here(callee)
+         || ix.func(callee).is_ok_and(|func| {
+            func.size() <= 0x80
+               && func.calls().into_iter().any(|inner| {
+                  copies_here(inner)
+                     || ix.func(inner).is_ok_and(|inner| {
+                        inner.size() <= 0x200 && inner.calls().into_iter().any(copies_here)
+                     })
+               })
+         })
    };
    path_sites
       .into_iter()
