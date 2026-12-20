@@ -126,6 +126,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::WheelLineHeight
          | Tweak::MiddleClickAutoscroll
          | Tweak::NoAnimationMessageFade
+         | Tweak::NoAnimationTypingDots
          | Tweak::CtrlEnterSend
          | Tweak::GifPaste
          | Tweak::FolderColumn
@@ -165,6 +166,11 @@ impl Tweak {
             Err(UiRefusal::Failed)
          },
          Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
+         Self::NoAnimationTypingDots
+            if os != "windows" || arch != "x86_64" =>
+         {
+            Err(UiRefusal::NotOnThisPlatform)
+         },
          Self::IdleTimeout(_) if os != "windows" => Err(UiRefusal::NotOnThisPlatform),
          Self::IdleTimeout(minutes) if (1..Self::DISCORD_IDLE_MINUTES).contains(&minutes) => {
             Err(UiRefusal::Failed)

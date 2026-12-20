@@ -276,6 +276,8 @@ pub enum Tweak {
    MiddleClickAutoscroll,
    /// New and deleted messages appear and disappear without fading.
    NoAnimationMessageFade,
+   /// The typing indicator's dots stay still. Windows x86-64 only.
+   NoAnimationTypingDots,
    /// In a message box Enter starts a new line and Ctrl+Enter sends.
    CtrlEnterSend,
    /// A GIF chosen in the picker goes into the message box instead of being
@@ -416,6 +418,7 @@ impl FromStr for Tweak {
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
+         "no-animation-typing-dots" => Self::NoAnimationTypingDots,
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
          "plain-folder-icons" => Self::PlainFolderIcons,

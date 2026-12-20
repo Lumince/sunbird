@@ -185,6 +185,9 @@ names! {
       /// New and deleted messages appear and disappear without fading.
       /// x86-64 only.
       NoAnimationMessageFade = "no-animation-message-fade",
+      /// The typing indicator's three dots stay still in place of pulsing.
+      /// Windows x86-64 only.
+      NoAnimationTypingDots = "no-animation-typing-dots",
       /// In a message box Enter starts a new line and Ctrl+Enter (Command+Enter on macOS)
       /// sends. x86-64 and macOS.
       CtrlEnterSend = "ctrl-enter-send",
