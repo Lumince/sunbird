@@ -70,6 +70,7 @@ const DECORATIONS: [Decoration; 10] = [
    Decoration::ChannelStart,
    Decoration::ChannelEnd,
    Decoration::ServerTooltip,
+   Decoration::TimeoutTooltip,
    Decoration::ComposerCount,
 ];
 

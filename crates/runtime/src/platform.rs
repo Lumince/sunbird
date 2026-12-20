@@ -428,6 +428,9 @@ pub enum Decoration {
    MessageContent,
    /// After a message's timestamp, by message id.
    MessageHeader,
+   /// The tooltip of the icon on a timed out author, whose text a drawing
+   /// replaces, by message id.
+   TimeoutTooltip,
    /// A small mark on a message, by message id: after the author's name
    /// where the message shows one, else beside its text while the pointer is
    /// over the message, or under its content where a row cannot tell the

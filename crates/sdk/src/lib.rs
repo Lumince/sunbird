@@ -370,6 +370,10 @@ names! {
       MessageContentMarkup = "message-content-markup",
       /// After a message's timestamp, on phones. Desktop draws it under the content.
       MessageHeader = "message-header",
+      /// The tooltip of the icon on a timed out author, on Desktop. The id is the message's, and
+      /// the pieces' text replaces Discord's. Hosts from before it refuse it as
+      /// `not-found-in-this-build`.
+      TimeoutTooltip = "timeout-tooltip",
       /// A small mark on a message, like an icon that tells its state. Desktop draws it after
       /// the author's name, and on a message that shows no name beside its text while the
       /// pointer is over the message, so it takes no line: three icons fit there, and any past

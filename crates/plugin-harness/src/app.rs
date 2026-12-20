@@ -752,6 +752,7 @@ pub enum Event {
    MessageCreate,
    MessageUpdate,
    MessageDelete,
+   GuildMemberUpdate,
 }
 
 impl Event {
@@ -762,6 +763,7 @@ impl Event {
          Self::MessageCreate => "MESSAGE_CREATE",
          Self::MessageUpdate => "MESSAGE_UPDATE",
          Self::MessageDelete => "MESSAGE_DELETE",
+         Self::GuildMemberUpdate => "GUILD_MEMBER_UPDATE",
       }
    }
 }
