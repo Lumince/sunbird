@@ -48,6 +48,16 @@ const DELETE: u64 = 12;
 /// ```
 pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
    let (runner, shim) = command_runner(ix)?;
+   let candidates = |via: usize, command| {
+      Ok::<_, String>(
+         ix.func(via)?
+            .flat_callers()
+            .iter()
+            .filter(|func| passes(ix, func, via, command))
+            .copied()
+            .collect::<Vec<_>>(),
+      )
+   };
    let both = |via: usize| {
       Ok::<_, String>((
          command_callback(ix, via, REPLY, b"reply")?,
@@ -55,7 +65,21 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
       ))
    };
    // 101557 inlines the shim, so each callback calls the runner itself.
-   let (reply, edit) = both(shim.start).or_else(|err| both(runner.start).map_err(|_| err))?;
+   let menu = both(shim.start).or_else(|err| both(runner.start).map_err(|_| err));
+   // 101686 builds the message menu's items around one handler shared by
+   // every command, so no item names reply or edit. The pane's own reply and
+   // edit handlers are then the two copies of one function, the same size.
+   let (reply, edit, on_the_menu) = match menu {
+      Ok((reply, edit)) => (reply, edit, true),
+      Err(err) => {
+         let (reply, edit) = copies(ix, &candidates(runner.start, REPLY)?, &candidates(
+            runner.start,
+            EDIT,
+         )?)
+         .map_err(|why| format!("{err}; {why}"))?;
+         (reply, edit, false)
+      },
+   };
    let pane_type = pane_type(ix, &edit)?;
    if pane_type != self::pane_type(ix, &reply)? {
       return Err("reply and edit check different pane types".to_owned());
@@ -63,7 +87,7 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
    let (reply, edit) = (handler(ix, &reply)?, handler(ix, &edit)?);
    // The numbers are the enum's order, so the menu's own items confirm them.
    for (id, handler) in [(&b"reply"[..], reply), (b"edit", edit)] {
-      if !menu_item_runs(ix, id, handler) {
+      if on_the_menu && !menu_item_runs(ix, id, handler) {
          return Err(format!(
             "the menu's {:?} item does not run {handler:#x}",
             String::from_utf8_lossy(id)
@@ -75,6 +99,33 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
       edit,
       pane_type,
    })
+}
+
+/// The reply and edit callbacks whose handlers are the same size, where only
+/// one pair is.
+fn copies<'ix>(
+   ix: &Index<'ix>,
+   replies: &[Func<'ix>],
+   edits: &[Func<'ix>],
+) -> Found<(Func<'ix>, Func<'ix>)> {
+   let size = |callback: &Func<'_>| {
+      handler(ix, callback)
+         .and_then(|run| ix.func(run))
+         .map(|run| run.size())
+         .ok()
+   };
+   let pairs = replies
+      .iter()
+      .flat_map(|reply| edits.iter().map(move |edit| (*reply, *edit)))
+      .filter(|(reply, edit)| {
+         size(reply).is_some_and(|reply| Some(reply) == size(edit))
+            && handler(ix, reply).ok() != handler(ix, edit).ok()
+      })
+      .collect::<Vec<_>>();
+   match pairs.as_slice() {
+      [pair] => Ok(*pair),
+      pairs => Err(format!("{} reply and edit handlers of one size", pairs.len())),
+   }
 }
 
 /// The handler of "Record Voice Message" in the message box's `+` menu.
