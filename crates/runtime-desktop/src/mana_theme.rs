@@ -1536,6 +1536,21 @@ fn flush_pending_inner(hooks: &Hooks, app: *mut c_void) {
          state.active_mode = base_mode;
          return;
       }
+      // With no Sunbird theme showing, a redraw for element hooks (the voice
+      // panel's lines, the debug shell) installs no theme: a theme built from
+      // the global would be copied over every window's own, and Discord can
+      // keep the user's Appearance theme there alone.
+      if repaint && hits == 0 && !state.patched_installed && state.active_spec.is_none() {
+         refresh_palette_cache(hooks, &colors);
+         state.flushed_radius_bits = radius_bits;
+         state.repaint = false;
+         state.active_colors = Some(colors);
+         state.active_mode = base_mode;
+         drop(state);
+         crate::accessories::invalidate_discord_windows();
+         crate::modal::force_redraw();
+         return;
+      }
       let base_raw = base.raw.clone();
       if repaint {
          // A redraw request does not show new radii or element rules, which
