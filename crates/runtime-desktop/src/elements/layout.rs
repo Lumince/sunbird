@@ -236,9 +236,12 @@ unsafe fn style_node(style: usize, count: usize) {
    else {
       return;
    };
+   let Some(nodes) = found.nodes else {
+      return;
+   };
    leaf(&sheet, stack, Target::Node, Some(count), |rule| {
       // SAFETY: the caller's `Style`, whose fields `nodes.style` holds.
-      unsafe { write_node(style as *mut u8, &found.nodes.style, &rule.props) };
+      unsafe { write_node(style as *mut u8, &nodes.style, &rule.props) };
    });
 }
 

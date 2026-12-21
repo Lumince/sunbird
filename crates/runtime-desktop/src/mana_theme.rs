@@ -1500,6 +1500,14 @@ pub unsafe fn flush_pending(app: *mut c_void) {
       return;
    }
    let Some(hooks) = HOOKS.get() else {
+      // Without the theme's hooks (2.0.101991) no theme shows, but element
+      // hooks that need none, like the voice panel's lines, still go in and
+      // out here, on the UI thread.
+      if PENDING_APPLY.swap(false, Ordering::AcqRel)
+         && std::panic::catch_unwind(|| crate::elements::flush(ThemeMode::Dark)).is_err()
+      {
+         log::error!("mana theme: panic inside the elements flush");
+      }
       return;
    };
    if !PENDING_APPLY.swap(false, Ordering::AcqRel) {

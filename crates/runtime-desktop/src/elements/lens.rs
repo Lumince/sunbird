@@ -512,7 +512,10 @@ pub(super) unsafe fn paint(kind: usize, call: &Call) -> bool {
       return false;
    };
    let picture = &located.picture;
-   let corners = found.paints.subject[IMAGE];
+   let Some(paints) = found.paints.as_ref() else {
+      return false;
+   };
+   let corners = paints.subject[IMAGE];
    if kind == IMAGE {
       if stack.names(0).any(|name| name == MEDIA) {
          let [shown, all] = picture.bounds.map(|index| {

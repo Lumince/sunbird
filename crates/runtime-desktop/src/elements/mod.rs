@@ -174,8 +174,12 @@ struct Found {
    layout: ElementLayout,
    styles: ElementStyles,
    gpui:   &'static GpuiLayout,
-   paints: Paints,
-   nodes:  NodeLayout,
+   /// Off where the painters aren't found (2.0.101991): text, picture, icon
+   /// and box paint rules stay unhooked.
+   paints: Option<Paints>,
+   /// Off where the layout request isn't found (2.0.101991): node rules stay
+   /// unhooked.
+   nodes:  Option<NodeLayout>,
    svg:    SvgLayout,
    /// Off where Lottie icons keep their own colors.
    lottie: Option<LottieTint>,
@@ -353,10 +357,10 @@ const fn lensing() -> bool {
 }
 
 /// The same layout hook that draws theme pseudo-elements adds voice lines.
+/// The modal hook's redraw flushes it, with or without the theme's hooks.
 pub fn supports_voice_status() -> bool {
    FOUND.get().is_some()
       && crate::modal::hooked()
-      && crate::mana_theme::is_supported()
       && OFF.lock().unwrap_or_else(PoisonError::into_inner).is_none()
       && crate::gpui::supports_accessories()
 }
@@ -471,8 +475,14 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          layout,
          styles: crate::located::ELEMENT_STYLES.get(ix)?,
          gpui:   crate::gpui::layout().ok_or("GPUI layouts did not decode")?,
-         paints: crate::located::ELEMENT_PAINTS.get(ix)?,
-         nodes: crate::located::ELEMENT_NODES.get(ix)?,
+         paints: crate::located::ELEMENT_PAINTS
+            .get(ix)
+            .inspect_err(|err| log::warn!("element rules: nothing painted is restyled: {err}"))
+            .ok(),
+         nodes: crate::located::ELEMENT_NODES
+            .get(ix)
+            .inspect_err(|err| log::warn!("element rules: node rules stay off: {err}"))
+            .ok(),
          svg: crate::located::ELEMENT_SVG.get(ix)?,
          lottie: crate::located::ELEMENT_LOTTIE
             .get(ix)
@@ -495,15 +505,16 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    });
    match found {
       Ok(found) => {
+         // These recolor and redraw what the painters paint, so they wait
+         // for them.
          #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
-         gray::install(ix);
-         #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
-         {
+         if found.paints.is_some() {
+            gray::install(ix);
             lens::install(image, ix);
             #[cfg(windows)]
             sharp::install(image, ix);
          }
-         if found.paints.clips.is_none() {
+         if found.paints.as_ref().is_some_and(|paints| paints.clips.is_none()) {
             log::warn!("server row: no window content masks, its markers stay upright");
          }
          let _ = FOUND.set(found);
@@ -517,12 +528,12 @@ impl Found {
    fn targets(&self) -> [usize; 8] {
       [
          self.layout.div_layout,
-         self.nodes.request,
+         self.nodes.map_or(0, |nodes| nodes.request),
          self.svg.layout,
-         self.paints.glyph,
-         self.paints.image,
-         self.paints.svg,
-         self.paints.quad,
+         self.paints.as_ref().map_or(0, |paints| paints.glyph),
+         self.paints.as_ref().map_or(0, |paints| paints.image),
+         self.paints.as_ref().map_or(0, |paints| paints.svg),
+         self.paints.as_ref().map_or(0, |paints| paints.quad),
          self.lottie.map_or(0, |lottie| lottie.paint),
       ]
    }

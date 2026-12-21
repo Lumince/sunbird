@@ -158,7 +158,10 @@ unsafe fn repaint(kind: usize, x: &mut [usize; 8]) {
    let Some(stack) = (unsafe { found.stack(window) }) else {
       return;
    };
-   let subject = found.paints.subject[kind];
+   let Some(paints) = found.paints.as_ref() else {
+      return;
+   };
+   let subject = paints.subject[kind];
    let _ = MEMO.try_with(|memo| {
       let mut memo = memo.borrow_mut();
       let memo = &mut memo[kind];
@@ -169,7 +172,7 @@ unsafe fn repaint(kind: usize, x: &mut [usize; 8]) {
       }
       if kind == QUAD {
          // SAFETY: `paint_quad`'s `&PaintQuad`, of the shape `paints` read.
-         let host = unsafe { Quad::read(x[subject] as *const u8, &found.paints.shape) };
+         let host = unsafe { Quad::read(x[subject] as *const u8, &paints.shape) };
          let mut quad = host;
          for prop in props {
             restyle(&mut quad, &host, prop);
@@ -208,8 +211,9 @@ unsafe fn repaint(kind: usize, x: &mut [usize; 8]) {
 )]
 unsafe fn turn_marker(x: &mut [usize; 8]) -> Option<(*mut Floats, Floats)> {
    let found = FOUND.get().filter(|_| crate::rail_row::active())?;
-   let subject = found.paints.subject[QUAD];
-   let stack = found.paints.clips?;
+   let paints = found.paints.as_ref()?;
+   let subject = paints.subject[QUAD];
+   let stack = paints.clips?;
    if x[0] == 0 || x[subject] == 0 {
       return None;
    }
@@ -226,7 +230,7 @@ unsafe fn turn_marker(x: &mut [usize; 8]) -> Option<(*mut Floats, Floats)> {
       (at, at.read_unaligned(), at.sub(1).read_unaligned())
    };
    // SAFETY: `paint_quad`'s `&PaintQuad`, of the shape `paints` read.
-   let mut quad = unsafe { Quad::read(x[subject] as *const u8, &found.paints.shape) };
+   let mut quad = unsafe { Quad::read(x[subject] as *const u8, &paints.shape) };
    let shape = quad.shape;
    let bounds = crate::rail_row::turned(quad.get(shape.bounds), clip)?;
    // SAFETY: the window being painted.
