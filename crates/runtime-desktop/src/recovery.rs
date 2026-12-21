@@ -137,19 +137,45 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 pub fn restart() -> Result<(), String> {
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = started_by()
+      .or_else(phoenix_ui_desktop::launcher)
+      .ok_or("the Sunbird launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
 }
 
+/// The launcher that started this Discord, such as a development build's
+/// `phoenix-inject.exe`, as Discord's own relaunch uses it.
+#[cfg(windows)]
+fn started_by() -> Option<std::path::PathBuf> {
+   std::env::var_os("SUNBIRD_RESTART_EXE")
+      .map(std::path::PathBuf::from)
+      .filter(|path| path.is_file())
+}
+
+#[cfg(unix)]
+const fn started_by() -> Option<std::path::PathBuf> {
+   None
+}
+
+/// Starts `launcher` with the arguments that started this Discord, so a
+/// development build comes back with its own loader.
 #[cfg(windows)]
 fn spawn_after_exit(launcher: &Path, pid: u32) -> std::io::Result<()> {
-   std::process::Command::new(launcher)
+   use std::os::windows::process::CommandExt as _;
+
+   let mut command = std::process::Command::new(launcher);
+   command
       .arg("--wait-pid")
-      .arg(pid.to_string())
-      .spawn()
-      .map(drop)
+      .arg(pid.to_string());
+   // Already a command line, quoted by the launcher that set it.
+   if let Some(args) = std::env::var_os("SUNBIRD_RESTART_ARGS")
+      && !args.is_empty()
+   {
+      command.raw_arg(args);
+   }
+   command.spawn().map(drop)
 }
 
 #[cfg(unix)]
