@@ -61,11 +61,13 @@ struct Label {
 
 type Message = *const u8;
 type GroupFn = unsafe extern "C" fn(*mut Group, *const Message, usize, usize) -> *mut Group;
-/// The last two are narrow integers, handed on whole.
+/// The last two are narrow integers, handed on whole. 2.0.102043 adds a sixth
+/// word; earlier builds get one they never read.
 type RowFn = unsafe extern "C" fn(
    *mut c_void,
    *mut c_void,
    *const u8,
+   std::mem::MaybeUninit<usize>,
    std::mem::MaybeUninit<usize>,
    std::mem::MaybeUninit<usize>,
 ) -> *mut c_void;
@@ -324,6 +326,7 @@ unsafe extern "C" fn row(
    gate: *const u8,
    a3: std::mem::MaybeUninit<usize>,
    a4: std::mem::MaybeUninit<usize>,
+   a5: std::mem::MaybeUninit<usize>,
 ) -> *mut c_void {
    let original = *ROW.wait();
    let first = ACTIVE
@@ -336,7 +339,7 @@ unsafe extern "C" fn row(
       });
    let outer = DRAWN.replace(first);
    // SAFETY: forwards Discord's arguments.
-   let ret = unsafe { original(a0, a1, gate, a3, a4) };
+   let ret = unsafe { original(a0, a1, gate, a3, a4, a5) };
    DRAWN.set(outer);
    ret
 }

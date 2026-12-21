@@ -86,10 +86,16 @@ pub fn folds(ix: &Index<'_>) -> Found<Folds> {
          label.at
       ));
    }
-   // System V passes all of them in registers.
-   let on_stack = ix.isa.arg(ROW_ARGS - 1).is_none().then_some(ROW_ARGS);
+   // System V passes all of them in registers. 2.0.102043 adds a sixth word,
+   // which the hook hands on whole like the others.
+   let on_stack = ix.isa.arg(ROW_ARGS - 1).is_none();
    let args = stack_arity(ix, &row);
-   if args != on_stack {
+   let fits = if on_stack {
+      matches!(args, Some(n) if n == ROW_ARGS || n == ROW_ARGS + 1)
+   } else {
+      args.is_none()
+   };
+   if !fits {
       return Err(format!("the folded row takes {args:?} arguments"));
    }
    let (kept, revision) = kept(ix, group)?;
