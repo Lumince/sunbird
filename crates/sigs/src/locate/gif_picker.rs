@@ -441,11 +441,15 @@ pub struct GifSearch {
    pub spawn:         usize,
 }
 
+/// The most bytes `GifPicker::search` runs to: 0x5a on 2.0.101652, 0xad on
+/// 2.0.102043, which also notes when the search started.
+const MOST_SEARCH: usize = 0x200;
+
 /// The picker's searches.
 ///
 /// The constructor reading the front page also runs the change handler, and
-/// the handler and `search` are the only callers of a task builder that loads
-/// the vtable of an async block in the picker's file.
+/// the handler and `search` are the small callers of a task builder that
+/// loads the vtable of an async block in the picker's file.
 pub fn gif_search(ix: &Index<'_>) -> Found<GifSearch> {
    let front = gif_front_page(ix)?;
    let blocks = ix
@@ -485,17 +489,20 @@ pub fn gif_search(ix: &Index<'_>) -> Found<GifSearch> {
          .filter_map(|&at| ix.function(at))
          .flat_map(|func| callees(&func))
       {
-         let from = spawn
-            .callers()
-            .iter()
-            .map(|func| func.start)
+         let from = spawn.callers();
+         let (changed, others): (Vec<Func<'_>>, Vec<Func<'_>>) =
+            from.iter().partition(|func| near.contains(&func.start));
+         // 2.0.102043's refreshed picker builds its own search from a third,
+         // large caller; `search` is the small one that only spawns and
+         // stores the task.
+         let small = others
+            .into_iter()
+            .filter(|func| func.size() <= MOST_SEARCH)
             .collect::<Vec<_>>();
-         if let [a, b] = from[..]
-            && near.contains(&a) != near.contains(&b)
+         if let ([query_changed], [search]) = (&changed[..], &small[..])
             && spawns(&spawn)
          {
-            let (query_changed, search) = if near.contains(&a) { (a, b) } else { (b, a) };
-            found.insert((search, query_changed, spawn.start));
+            found.insert((search.start, query_changed.start, spawn.start));
          }
       }
    }
