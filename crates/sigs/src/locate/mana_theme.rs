@@ -941,6 +941,14 @@ fn locate_sync_theme(ix: &Index<'_>, set_global: usize, readers: &[usize]) -> Fo
       .iter()
       .map(|f| f.start)
       .collect();
+   // From 2.0.101991 the helper first calls the function that loads the
+   // shadow names, and builds the rest itself.
+   let loads_shadows = |callee: usize| {
+      shadow_loaders.binary_search(&callee).is_ok()
+         || ix.func(callee).is_ok_and(|func| {
+            func.calls().first().is_some_and(|first| shadow_loaders.binary_search(first).is_ok())
+         })
+   };
    let mut next_callees = Vec::new();
    for caller in func.callers() {
       let calls = caller.calls();
@@ -955,7 +963,7 @@ fn locate_sync_theme(ix: &Index<'_>, set_global: usize, readers: &[usize]) -> Fo
    let mut found: Vec<usize> = next_callees
       .iter()
       .copied()
-      .filter(|callee| shadow_loaders.binary_search(callee).is_ok())
+      .filter(|&callee| loads_shadows(callee))
       .collect();
    if found.is_empty() {
       // On 2.0.101989 the helper no longer loads the shadow names. It still
