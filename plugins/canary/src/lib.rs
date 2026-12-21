@@ -60,7 +60,7 @@ const SLOTS: [Slot; 6] = [
    Slot::DmHeaderActions,
 ];
 
-const DECORATIONS: [Decoration; 10] = [
+const DECORATIONS: [Decoration; 11] = [
    Decoration::MessageContent,
    Decoration::MessageContentMarkup,
    Decoration::MessageHeader,
