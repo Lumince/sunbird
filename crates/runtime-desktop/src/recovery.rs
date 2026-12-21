@@ -165,10 +165,22 @@ const fn started_by() -> Option<std::path::PathBuf> {
 fn spawn_after_exit(launcher: &Path, pid: u32) -> std::io::Result<()> {
    use std::os::windows::process::CommandExt as _;
 
+   #[link(name = "user32")]
+   unsafe extern "system" {
+      fn AllowSetForegroundWindow(pid: u32) -> i32;
+   }
+   /// `ASFW_ANY`.
+   const ANY: u32 = u32::MAX;
+
+   // Discord has the foreground now, so the Discord the launcher starts may
+   // take it too, and comes up in front.
+   // SAFETY: no preconditions.
+   unsafe { AllowSetForegroundWindow(ANY) };
    let mut command = std::process::Command::new(launcher);
    command
       .arg("--wait-pid")
-      .arg(pid.to_string());
+      .arg(pid.to_string())
+      .env(crate::taskbar_id::RESTARTED, "1");
    // Already a command line, quoted by the launcher that set it.
    if let Some(args) = std::env::var_os("SUNBIRD_RESTART_ARGS")
       && !args.is_empty()

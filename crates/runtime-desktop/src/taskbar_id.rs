@@ -31,6 +31,9 @@ use phoenix_hook::Inline;
 /// The ID shortcuts are stamped with.
 pub const APP_ID: &str = "Sunbird.DiscordPhoenix";
 
+/// Set for the Discord a Sunbird restart starts, read once and removed.
+pub const RESTARTED: &str = "SUNBIRD_RESTARTED";
+
 static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 type SetId = unsafe extern "system" fn(id: *const u16) -> i32;
@@ -50,6 +53,12 @@ fn wide_id() -> Vec<u16> {
 /// Sets [`APP_ID`] and hooks `SetCurrentProcessExplicitAppUserModelID` so it
 /// stays, from [`crate::prepare`], before Discord's threads run.
 pub fn install() {
+   let restarted = std::env::var_os(RESTARTED).is_some();
+   if restarted {
+      // SAFETY: runs before Discord's threads, so nothing reads the
+      // environment concurrently; later restarts set it again.
+      unsafe { std::env::remove_var(RESTARTED) };
+   }
    // SAFETY: NUL-terminated module names; shell32 is a system library, loaded
    // here when Discord hasn't yet, off the loader lock.
    let module = unsafe {
@@ -91,7 +100,7 @@ pub fn install() {
    }
    let _ = std::thread::Builder::new()
       .name("sunbird-taskbar-id".to_owned())
-      .spawn(window::tag_windows);
+      .spawn(move || window::tag_windows(restarted));
 }
 
 /// Keeps [`APP_ID`] when Discord sets its own ID.
@@ -134,6 +143,11 @@ mod window {
    const EARLY: Duration = Duration::from_secs(1);
    const LATER: Duration = Duration::from_secs(5);
    const EARLY_LOOKS: u32 = 120;
+   /// How long after a restart a minimized window is still brought back.
+   const RESTORE_LOOKS: u32 = 15;
+   const SW_SHOWNORMAL: i32 = 1;
+   const SW_SHOWMAXIMIZED: i32 = 3;
+   const WPF_RESTORETOMAXIMIZED: u32 = 2;
    const VT_LPWSTR: u16 = 31;
    const COINIT_MULTITHREADED: u32 = 0;
 
@@ -192,6 +206,50 @@ mod window {
       fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
       fn IsWindowVisible(hwnd: isize) -> i32;
       fn GetClassNameW(hwnd: isize, buf: *mut u16, max_count: i32) -> i32;
+      fn IsIconic(hwnd: isize) -> i32;
+      fn GetWindowPlacement(hwnd: isize, placement: *mut Placement) -> i32;
+      fn ShowWindowAsync(hwnd: isize, show: i32) -> i32;
+      fn SetForegroundWindow(hwnd: isize) -> i32;
+   }
+
+   /// `WINDOWPLACEMENT`.
+   #[repr(C)]
+   #[derive(Default)]
+   struct Placement {
+      length:  u32,
+      flags:   u32,
+      show:    u32,
+      min:     [i32; 2],
+      max:     [i32; 2],
+      normal:  [i32; 4],
+   }
+
+   /// Brings `hwnd` back when a restart left it minimized, true once it did.
+   /// GPUI keeps drawing at the restored size when a window it made minimized
+   /// is maximized again, so a maximized one passes through its normal size,
+   /// which makes GPUI take each size, as a drag does.
+   fn restore(hwnd: isize) -> bool {
+      // SAFETY: a window handle EnumWindows passed.
+      if unsafe { IsIconic(hwnd) } == 0 {
+         return false;
+      }
+      let mut placement = Placement {
+         length: u32::try_from(size_of::<Placement>()).unwrap_or_default(),
+         ..Placement::default()
+      };
+      // SAFETY: `placement` is a `WINDOWPLACEMENT` with its length filled in.
+      let maximized = unsafe { GetWindowPlacement(hwnd, &raw mut placement) } != 0
+         && placement.flags & WPF_RESTORETOMAXIMIZED != 0;
+      // SAFETY: posts show requests to a live window, in order.
+      unsafe {
+         ShowWindowAsync(hwnd, SW_SHOWNORMAL);
+         if maximized {
+            ShowWindowAsync(hwnd, SW_SHOWMAXIMIZED);
+         }
+         SetForegroundWindow(hwnd);
+      }
+      log::info!("taskbar id: brought back the window a restart left minimized");
+      true
    }
 
    #[link(name = "ole32")]
@@ -224,7 +282,7 @@ mod window {
 
    /// Tags each new window of this process, quickly while Discord starts and
    /// then now and then, for windows it opens later.
-   pub fn tag_windows() {
+   pub fn tag_windows(restarted: bool) {
       // SAFETY: no preconditions; this thread is Sunbird's own.
       unsafe { CoInitializeEx(null_mut(), COINIT_MULTITHREADED) };
       let relaunch = relaunch();
@@ -232,11 +290,18 @@ mod window {
          log::info!("taskbar id: no launcher to relaunch, pins keep Discord's exe");
       }
       let mut tagged = HashSet::new();
+      let mut restoring = restarted;
       for look in 0.. {
          for hwnd in windows() {
             if tagged.insert(hwnd) && !tag(hwnd, relaunch.as_ref()) {
                log::warn!("taskbar id: could not tag window {hwnd:#x}");
             }
+            if restoring && restore(hwnd) {
+               restoring = false;
+            }
+         }
+         if look >= RESTORE_LOOKS {
+            restoring = false;
          }
          std::thread::sleep(if look < EARLY_LOOKS { EARLY } else { LATER });
       }
