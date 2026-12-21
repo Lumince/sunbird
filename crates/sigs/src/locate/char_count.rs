@@ -88,6 +88,7 @@ pub fn char_count(ix: &Index<'_>) -> Found<CharCount> {
       crate::only(found, "character count state and its always shown sibling")?;
    // `length-count` is loaded by a few elements; only the count's writes
    // digits.
+   let second = ix.isa.arg(1).ok_or("no second argument register")?;
    let third = ix.isa.arg(2).ok_or("no third argument register")?;
    let mut sites = Vec::new();
    for element in ix.literal(b"length-count").iter() {
@@ -96,10 +97,18 @@ pub fn char_count(ix: &Index<'_>) -> Found<CharCount> {
          let Op::Call(target) = step.op else {
             return None;
          };
-         steps[at.saturating_sub(3)..at]
+         let before = &steps[at.saturating_sub(3)..at];
+         // 2.0.101991 also names elements with 19-byte strings: the length
+         // then comes with the string's address, where the digits come with
+         // a buffer on the stack.
+         let named = before
             .iter()
-            .any(|before| matches!(before.op, Op::Imm { reg, value: DIGITS } if reg == third))
-            .then_some((target, step.at))
+            .any(|before| matches!(before.op, Op::Addr { reg, .. } if reg == second));
+         (!named
+            && before
+               .iter()
+               .any(|before| matches!(before.op, Op::Imm { reg, value: DIGITS } if reg == third)))
+         .then_some((target, step.at))
       }));
    }
    sites.sort_unstable();
