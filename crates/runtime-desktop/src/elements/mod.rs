@@ -42,6 +42,7 @@ macro_rules! hook {
          let call = $crate::elements::Call {
             x: [x0, x1, x2, x3, x4, x5, x6, x7],
             d: [d0, d1, d2, d3, d4, d5, d6, d7],
+            more: [0; $crate::elements::MORE],
          };
          // SAFETY: Discord's own call of the hooked function.
          unsafe { $run(call) }
@@ -977,15 +978,20 @@ type PassFn = unsafe extern "C" fn();
 /// Win64 has four float registers, each standing for an argument's place.
 const FLOATS: usize = if cfg!(all(windows, target_arch = "x86_64")) { 4 } else { 8 };
 
+/// Win64 places past the eighth that a hook passes on unread: 2.0.102043's
+/// `paint_svg` takes nine.
+const MORE: usize = if cfg!(all(windows, target_arch = "x86_64")) { 2 } else { 0 };
+
 /// The registers of one call, so that a hook passes on whatever the function
 /// takes, and not only what the hook reads: the first eight integer
 /// arguments, or on Win64 the first eight places ([`win64`]), and the float
-/// registers.
+/// registers, then on Win64 the next places on the stack.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 struct Call {
-   x: [usize; 8],
-   d: [f64; FLOATS],
+   x:    [usize; 8],
+   d:    [f64; FLOATS],
+   more: [usize; MORE],
 }
 
 impl Call {
@@ -1017,6 +1023,7 @@ impl Call {
          let Self {
             x: [x0, x1, x2, x3, x4, x5, x6, x7],
             d: [d0, d1, d2, d3, d4, d5, d6, d7],
+            ..
          } = *self;
          // SAFETY: forwarded from the caller.
          unsafe { target(x0, x1, x2, x3, x4, x5, x6, x7, d0, d1, d2, d3, d4, d5, d6, d7) }
@@ -1300,8 +1307,9 @@ mod tests {
       }
       let hook = hook!("panics", panics);
       let call = Call {
-         x: [0; 8],
-         d: [0.0; super::FLOATS],
+         x:    [0; 8],
+         d:    [0.0; super::FLOATS],
+         more: [0; super::MORE],
       };
       // SAFETY: the detour reads nothing.
       let unwound = std::panic::catch_unwind(|| unsafe { call.invoke(hook.detour) });

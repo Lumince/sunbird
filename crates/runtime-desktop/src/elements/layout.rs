@@ -110,18 +110,22 @@ fn adding() -> bool {
 }
 
 /// `(engine, &mut Style, rem, scale, children, count)`, the rem size and
-/// scale floats.
+/// scale floats, or keyed, as 2.0.101991 and later take it, `(engine, key,
+/// &mut Style, rem, scale, children, count)`.
 ///
 /// # Safety
 /// `call` is Discord's, of the layout engine's entry.
 unsafe fn request_layout(call: Call) -> usize {
-   let rem = call.float(0, 2);
+   let keyed = usize::from(FOUND.get().and_then(|found| found.nodes).is_some_and(|nodes| nodes.keyed));
+   let rem = call.float(0, 2 + keyed);
    if (4.0..=256.0).contains(&rem) {
       let _ = REM.try_with(|cell| cell.set(rem));
    }
    // SAFETY: the style the engine is handed, `&mut Style`, and the number of
    // children.
-   guard("styling a layout node", || unsafe { style_node(call.x[1], call.int(3, 2)) });
+   guard("styling a layout node", || unsafe {
+      style_node(call.int(1 + keyed, 0), call.int(3 + keyed, 2));
+   });
    // SAFETY: the caller's call.
    unsafe { NODE.pass(&call) }
 }
@@ -1291,6 +1295,7 @@ mod tests {
       let passed = Call {
          x: [1, 2, 3, 4, 5, 6, 7, 8],
          d: std::array::from_fn(|at| f64::from(9 + u8::try_from(at).unwrap_or(0))),
+         more: std::array::from_fn(|at| 17 + at),
       };
       FRAMES.set(vec![Frame::default()]);
       for hook in [&DIV, &NODE, &SVG].into_iter().chain(&HOOKS) {

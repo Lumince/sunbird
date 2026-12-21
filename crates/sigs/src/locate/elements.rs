@@ -683,6 +683,10 @@ pub struct NodeLayout {
    /// registers.
    pub request: usize,
    pub style:   NodeStyle,
+   /// Whether the request takes a key before the style, as 2.0.101991 and
+   /// later do: `(engine, key, &mut Style, ..)`, every argument one later.
+   #[serde(default)]
+   pub keyed:   bool,
 }
 
 /// The fields of the full `Style` a `node` rule writes, encoded as their
@@ -721,11 +725,14 @@ pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
       .iter()
       .map(|func| func.start)
       .collect::<Vec<_>>();
-   let request = one("TaffyLayoutEngine::request_layout", &found)?;
+   let request = if found.is_empty() {
+      merged_request(ix)?
+   } else {
+      one("TaffyLayoutEngine::request_layout", &found)?
+   };
    passes_on(ix, &ix.func(request)?)?;
    let to_taffy = ix.func(request)?.call(0)?;
    let style = node_style(ix)?;
-   let read = reads(ix, &to_taffy);
    let fields = [
       style.display,
       style.position,
@@ -737,15 +744,76 @@ pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
       style.min_size[0],
       style.max_size[0],
    ];
-   for field in fields {
-      if !read.contains(&field) {
-         return Err(format!("{to_taffy:?} reads no Style field at {field:#x}"));
+   // The conversion reads the style through the argument after the return
+   // slot, or, keyed, through the one after the key. 2.0.102043 compares
+   // the display and position bytes far into it, where the walk has lost
+   // the pointer, so those two only need to be read through some register.
+   let anywhere = displacements(ix, &to_taffy);
+   let reading = |index| {
+      let read = ix.isa.slot_arg(index).map(|arg| reads_through(ix, &to_taffy, arg)).unwrap_or_default();
+      fields[2..].iter().all(|field| read.contains(field))
+         && fields[..2].iter().all(|field| read.contains(field) || anywhere.contains(field))
+   };
+   let keyed = match (reading(0), reading(1)) {
+      (true, _) => false,
+      (false, true) => true,
+      (false, false) => {
+         return Err(format!("{to_taffy:?} reads no Style field at {:#x}", style.display));
+      },
+   };
+   // A keyed request hands the conversion the style it was handed, in the
+   // same register, as its first call.
+   if keyed {
+      let style_reg = ix.isa.slot_arg(1).ok_or("no style register")?;
+      let mut handed = None;
+      flow::follow(ix.isa, &ix.func(request)?.steps(), style_reg, |step, holds| {
+         if handed.is_none() && matches!(step.op, Op::Call(callee) if callee == to_taffy.start) {
+            handed = Some(holds(style_reg));
+         }
+      });
+      if handed != Some(true) {
+         return Err(format!("{request:#x} does not hand on the style it is handed"));
       }
    }
    Ok(NodeLayout {
       request,
       style,
+      keyed,
    })
+}
+
+/// The request where 2.0.102043 merged it into the conversion: the
+/// `taffy.rs` function that names the layout error turns the style into
+/// taffy's and makes the node too, and the request is the small function
+/// that calls it first, keeping the style, and passes on what it gets.
+fn merged_request(ix: &Index<'_>) -> Found<usize> {
+   const HEAD: usize = 24;
+   /// 0xe3 bytes on 2.0.101991 and 2.0.102043.
+   const MOST: usize = 0x200;
+   /// A conversion every element's layout reaches: 22 callers on 102043.
+   const CALLERS: usize = 8;
+   let converters = ix
+      .literal(b"we should avoid taffy layout errors")
+      .and(&ix.source("src/taffy.rs"))
+      .iter()
+      .filter(|func| func.callers().len() >= CALLERS)
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   let found = converters
+      .iter()
+      .filter_map(|&converter| ix.func(converter).ok())
+      .flat_map(|converter| converter.callers())
+      .filter(|func| {
+         func.size() <= MOST
+            && func.call(0).is_ok_and(|first| converters.contains(&first.start))
+            && kept(ix, func, ix.isa.int_arg(1, 0), HEAD)
+            && !boxes_children(ix, func)
+      })
+      .map(|func| func.start)
+      .collect::<std::collections::BTreeSet<_>>()
+      .into_iter()
+      .collect::<Vec<_>>();
+   one("TaffyLayoutEngine::request_layout", &found)
 }
 
 /// Whether `func` stores its children, argument 2, anywhere but its own
@@ -879,21 +947,53 @@ fn refine_copies(ix: &Index<'_>, steps: Vec<Step>) -> Vec<(usize, usize, u8)> {
    copies
 }
 
-/// The offsets a function returning through a slot loads through its first
-/// argument, or a register holding it, or takes the address of.
-fn reads(ix: &Index<'_>, func: &Func<'_>) -> Vec<usize> {
-   let Some(arg) = ix.isa.slot_arg(0) else {
+/// Every offset an x86 instruction of `func` addresses memory at, through
+/// any register.
+fn displacements(ix: &Index<'_>, func: &Func<'_>) -> Vec<usize> {
+   if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
       return Vec::new();
-   };
+   }
+   func
+      .steps()
+      .iter()
+      .filter_map(|step| {
+         let code = ix.image.read(step.at, usize::from(step.len))?;
+         let insn = iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
+         let (_, offset, _) = crate::locate::memory_operand(&insn)?;
+         usize::try_from(offset).ok()
+      })
+      .collect()
+}
+
+/// The offsets `func` loads or compares through `arg`, or a register holding
+/// it, or takes the address of.
+fn reads_through(ix: &Index<'_>, func: &Func<'_>, arg: Reg) -> Vec<usize> {
    let mut offsets = Vec::new();
    flow::follow(ix.isa, &func.steps(), arg, |step, holds| {
       match step.op {
-         Op::Load { base, offset, .. } | Op::Offset { base, offset, .. } if holds(base) => {
+         Op::Load { base, offset, .. }
+         | Op::Offset { base, offset, .. }
+         | Op::CmpMem { base, offset, .. }
+            if holds(base) =>
+         {
             offsets.extend(usize::try_from(offset));
          },
          Op::LoadPair { base, offset, size, .. } if holds(base) => {
             offsets.extend(usize::try_from(offset));
             offsets.extend(usize::try_from(offset).map(|at| at + usize::from(size)));
+         },
+         // 2.0.102043 copies edges and sizes with SSE loads and compares
+         // the display and position bytes in place, which `Op` leaves out.
+         Op::Other if matches!(ix.isa, crate::index::Isa::X86_64 { .. }) => {
+            if let Some(code) = ix.image.read(step.at, usize::from(step.len)) {
+               let insn = iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
+               if (0..insn.op_count()).any(|op| insn.op_kind(op) == iced_x86::OpKind::Memory)
+                  && let Some((base, offset, _)) = crate::locate::memory_operand(&insn)
+                  && holds(base)
+               {
+                  offsets.extend(usize::try_from(offset));
+               }
+            }
          },
          _ => {},
       }

@@ -1844,7 +1844,8 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          on_elements_target(ix, || {
             let found = elements::node_layout(ix)?;
-            Ok(format!("request {}, {:x?}", hookable(ix, found.request)?, found.style))
+            let keyed = if found.keyed { ", keyed" } else { "" };
+            Ok(format!("request {}{keyed}, {:x?}", hookable(ix, found.request)?, found.style))
          })
       },
    },
@@ -4121,12 +4122,28 @@ fn stack_arity_where(
 
 /// Whether a hook that passes eight arguments on, as the element rule hooks
 /// do, hands `func` all of its own: none read past the eighth integer one,
-/// which arm64 and System V pass on the stack, or the eighth of any kind on
-/// Win64, which gives every argument the next place. An x86 float on the
-/// stack is read by an SSE instruction, which [`stack_arity`] leaves out.
+/// which arm64 and System V pass on the stack, or past the tenth of any kind
+/// on Win64, which gives every argument the next place and whose hooks carry
+/// two more places for 2.0.102043's `paint_svg`. An x86 float on the stack is
+/// read by an SSE instruction, which [`stack_arity`] leaves out.
 #[cfg(desktop_locators)]
 pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
-   const PASSED: usize = 8;
+   let passed = if matches!(ix.isa, crate::index::Isa::X86_64 { win64: true }) { 10 } else { 8 };
+   match places(ix, func) {
+      Some(arity) if arity > passed => {
+         Err(format!(
+            "{func:?} takes {arity} arguments, more than a hook passes on"
+         ))
+      },
+      _ => Ok(()),
+   }
+}
+
+/// How many arguments `func` reads, counting those past the registers that
+/// [`stack_arity`] leaves out: an x86 float on the stack is read by an SSE
+/// instruction.
+#[cfg(desktop_locators)]
+pub(crate) fn places(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
    let mut floats = None::<usize>;
    if matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
       crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
@@ -4136,21 +4153,18 @@ pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
          let insn = iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
          if step.op == Op::Other
             && (0..insn.op_count()).any(|op| insn.op_kind(op) == iced_x86::OpKind::Memory)
-            && let Some((base, offset, _)) = memory_operand(&insn)
+            && let Some((base, offset, size)) = memory_operand(&insn)
             && let Val::Stack(at) = vals[usize::from(base)]
          {
-            floats = floats.max(stack_arg(ix, at + offset).map(|arg| arg + 1));
+            // A 16-byte load reads two places.
+            let last = isize::try_from(size.max(8)).unwrap_or(8) - 8;
+            floats = floats
+               .max(stack_arg(ix, at + offset).map(|arg| arg + 1))
+               .max(stack_arg(ix, at + offset + last).map(|arg| arg + 1));
          }
       });
    }
-   match stack_arity(ix, func).max(floats) {
-      Some(arity) if arity > PASSED => {
-         Err(format!(
-            "{func:?} takes {arity} arguments, more than a hook passes on"
-         ))
-      },
-      _ => Ok(()),
-   }
+   stack_arity(ix, func).max(floats)
 }
 
 /// `func`'s steps with every move of `sp` in `writeback`, as
