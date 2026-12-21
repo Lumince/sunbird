@@ -205,7 +205,7 @@ pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
 /// between when the `:` trigger fires: `rdi` (the first offset) receives `rsi`
 /// (the second). Both builds refresh that variant in a loop over the items,
 /// comparing the trigger on the stack before two `add reg, imm` steps and a
-/// call.
+/// call. 2.0.101991 takes the first address with a `lea` off the item.
 fn emoji_fields(steps: &[Step], size: usize) -> Found<[usize; 2]> {
    const WINDOW: usize = 12;
    let mut found = Vec::new();
@@ -226,16 +226,25 @@ fn emoji_fields(steps: &[Step], size: usize) -> Found<[usize; 2]> {
       else {
          continue;
       };
-      let mut offsets = tail[..call].iter().filter_map(|step| {
-         match step.op {
-            Op::Offset { reg, base, offset } if reg == base && offset > 0 => {
-               usize::try_from(offset).ok()
-            },
+      // Most builds add to both registers in place. 2.0.101991 takes the
+      // first field's address into the call's first register with a `lea`
+      // off the item and adds the second in place, so a field address from
+      // the item into another register counts too when that alone pairs up.
+      let fields_in = |in_place: bool| -> Option<[usize; 2]> {
+         let mut offsets = tail[..call].iter().filter_map(|step| {
+            match step.op {
+               Op::Offset { reg, base, offset } if offset > 0 && (reg == base || !in_place) => {
+                  usize::try_from(offset).ok().filter(|offset| in_place || *offset < size)
+               },
+               _ => None,
+            }
+         });
+         match (offsets.next(), offsets.next(), offsets.next()) {
+            (Some(first), Some(second), None) => Some([first, second]),
             _ => None,
          }
-      });
-      let (Some(first), Some(second), None) = (offsets.next(), offsets.next(), offsets.next())
-      else {
+      };
+      let Some([first, second]) = fields_in(true).or_else(|| fields_in(false)) else {
          continue;
       };
       let mut fields = [first, second];
