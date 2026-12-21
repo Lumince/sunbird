@@ -72,6 +72,7 @@ use phoenix_runtime::{
    WasmCommand,
    WasmCompletions,
    WasmDecorator,
+   WasmFavoriteEmojis,
    WasmGifAction,
    WasmMediaAction,
    WasmTab,
@@ -149,6 +150,8 @@ struct State {
    file:     Option<Result<bool, UiRefusal>>,
    /// The tweaks the plugins hold.
    tweaks:   Vec<(u64, Tweak)>,
+   /// The favorite emoji the plugins put first in autocomplete.
+   favorite_emojis: Vec<(u64, Vec<String>)>,
    /// The parts of Discord the plugins keep hidden, by the host's id.
    hidden:   Vec<(u64, String)>,
    /// What sites other than Discord answer, by the start of the URL.
@@ -337,6 +340,7 @@ impl Recorder {
             draft:    String::new(),
             banners:  Vec::new(),
             looks:    Vec::new(),
+            favorite_emojis: Vec::new(),
             sounds:   Vec::new(),
             imported: Vec::new(),
             file:     None,
@@ -573,6 +577,17 @@ impl Recorder {
 
    pub fn composed(&self) -> Vec<String> {
       self.with(|state| state.composed.clone())
+   }
+
+   /// The emoji the plugins put first in autocomplete, oldest set first.
+   pub fn favorite_emojis(&self) -> Vec<String> {
+      self.with(|state| {
+         state
+            .favorite_emojis
+            .iter()
+            .flat_map(|(_, emojis)| emojis.iter().cloned())
+            .collect()
+      })
    }
 
    pub fn type_message(&self, text: &str) {
@@ -1288,6 +1303,12 @@ impl Platform for Recorder {
       })
    }
 
+   fn favorite_emojis_removed(&self, id: u64) {
+      record(format!("favorite_emojis_removed {id:?}"));
+      self.free(&format!("favorite emojis {id}"));
+      self.with(|state| state.favorite_emojis.retain(|(held, _)| *held != id));
+   }
+
    fn decorator_removed(&self, decorator: &WasmDecorator) {
       record(format!("decorator_removed {decorator:?}"));
       self.free(&format!("decorator {}", decorator.id));
@@ -1547,6 +1568,21 @@ impl Platform for Recorder {
       )?;
 
       self.keep(format!("completions {}", completions.id));
+      Ok(())
+   }
+
+   fn favorite_emojis_set(&self, favorites: WasmFavoriteEmojis) -> Result<(), UiRefusal> {
+      self.asked(
+         format!("favorite_emojis_set {favorites:?}"),
+         Host::desktop_ui,
+      )?;
+
+      self.keep(format!("favorite emojis {}", favorites.id));
+      self.with(|state| {
+         state
+            .favorite_emojis
+            .push((favorites.id, favorites.emojis));
+      });
       Ok(())
    }
 

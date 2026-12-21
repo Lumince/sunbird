@@ -152,6 +152,7 @@ pub use platform::{
    WasmAction,
    WasmCommand,
    WasmCompletions,
+   WasmFavoriteEmojis,
    WasmDecorator,
    WasmGifAction,
    WasmMediaAction,

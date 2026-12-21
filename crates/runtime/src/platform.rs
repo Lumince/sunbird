@@ -1166,6 +1166,14 @@ pub struct WasmCompletions {
    pub rows:   Vec<Completion>,
 }
 
+/// A wasm plugin's favorite emoji, put ahead of the rest in the message box's `:` autocomplete.
+#[derive(Clone, Debug)]
+pub struct WasmFavoriteEmojis {
+   pub id:     u64,
+   pub plugin: String,
+   pub emojis: Vec<String>,
+}
+
 /// Messages a wasm plugin folds into one row for each run of them, by the
 /// texts that row has for one message and for more, `{count}` in them.
 #[derive(Clone, Debug)]
@@ -1968,6 +1976,13 @@ pub trait Platform: Sync {
    }
 
    fn completions_removed(&self, _id: u64) {}
+
+   /// Puts `favorites`' emoji ahead of the rest in the message box's `:` autocomplete.
+   fn favorite_emojis_set(&self, _favorites: WasmFavoriteEmojis) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   fn favorite_emojis_removed(&self, _id: u64) {}
 
    /// Takes `fold`, with no messages in it until [`Self::fold_updated`].
    fn fold_added(&self, _fold: MessageFold) -> Result<(), UiRefusal> {
