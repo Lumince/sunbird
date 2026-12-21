@@ -244,7 +244,10 @@ pub fn delete_command(ix: &Index<'_>) -> Found<DeleteCommand> {
          (callback, callback)
       },
    };
-   if !menu_item_runs(ix, b"delete", handler(ix, &callback)?) {
+   // 101686 and later build every menu item around one shared handler, so no
+   // item names delete. The runner's own case for Delete then confirms the
+   // number: it tests `skip` first, since Shift deletes without asking.
+   if !menu_item_runs(ix, b"delete", handler(ix, &callback)?) && !case_tests_skip(ix, &runner) {
       return Err("the menu's delete item does not run the delete command".to_owned());
    }
    let skip = ix.isa.arg(3).ok_or("no fourth argument register")?;
@@ -263,6 +266,65 @@ pub fn delete_command(ix: &Index<'_>) -> Found<DeleteCommand> {
       run:     runner.start,
       command: DELETE.to_le_bytes()[0],
    })
+}
+
+/// Whether the runner's jump table case for Delete tests `skip` (or the
+/// register the runner keeps it in) within its first steps. x86-64 only.
+fn case_tests_skip(ix: &Index<'_>, runner: &Func<'_>) -> bool {
+   /// Steps at the runner's start where it saves `skip`.
+   const SAVED: usize = 32;
+   /// Steps into Delete's case where it tests `skip`.
+   const TESTED: usize = 4;
+   if !matches!(ix.isa, Isa::X86_64 { .. }) {
+      return false;
+   }
+   let Some(skip) = ix.isa.arg(3) else {
+      return false;
+   };
+   let steps = runner.steps();
+   let mut held = vec![skip];
+   for step in steps.iter().take(SAVED) {
+      if let Op::Move { dst, src } = step.op
+         && src == skip
+      {
+         held.push(dst);
+      }
+   }
+   let Some(table) = steps.iter().enumerate().find_map(|(at, step)| {
+      let Op::Addr { reg, target } = step.op else {
+         return None;
+      };
+      steps[at + 1..]
+         .iter()
+         .take(3)
+         .any(|step| {
+            matches!(step.op, Op::LoadIndexed { base, scale: 4, size: 4, .. } if base == reg)
+         })
+         .then_some(target)
+   }) else {
+      return false;
+   };
+   let Some(offset) = usize::try_from(DELETE)
+      .ok()
+      .and_then(|index| ix.image.read(table + 4 * index, 4))
+      .and_then(|bytes| bytes.try_into().ok())
+      .map(i32::from_le_bytes)
+   else {
+      return false;
+   };
+   let Some(case) = isize::try_from(offset)
+      .ok()
+      .and_then(|offset| table.checked_add_signed(offset))
+   else {
+      return false;
+   };
+   if !(runner.start..runner.end).contains(&case) {
+      return false;
+   }
+   crate::index::op::decode(ix.image, ix.isa, case, runner.end)
+      .iter()
+      .take(TESTED)
+      .any(|step| matches!(step.op, Op::Test { lhs, .. } if held.contains(&lhs)))
 }
 
 /// The function running every message command, and its busiest caller, the
