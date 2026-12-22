@@ -1532,6 +1532,23 @@ impl App {
       self.settle();
    }
 
+   /// Every row the plugin added to the menu on a server, in the order it
+   /// added them. Empty on a client with no such menu.
+   #[must_use]
+   pub fn server_actions(&self) -> Vec<ServerAction<'_>> {
+      RECORDER
+         .actions(MenuTarget::Guild)
+         .into_iter()
+         .map(|(id, label)| {
+            ServerAction {
+               app: self,
+               id,
+               label,
+            }
+         })
+         .collect()
+   }
+
    /// Every row the plugin added to the menu on a channel, in the order it
    /// added them. Empty on a client with no such menu.
    #[must_use]
@@ -1654,7 +1671,25 @@ impl App {
    }
 
    fn observed(&self, url: &str, body: Vec<u8>) -> Option<Vec<u8>> {
-      let action = discord::observe_request("POST", url, &[], &body).now_or_pass();
+      // Desktop holds a request a plugin asks to, until the plugin lets go.
+      let action = match discord::observe_request("POST", url, &[], &body) {
+         discord::Observed::Now(action) => action,
+         discord::Observed::Later(later) => {
+            // Longer than the runtime keeps a held request, which then goes
+            // out as it was.
+            let until = std::time::Instant::now() + Duration::from_secs(75);
+            loop {
+               if let Some(action) = later.poll(std::task::Waker::noop()) {
+                  break action;
+               }
+               assert!(
+                  std::time::Instant::now() < until,
+                  "the plugin lets go of the request"
+               );
+               thread::sleep(POLL);
+            }
+         },
+      };
       self.session.wait().expect("the plugin settles");
       action.outgoing(body)
    }
@@ -3347,6 +3382,33 @@ impl UserAction<'_> {
    /// Presses submenu `row` in this action's menu on `user` and waits.
    pub fn press_row(&self, row: u32, user: User) {
       phoenix_runtime::wasm_menu_press(self.id, Some(row), MenuTarget::User, user.0);
+      self.app.settle();
+   }
+}
+
+/// A row a plugin added to the menu on a server.
+pub struct ServerAction<'app> {
+   app:   &'app App,
+   id:    u64,
+   label: String,
+}
+
+impl ServerAction<'_> {
+   #[must_use]
+   pub fn label(&self) -> &str {
+      &self.label
+   }
+
+   /// Whether the row shows in the menu on `server`.
+   #[must_use]
+   pub fn shown_on(&self, server: Server) -> bool {
+      phoenix_runtime::wasm_menu_asked(self.id, MenuTarget::Guild, server.0)
+         .expect("the plugin answers whether its row shows")
+   }
+
+   /// Presses the row in the menu on `server` and waits for the plugin to finish.
+   pub fn press(&self, server: Server) {
+      phoenix_runtime::wasm_menu_press(self.id, None, MenuTarget::Guild, server.0);
       self.app.settle();
    }
 }

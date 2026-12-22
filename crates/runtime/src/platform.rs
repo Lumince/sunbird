@@ -774,6 +774,8 @@ pub struct FloatingPanelLook {
    /// Which header controls it draws.
    pub minimizable:   bool,
    pub closable:      bool,
+   /// Whether a press outside the panel closes it, as its close control does.
+   pub close_outside: bool,
    /// How tall its body may grow before it scrolls.
    pub max_height:    PanelHeight,
 }

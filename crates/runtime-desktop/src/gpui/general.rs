@@ -141,7 +141,10 @@ fn startup_rows(b: &Builder) -> Vec<RawDiv> {
    rows.push(b.switch_row(
       "sunbird-auto-update",
       "Auto-update Sunbird on launch",
-      Some("Download the newest Sunbird loader each time the launcher starts Discord."),
+      Some(
+         "Download the newest Sunbird loader and update plugins each time the launcher starts \
+          Discord.",
+      ),
       config.auto_update,
       Action::SetStartupSetting(|config, on| config.auto_update = on),
    ));
