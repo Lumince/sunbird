@@ -31,6 +31,7 @@ use sunbird::plugin::{
    types::Platform,
    ui::{
       Decorator,
+      Piece,
       Rendered,
       decorate,
    },
@@ -109,11 +110,17 @@ enum Hook {
    Refresh,
 }
 
+#[derive(Clone, Copy, Default)]
+struct RoleColor {
+   primary: u32,
+   stops:   [Option<u32>; 2],
+}
+
 #[derive(Default)]
 struct Cache {
    channels: HashMap<u64, u64>,
-   members:  HashMap<(u64, u64), u32>,
-   colors:   HashMap<u64, HashMap<u64, (i64, u32)>>,
+   members:  HashMap<(u64, u64), RoleColor>,
+   colors:   HashMap<u64, HashMap<u64, (i64, RoleColor)>>,
 }
 
 #[derive(Default)]
@@ -121,7 +128,7 @@ struct State {
    decorator:     Option<Decorator>,
    subscriptions: Vec<Subscription>,
    share:         u32,
-   messages:      HashMap<u64, u32>,
+   messages:      HashMap<u64, RoleColor>,
    pending:       HashSet<u64>,
    working:       bool,
    refreshing:    bool,
@@ -145,21 +152,25 @@ async fn roles(query: &str, key: String) -> Option<Value> {
    Value::parse(&row(query, key).await?)?.get("roles")
 }
 
-fn color(role: &Value) -> Option<u32> {
+fn color(role: &Value, desktop: bool) -> Option<RoleColor> {
    let rgb = |value: Value| {
       u32::try_from(value.unsigned()?)
          .ok()
-         .filter(|n| (1..=0xFF_FFFF).contains(n))
+         .filter(|&n| n <= 0xFF_FFFF)
    };
-   role
-      .get("colors")
-      .and_then(|colors| colors.get("primary_color"))
-      .and_then(rgb)
-      .or_else(|| role.get("color").and_then(rgb))
+   let colors = role.get("colors");
+   let stop = |key| colors.as_ref()?.get(key).and_then(rgb);
+   let primary = stop("primary_color")
+      .filter(|&n| n != 0)
+      .or_else(|| role.get("color").and_then(rgb).filter(|&n| n != 0))?;
+   Some(RoleColor {
+      primary,
+      stops: ["secondary_color", "tertiary_color"].map(|key| desktop.then(|| stop(key)).flatten()),
+   })
 }
 
 impl Cache {
-   async fn lookup(&mut self, id: u64) -> Option<u32> {
+   async fn lookup(&mut self, id: u64) -> Option<RoleColor> {
       let message = find_message(id).await?;
       if mobile()
          && message
@@ -167,7 +178,7 @@ impl Cache {
             .is_some_and(|s| s.contains("||") || s.contains("<@"))
       {
          // A phone tint would replace the colors of these spans, too.
-         return Some(0);
+         return Some(RoleColor::default());
       }
       let author = message.author()?.id()?;
       let guild = if let Some(guild) = message.guild() {
@@ -188,7 +199,7 @@ impl Cache {
          }
       };
       if guild == 0 {
-         return Some(0);
+         return Some(RoleColor::default());
       }
       if let Some(&color) = self.members.get(&(guild, author)) {
          return Some(color);
@@ -209,13 +220,14 @@ impl Cache {
          if items.is_empty() {
             items.extend(roles.entries().into_iter().map(|(_, role)| role));
          }
+         let desktop = !mobile();
          slot.insert(
             items
                .iter()
                .filter_map(|role| {
                   Some((
                      role.get("id")?.unsigned()?,
-                     (role.get("position")?.integer()?, color(role)?),
+                     (role.get("position")?.integer()?, color(role, desktop)?),
                   ))
                })
                .collect(),
@@ -230,8 +242,8 @@ impl Cache {
             let &(position, rgb) = colors.get(&id)?;
             Some((position, std::cmp::Reverse(id), rgb))
          })
-         .max()
-         .map_or(0, |(_, _, rgb)| rgb);
+         .max_by_key(|&(position, id, _)| (position, id))
+         .map_or_else(RoleColor::default, |(_, _, color)| color);
       self.members.insert((guild, author), top);
       Some(top)
    }
@@ -300,12 +312,12 @@ async fn resolve(generation: u64) {
             if state.generation != generation {
                return;
             }
-            let color = color.unwrap_or(0);
+            let color = color.unwrap_or_default();
             if state.messages.len() >= 2048 {
                state.messages.clear();
             }
             state.messages.insert(id, color);
-            if color != 0
+            if color.primary != 0
                && let Some(decorator) = &state.decorator
             {
                decorator.invalidate(Some(id));
@@ -322,7 +334,7 @@ struct RoleColorEverywhere;
    settings: Options,
    grants: [gateway],
    description: "Colors mentions, role headers, voice users, reactions, poll voters and message text",
-   version: "0.2.0",
+   version: "0.3.0",
    author: "403Denied, nrmu, KingFish, lewisakura, AutumnVN, Kyuuhachi, jamesbt365 (Vencord)",
    min_sunbird: "2026.12.22.1445",
 )]
@@ -409,10 +421,23 @@ impl Plugin for RoleColorEverywhere {
          if state.share == 0 {
             return None;
          }
-         if let Some(&rgb) = state.messages.get(&id) {
-            return (rgb != 0).then_some(Rendered {
-               pieces: Vec::new(),
-               tint:   Some((state.share << 24) | rgb),
+         if let Some(&color) = state.messages.get(&id) {
+            if color.primary == 0 {
+               return None;
+            }
+            let tint = |rgb| Some((state.share << 24) | rgb);
+            let mut pieces = Vec::new();
+            for stop in color.stops {
+               let Some(rgb) = stop else { break };
+               pieces.push(Piece {
+                  text:  String::new(),
+                  color: tint(rgb),
+                  icons: Vec::new(),
+               });
+            }
+            return Some(Rendered {
+               pieces,
+               tint: tint(color.primary),
             });
          }
          if state.pending.len() < 2048 && state.pending.insert(id) && !state.working {

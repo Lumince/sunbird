@@ -25,9 +25,19 @@ fn tint(app: &App, server: Server, user: User) -> Option<u32> {
       .in_channel(server.channel().id())
       .saying("hi");
    app.draw_message(&message);
+   drawn_tint(app)
+}
+
+fn drawn_tint(app: &App) -> Option<u32> {
    app.decorations(Decoration::MessageText, 900)
       .iter()
       .find_map(|drawn| drawn.tint)
+}
+
+/// [`tint`] once the plugin, which waits before it looks roles up, has it.
+fn wait_for_tint(app: &App, server: Server, user: User, wanted: u32) {
+   let _ = tint(app, server, user);
+   app.wait_until("the message is tinted", |app| drawn_tint(app) == Some(wanted));
 }
 
 scenario!(tints_a_message_with_its_authors_top_colored_role, |app| {
@@ -38,7 +48,7 @@ scenario!(tints_a_message_with_its_authors_top_colored_role, |app| {
       .with_role(server.role(2, RED))
       .with_role(server.role(3, 0));
 
-   assert_eq!(tint(app, server, user), Some(SOFT | RED));
+   wait_for_tint(app, server, user, SOFT | RED);
 });
 
 scenario!(leaves_authors_without_a_colored_role_alone, |app| {
@@ -54,7 +64,7 @@ scenario!(tints_as_strongly_as_set, |app| {
    let _member = server.member(user).with_role(server.role(1, RED));
 
    app.setting("messageSaturation").number(100.0);
-   assert_eq!(tint(app, server, user), Some(0xFF00_0000 | RED));
+   wait_for_tint(app, server, user, 0xFF00_0000 | RED);
 
    app.setting("colorChatMessages").switch(false);
    assert_eq!(tint(app, server, user), None);
