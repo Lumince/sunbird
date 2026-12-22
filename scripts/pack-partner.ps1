@@ -52,7 +52,11 @@ function Get-WinTools {
 }
 
 function Find-Esbuild {
-   if ($env:ESBUILD -and (Test-Path $env:ESBUILD)) { return $env:ESBUILD }
+   # Node cannot spawn npm's esbuild.ps1 and esbuild.cmd, which an earlier run
+   # of this script can have left in this session.
+   if ($env:ESBUILD -and $env:ESBUILD -notmatch '\.(ps1|cmd)$' -and (Test-Path $env:ESBUILD)) {
+      return $env:ESBUILD
+   }
    $candidates = @(
       "$env:APPDATA\npm\node_modules\wrangler\node_modules\@esbuild\win32-x64\esbuild.exe",
       "$env:APPDATA\npm\node_modules\esbuild\node_modules\@esbuild\win32-x64\esbuild.exe",
@@ -62,7 +66,6 @@ function Find-Esbuild {
    foreach ($c in $candidates) {
       if (Test-Path $c) { return $c }
    }
-   # npm puts esbuild.ps1 and esbuild.cmd on PATH, which Node cannot spawn.
    $cmd = Get-Command esbuild.exe -CommandType Application -ErrorAction SilentlyContinue |
       Select-Object -First 1
    if ($cmd) { return $cmd.Source }
