@@ -2153,6 +2153,19 @@ impl App {
       self.settle();
    }
 
+   /// Presses `keys` while Discord is focused.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin has no shortcut on them.
+   pub fn press_in_app(&self, keys: &Keys) {
+      let id = RECORDER
+         .shortcut(&keys.0)
+         .unwrap_or_else(|| panic!("no shortcut on {keys:?} as {}", self.host));
+      phoenix_runtime::wasm_button_pressed(id);
+      self.settle();
+   }
+
    /// Puts the account in a new voice channel of `server`.
    pub fn join_voice(&self, server: Server) {
       RECORDER.discord(|discord| discord.join_call(server.id()));
