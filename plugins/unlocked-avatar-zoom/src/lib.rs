@@ -63,7 +63,7 @@ fn apply(cap: Cap) {
 struct UnlockedAvatarZoom;
 
 #[sunbird_sdk::plugin(
-   platform: "windows-x86_64,linux-x86_64",
+   platform: ["windows-x86_64", "linux-x86_64"],
    settings: Options,
    grants: [],
    description: "Lets the avatar crop tool zoom in further than 2 times",

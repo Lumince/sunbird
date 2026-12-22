@@ -19,7 +19,7 @@ thread_local! {
 struct NoUnblockToJump;
 
 #[sunbird_sdk::plugin(
-   platform: "windows-x86_64,linux-x86_64",
+   platform: ["windows-x86_64", "linux-x86_64"],
    grants: [],
    description: "Jumps to a blocked or ignored person's message without asking you to unblock them first",
    version: "1.1.0",

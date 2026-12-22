@@ -65,7 +65,7 @@ fn sync(options: &Options) {
 struct BetterYoutubeEmbeds;
 
 #[sunbird_sdk::plugin(
-   platform: "windows-x86_64,linux-x86_64",
+   platform: ["windows-x86_64", "linux-x86_64"],
    settings: Options,
    grants: [],
    description: "Blocks ads in YouTube embeds and plays videos YouTube keeps off other sites (Windows and Linux)",
