@@ -3,7 +3,9 @@
 //!
 //! The store page builds the hosted control from a literal id. Since 101652
 //! folder settings build a different component. Follow the hosted type back
-//! to the clips editor for its setters and the custom picker popout.
+//! to the clips editor for its setters and the custom picker popout. From
+//! 101991 the store page builds that other component too, so its constructor
+//! comes from the clips editor as well.
 
 use crate::{
    Found,
@@ -15,6 +17,7 @@ use crate::{
       Value,
       flow::Val,
    },
+   layout,
    locate::{
       arg_offset,
       hosted::{
@@ -25,6 +28,7 @@ use crate::{
       },
       regs_of,
       seeded_steps,
+      selectable::read_extent,
    },
 };
 
@@ -40,14 +44,23 @@ const CLOSURE: usize = 16;
 /// The custom color is an `Option<u32>`: its tag, then the color.
 const CUSTOM: usize = 8;
 
+/// How `new` takes its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Id {
+   /// A `&'static str`, as two arguments.
+   Literal,
+   /// `&SharedString`, moved in.
+   Shared,
+}
+
 /// Discord's `ColorSwatches` builders and fields. Each builder takes its
 /// return slot first.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ColorSwatches {
-   /// `new(sret, id ptr, id len, default, &Vec<u32>, value)`: the id as a
-   /// `&'static str`, then the default swatch's color, the presets (moved in)
-   /// and the picked color, each as 0xRRGGBB.
+   /// `new(sret, id, default, &Vec<u32>, value)`: the default swatch's color,
+   /// the presets (moved in) and the picked color, each as 0xRRGGBB.
    pub new:        usize,
+   pub id:         Id,
    /// `into_any_element(sret, &self, &Location)`.
    pub into_any:   usize,
    pub size:       usize,
@@ -76,9 +89,7 @@ pub fn color_swatches(ix: &Index<'_>) -> Found<Option<ColorSwatches>> {
    }
    let new = anchored_new(&calls, hit, ANCHOR)?;
    let (into_any, size) = crate::locate::fields::into_any(ix, "color::ColorSwatches")?;
-   if extent(ix, new, 8)? != size {
-      return Err("ColorSwatches constructor and element sizes differ".to_owned());
-   }
+   let literal = (extent(ix, new, 8)? == size).then_some(new);
    let (picker, ..) = anchored_calls(ix, b"clips-editor-custom-color-picker")?;
    let mut found = Vec::new();
    for wrap in ix.func(into_any)?.flat_callers() {
@@ -101,12 +112,27 @@ pub fn color_swatches(ix: &Index<'_>) -> Found<Option<ColorSwatches>> {
          if let Some(fields) = fields(ix, near, size)
             && let Some(actions) = closures(ix, near, picker.start)
          {
-            found.push((fields, actions));
+            let shared = near
+               .iter()
+               .copied()
+               .filter(|&callee| takes_shared(ix, callee, size))
+               .collect();
+            let shared = crate::only(shared, "ColorSwatches constructor").ok();
+            found.push((fields, actions, shared));
          }
       }
    }
-   let ((flag, custom), (on_change, popout, on_open, has_popout)) =
+   let ((flag, custom), (on_change, popout, on_open, has_popout), shared) =
       crate::only(found, "ColorSwatches setters")?;
+   let (new, id) = match literal {
+      Some(new) => (new, Id::Literal),
+      None => {
+         (
+            shared.ok_or("ColorSwatches constructor and element sizes differ")?,
+            Id::Shared,
+         )
+      },
+   };
    let mut spans = [
       (flag, 1),
       (custom, CUSTOM),
@@ -127,6 +153,7 @@ pub fn color_swatches(ix: &Index<'_>) -> Found<Option<ColorSwatches>> {
    }
    Ok(Some(ColorSwatches {
       new,
+      id,
       into_any,
       size,
       flag,
@@ -136,6 +163,31 @@ pub fn color_swatches(ix: &Index<'_>) -> Found<Option<ColorSwatches>> {
       on_open,
       has_popout,
    }))
+}
+
+/// Whether `callee` builds a whole `ColorSwatches` in its return slot from an
+/// `&SharedString`, which it moves into the `ElementId` it names.
+fn takes_shared(ix: &Index<'_>, callee: usize, size: usize) -> bool {
+   /// `ElementId::Name`'s tag.
+   const NAME: u64 = 2;
+   let (Some(id), Some(value)) = (ix.isa.slot_arg(0), ix.isa.slot_arg(1)) else {
+      return false;
+   };
+   if !matches!(ix.isa, crate::index::Isa::X86_64 { .. })
+      || extent(ix, callee, 8).ok() != Some(size)
+   {
+      return false;
+   }
+   let Ok(func) = ix.func(callee) else {
+      return false;
+   };
+   let steps = func.steps();
+   let names = steps.iter().any(|step| {
+      matches!(step.op, Op::Store { value: Value::Imm(NAME), size: 1, .. })
+   });
+   names
+      && read_extent(ix, &func, id) == layout::SHARED_STRING
+      && read_extent(ix, &func, value) == 0
 }
 
 /// One setter takes a bool and one takes the tag and value of an optional RGB.

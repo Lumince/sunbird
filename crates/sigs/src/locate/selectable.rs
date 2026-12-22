@@ -359,7 +359,7 @@ fn extent(ix: &Index<'_>, func: &Func<'_>, entry: Reg, write: bool) -> usize {
       .unwrap_or(0)
 }
 
-fn read_extent(ix: &Index<'_>, func: &Func<'_>, entry: Reg) -> usize {
+pub(super) fn read_extent(ix: &Index<'_>, func: &Func<'_>, entry: Reg) -> usize {
    extent(ix, func, entry, false)
 }
 

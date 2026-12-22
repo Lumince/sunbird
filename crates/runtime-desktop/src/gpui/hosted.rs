@@ -43,6 +43,7 @@ use phoenix_sigs::{
       swatches::{
          self,
          ColorSwatches,
+         Id,
       },
    },
 };
@@ -188,9 +189,20 @@ static COLOR_PICKER: OnceLock<ColorPickerSymbols> = OnceLock::new();
 /// 0xRRGGBB, moving the presets in.
 type SwatchesNewFn =
    unsafe extern "C" fn(*mut Raw, *const u8, usize, u32, *mut RawVec, u32) -> *mut Raw;
+/// `new(sret, &mut SharedString, default, &mut Vec<u32>, value)`, moving the id
+/// in too.
+type SwatchesSharedNewFn =
+   unsafe extern "C" fn(*mut Raw, *mut SharedString, u32, *mut RawVec, u32) -> *mut Raw;
+
+enum SwatchesNew {
+   Literal(SwatchesNewFn),
+   Shared(SwatchesSharedNewFn),
+}
+
+const _: () = assert!(size_of::<SharedString>() == layout::SHARED_STRING);
 
 struct SwatchesSymbols {
-   new:        SwatchesNewFn,
+   new:        SwatchesNew,
    into_any:   IntoAnyFn,
    flag:       usize,
    custom:     usize,
@@ -320,11 +332,22 @@ fn locate_color_swatches(ix: &crate::located::LazyIndex<'_>) {
    let Some(found) = usable("ColorSwatches", located, |found| found.size) else {
       return;
    };
-   // SAFETY: decoded from the store page's swatches, which call them with
-   // these Rust-ABI signatures.
+   // SAFETY: decoded from the store page's swatches or the clips editor's, which
+   // call it with the Rust-ABI signature `id` names.
+   let new = unsafe {
+      match found.id {
+         Id::Literal => {
+            SwatchesNew::Literal(std::mem::transmute::<usize, SwatchesNewFn>(found.new))
+         },
+         Id::Shared => {
+            SwatchesNew::Shared(std::mem::transmute::<usize, SwatchesSharedNewFn>(found.new))
+         },
+      }
+   };
+   // SAFETY: as `new`.
    let symbols = unsafe {
       SwatchesSymbols {
-         new:        std::mem::transmute::<usize, SwatchesNewFn>(found.new),
+         new,
          into_any:   std::mem::transmute::<usize, IntoAnyFn>(found.into_any),
          flag:       found.flag,
          custom:     found.custom,
@@ -379,19 +402,27 @@ pub fn color_swatches(
       unsafe { ptr.copy_from_nonoverlapping(presets.as_ptr().cast(), size_of_val(presets)) };
       [presets.len(), ptr as usize, presets.len()]
    };
-   let id = intern(id);
    let mut raw = Raw::zeroed();
    // SAFETY: `new` builds into a buffer `locate_color_swatches` checked fits
-   // it and moves `list` in.
+   // it and moves `list` and a shared id in.
    unsafe {
-      (found.new)(
-         &raw mut raw,
-         id.as_ptr(),
-         id.len(),
-         default,
-         &raw mut list,
-         value,
-      )
+      match found.new {
+         SwatchesNew::Literal(new) => {
+            let id = intern(id);
+            new(
+               &raw mut raw,
+               id.as_ptr(),
+               id.len(),
+               default,
+               &raw mut list,
+               value,
+            );
+         },
+         SwatchesNew::Shared(new) => {
+            let mut id = SharedString::from_str(id);
+            new(&raw mut raw, &raw mut id, default, &raw mut list, value);
+         },
+      }
    };
    raw.put(found.flag, true);
    if value != default && !presets.contains(&value) {

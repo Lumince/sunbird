@@ -22,6 +22,8 @@ pub const PAINT_QUAD_CAP: usize = 0xC0;
 pub const BACKGROUND: usize = 0x48;
 /// `gpui::AnyElement`, a boxed element and its vtable.
 pub const ANY_ELEMENT: usize = 0x20;
+/// `gpui::SharedString`.
+pub const SHARED_STRING: usize = 0x18;
 /// `gpui::Entity<T>`: id, `Weak` and `TypeId`.
 pub const ENTITY: usize = 0x20;
 /// `MenuItem::Separator`, a variant with no payload.
