@@ -157,6 +157,15 @@ pub fn any_source(ix: &Index<'_>, parse: &Func<'_>) -> Found<ReadySource> {
       .or_else(|err| walked_source(ix).map_err(|walked| format!("{err}; {walked}")))
 }
 
+/// [`any_source`] from the registry's `READY` handler. 2.0.102043 for Linux
+/// leaves the handler's parse only two callers, too few for [`ready_parse`] to
+/// know it by, and its session walks READY.
+pub fn source_of(ix: &Index<'_>, ready: usize) -> Found<ReadySource> {
+   ready_parse(ix, ready)
+      .and_then(|parse| any_source(ix, &parse))
+      .or_else(|err| walked_source(ix).map_err(|walked| format!("{err}; {walked}")))
+}
+
 /// Whether `func` stores `ptr` and `len` as it got them to adjacent words.
 fn stores_text(func: &Func<'_>, ptr: Reg, len: Reg) -> bool {
    let mut live = 1_u32 << ptr | 1 << len;

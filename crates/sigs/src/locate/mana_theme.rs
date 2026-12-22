@@ -1653,7 +1653,7 @@ fn verify_quad_layout(ix: &Index<'_>) -> Found<()> {
          (b"border_widths", 144),
       ],
    );
-   if confirmed {
+   if confirmed || compiled_layout(ix, "vs_quad", &[0, 4, 8, 24, 40, 112, 128, 144]) {
       Ok(())
    } else {
       Err("no shader source or reflection confirms the Quad layout".to_owned())
@@ -1702,7 +1702,7 @@ fn shadow_layout_confirmed(ix: &Index<'_>) -> bool {
          (b"inset", 104),
          (b"pad", 108),
       ],
-   )
+   ) || compiled_layout(ix, "vs_shadow", &[0, 4, 8, 24, 40, 56, 72, 88, 104, 108])
 }
 
 /// Whether GPUI's 96-byte `PolychromeSprite` keeps `corner_radii` at `+80` in
@@ -1722,7 +1722,7 @@ pub(super) fn picture_layout_confirmed(ix: &Index<'_>) -> bool {
 }
 
 /// Whether some copy of a shader struct the binary carries lists `wgsl`
-/// (Linux source), `metal` (macOS source before 2498) or `reflected` (Windows
+/// (Linux source before 102043), `metal` (macOS source before 2498) or `reflected` (Windows
 /// DXBC or macOS AIR `(name, offset)` members) field for field.
 fn layout_confirmed(
    ix: &Index<'_>,
@@ -1755,6 +1755,52 @@ fn layout_confirmed(
       fields == wgsl || fields == metal
    });
    source || reflects_layout(ix, reflected) || super::metallib::reflects(ix.image, reflected)
+}
+
+/// Whether a SPIR-V module with the entry point `entry` lays a struct's
+/// members out at exactly `offsets`. 2.0.102043 for Linux ships its shaders
+/// compiled, which drops the names its WGSL had and keeps every offset.
+fn compiled_layout(ix: &Index<'_>, entry: &str, offsets: &[u32]) -> bool {
+   const MAGIC: &[u8] = &0x0723_0203_u32.to_le_bytes();
+   const HEADER: usize = 20;
+   /// The shaders are about 130 KB each.
+   const MOST: usize = 0x10_0000;
+   const ENTRY_POINT: u32 = 15;
+   const MEMBER_DECORATE: u32 = 72;
+   const FUNCTION: u32 = 54;
+   const OFFSET: u32 = 35;
+
+   ix.text(MAGIC).into_iter().any(|module| {
+      let mut at = module + HEADER;
+      let mut named = false;
+      let mut members = std::collections::BTreeMap::<u32, std::collections::BTreeMap<u32, u32>>::new();
+      while at < module + MOST {
+         let Some(head) = ix.image.read_u32(at) else {
+            return false;
+         };
+         let (code, words) = (head & 0xFFFF, usize::from((head >> 16) as u16));
+         // The entry points and decorations all come ahead of the functions.
+         if words == 0 || code == FUNCTION {
+            break;
+         }
+         let word = |index: usize| (index < words).then(|| ix.image.read_u32(at + 4 * index)).flatten();
+         if code == ENTRY_POINT {
+            // Its execution model and ID, then the name and a NUL.
+            named |= ix
+               .image
+               .read(at + 12, (4 * words).saturating_sub(12))
+               .and_then(|name| name.split(|&byte| byte == 0).next())
+               == Some(entry.as_bytes());
+         } else if code == MEMBER_DECORATE
+            && let (Some(item), Some(member), Some(OFFSET), Some(offset)) =
+               (word(1), word(2), word(3), word(4))
+         {
+            members.entry(item).or_default().insert(member, offset);
+         }
+         at += 4 * words;
+      }
+      named && members.values().any(|found| found.values().eq(offsets))
+   })
 }
 
 /// Finds a struct's `$Element` member list in a DXBC `RDEF` chunk, whose

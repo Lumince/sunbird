@@ -57,6 +57,7 @@ pub struct MouseInput {
 
 /// What one case copies: the event's position and modifiers, the window's
 /// position, and every word it reads of the event.
+#[derive(PartialEq, Eq)]
 struct Case {
    position:  usize,
    modifiers: usize,
@@ -82,6 +83,9 @@ pub fn mouse_input(ix: &Index<'_>, dispatch: usize, first: u32) -> Found<MouseIn
          Some([case(DOWN)?, case(UP)?, case(MOVE)?, case(WHEEL)?])
       })
       .collect::<Vec<_>>();
+   // Where the dispatcher tests every mouse event ahead of its tables, as on
+   // 2.0.102043 for Linux, `chained` reads the same cases for each table.
+   found.dedup();
    if found.len() != 1 {
       return Err(format!("{} tables copy the mouse's position", found.len()));
    }

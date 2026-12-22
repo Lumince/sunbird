@@ -38,11 +38,13 @@ macro_rules! hook {
          d5: f64,
          d6: f64,
          d7: f64,
+         m0: usize,
+         m1: usize,
       ) -> usize {
          let call = $crate::elements::Call {
             x: [x0, x1, x2, x3, x4, x5, x6, x7],
             d: [d0, d1, d2, d3, d4, d5, d6, d7],
-            more: [0; $crate::elements::MORE],
+            more: [m0, m1],
          };
          // SAFETY: Discord's own call of the hooked function.
          unsafe { $run(call) }
@@ -951,7 +953,8 @@ impl Flushed {
 }
 
 /// Every register an argument can be in: the integer ones, then the float
-/// ones whole.
+/// ones whole, then the next two places on the stack, which any caller's frame
+/// has room to be read at.
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 type PassFn = unsafe extern "C-unwind" fn(
    usize,
@@ -970,6 +973,8 @@ type PassFn = unsafe extern "C-unwind" fn(
    f64,
    f64,
    f64,
+   usize,
+   usize,
 ) -> usize;
 /// Called through [`win64::forward`], which fills every place.
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -978,14 +983,14 @@ type PassFn = unsafe extern "C" fn();
 /// Win64 has four float registers, each standing for an argument's place.
 const FLOATS: usize = if cfg!(all(windows, target_arch = "x86_64")) { 4 } else { 8 };
 
-/// Win64 places past the eighth that a hook passes on unread: 2.0.102043's
+/// Places past the eighth that a hook passes on unread: 2.0.102043's
 /// `paint_svg` takes nine.
-const MORE: usize = if cfg!(all(windows, target_arch = "x86_64")) { 2 } else { 0 };
+const MORE: usize = 2;
 
 /// The registers of one call, so that a hook passes on whatever the function
 /// takes, and not only what the hook reads: the first eight integer
 /// arguments, or on Win64 the first eight places ([`win64`]), and the float
-/// registers, then on Win64 the next places on the stack.
+/// registers, then the next places on the stack.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 struct Call {
@@ -1023,10 +1028,10 @@ impl Call {
          let Self {
             x: [x0, x1, x2, x3, x4, x5, x6, x7],
             d: [d0, d1, d2, d3, d4, d5, d6, d7],
-            ..
+            more: [m0, m1],
          } = *self;
          // SAFETY: forwarded from the caller.
-         unsafe { target(x0, x1, x2, x3, x4, x5, x6, x7, d0, d1, d2, d3, d4, d5, d6, d7) }
+         unsafe { target(x0, x1, x2, x3, x4, x5, x6, x7, d0, d1, d2, d3, d4, d5, d6, d7, m0, m1) }
       }
    }
 }

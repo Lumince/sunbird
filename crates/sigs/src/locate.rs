@@ -2660,8 +2660,14 @@ pub const LOCATORS: &[Locator] = &[
       name:     "ready text",
       families: DESKTOP,
       run:      |ix| {
-         let parse = ready_parse(ix)?;
-         hookable(ix, ready::ready_text(ix, &parse)?)
+         let text = ready_parse(ix).and_then(|parse| ready::ready_text(ix, &parse));
+         match text {
+            Ok(text) => hookable(ix, text),
+            // From 101686 the session walks READY, and only `ready source` is
+            // hooked.
+            Err(_) if ready::walked_source(ix).is_ok() => Ok("walked".to_owned()),
+            Err(err) => Err(err),
+         }
       },
    },
    #[cfg(desktop_locators)]
@@ -2681,8 +2687,9 @@ pub const LOCATORS: &[Locator] = &[
       name:     "ready source",
       families: DESKTOP,
       run:      |ix| {
-         let parse = ready_parse(ix)?;
-         let source = ready::any_source(ix, &parse)?;
+         let registry = ix.registry()?;
+         let id = registry.id("READY").ok_or("the registry has no READY")?;
+         let source = ready::source_of(ix, registry.entry(id).handler)?;
          Ok(format!(
             "{} (text {})",
             hookable(ix, source.handler)?,
@@ -4121,16 +4128,16 @@ fn stack_arity_where(
 }
 
 /// Whether a hook that passes eight arguments on, as the element rule hooks
-/// do, hands `func` all of its own: none read past the eighth integer one,
-/// which arm64 and System V pass on the stack, or past the tenth of any kind
-/// on Win64, which gives every argument the next place and whose hooks carry
-/// two more places for 2.0.102043's `paint_svg`. An x86 float on the stack is
-/// read by an SSE instruction, which [`stack_arity`] leaves out.
+/// do, and two more places hands `func` all of its own: none read past the
+/// tenth integer one, which arm64 and System V pass on the stack, or past the
+/// tenth of any kind on Win64, which gives every argument the next place.
+/// 2.0.102043's `paint_svg` takes nine. An x86 float on the stack is read by
+/// an SSE instruction, which [`stack_arity`] leaves out.
 #[cfg(desktop_locators)]
 pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
-   let passed = if matches!(ix.isa, crate::index::Isa::X86_64 { win64: true }) { 10 } else { 8 };
+   const PASSED: usize = 10;
    match places(ix, func) {
-      Some(arity) if arity > passed => {
+      Some(arity) if arity > PASSED => {
          Err(format!(
             "{func:?} takes {arity} arguments, more than a hook passes on"
          ))
@@ -4367,9 +4374,13 @@ mod tests {
    }
 
    #[test]
-   fn a_hook_refuses_a_pair_of_arguments_past_the_eighth() {
+   fn a_hook_refuses_a_pair_of_arguments_past_the_tenth() {
       // ldp x8, x9, [sp]; ret
       arm64(&[0xA940_27E8, 0xD65F_03C0], |ix| {
+         assert!(passes_on(ix, &ix.func(BASE).unwrap()).is_ok());
+      });
+      // ldp x8, x9, [sp, #16]; ret
+      arm64(&[0xA941_27E8, 0xD65F_03C0], |ix| {
          assert!(passes_on(ix, &ix.func(BASE).unwrap()).is_err());
       });
    }

@@ -725,10 +725,12 @@ pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
       .iter()
       .map(|func| func.start)
       .collect::<Vec<_>>();
-   let request = if found.is_empty() {
-      merged_request(ix)?
-   } else {
-      one("TaffyLayoutEngine::request_layout", &found)?
+   // On 2.0.102043 for Linux the merged conversion keeps them too, and so does
+   // the window's walk over a finished layout.
+   let request = match found[..] {
+      [request] => request,
+      [] => merged_request(ix)?,
+      _ => merged_request(ix).or_else(|_| one("TaffyLayoutEngine::request_layout", &found))?,
    };
    passes_on(ix, &ix.func(request)?)?;
    let to_taffy = ix.func(request)?.call(0)?;
@@ -785,7 +787,9 @@ pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
 /// The request where 2.0.102043 merged it into the conversion: the
 /// `taffy.rs` function that names the layout error turns the style into
 /// taffy's and makes the node too, and the request is the small function
-/// that calls it first, keeping the style, and passes on what it gets.
+/// that calls it first, keeping the style, and passes on what it gets. System
+/// V has a register for each argument, so there it hands them all on as it got
+/// them.
 fn merged_request(ix: &Index<'_>) -> Found<usize> {
    const HEAD: usize = 24;
    /// 0xe3 bytes on 2.0.101991 and 2.0.102043.
@@ -806,7 +810,7 @@ fn merged_request(ix: &Index<'_>) -> Found<usize> {
       .filter(|func| {
          func.size() <= MOST
             && func.call(0).is_ok_and(|first| converters.contains(&first.start))
-            && kept(ix, func, ix.isa.int_arg(1, 0), HEAD)
+            && (kept(ix, func, ix.isa.int_arg(1, 0), HEAD) || hands_on(ix, func, HEAD))
             && !boxes_children(ix, func)
       })
       .map(|func| func.start)
@@ -814,6 +818,26 @@ fn merged_request(ix: &Index<'_>) -> Found<usize> {
       .into_iter()
       .collect::<Vec<_>>();
    one("TaffyLayoutEngine::request_layout", &found)
+}
+
+/// Whether `func` reaches its first call, within `head` steps, with its key,
+/// style, children and their count in the registers they came in.
+fn hands_on(ix: &Index<'_>, func: &Func<'_>, head: usize) -> bool {
+   let Some(args) = (1..5)
+      .map(|arg| ix.isa.arg(arg))
+      .collect::<Option<Vec<Reg>>>()
+   else {
+      return false;
+   };
+   let steps = func.head(head);
+   steps
+      .iter()
+      .position(|step| matches!(step.op, Op::Call(_)))
+      .is_some_and(|call| {
+         steps[..call]
+            .iter()
+            .all(|step| args.iter().all(|&arg| step.writes & 1 << arg == 0))
+      })
 }
 
 /// Whether `func` stores its children, argument 2, anywhere but its own
