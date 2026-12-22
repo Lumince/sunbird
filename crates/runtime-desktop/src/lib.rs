@@ -1960,7 +1960,7 @@ impl Platform for Desktop {
       let config = config::load();
       if config.auto_update {
          std::thread::spawn(|| {
-            phoenix_runtime::update::check_and_apply_plugins();
+            phoenix_runtime::update::check_and_notify();
             recovery::refresh_launcher();
          });
       }
