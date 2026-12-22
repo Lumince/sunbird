@@ -53,7 +53,6 @@ enum Cached {
 }
 
 struct Server {
-   name:     Option<String>,
    muted:    bool,
    channels: Vec<u64>,
    members:  Vec<(u64, Member)>,
@@ -308,12 +307,6 @@ impl Discord {
       language.clone_into(&mut self.language);
    }
 
-   pub fn rename_server(&mut self, server: u64, name: &str) {
-      if let Some((_, server)) = self.servers.iter_mut().find(|(id, _)| *id == server) {
-         server.name = Some(name.to_owned());
-      }
-   }
-
    pub fn set_counts(&mut self, server: u64, members: u64, online: u64) {
       if let Some((_, server)) = self.servers.iter_mut().find(|(id, _)| *id == server) {
          server.counts = (members, online);
@@ -416,7 +409,6 @@ impl Discord {
    pub fn add_server(&mut self) -> u64 {
       let id = self.next();
       self.servers.push((id, Server {
-         name:     None,
          muted:    false,
          channels: Vec::new(),
          members:  Vec::new(),
@@ -560,7 +552,6 @@ impl Discord {
             channel.last
          };
          rows.push(Row::new(Table::Channels, key, &cache::Channel {
-            name:            server.map(|_| format!("channel-{id}")),
             id:              id.to_string(),
             guild_id:        server.map(|server| server.to_string()),
             nsfw:            false,

@@ -114,7 +114,6 @@ pub const ACCOUNT: u64 = 1;
 type Delivery = Box<dyn FnOnce() + Send>;
 
 struct State {
-   fail_query: bool,
    query:    Option<[Delivery; 2]>,
    answer:   Option<Delivery>,
    drawn:    Option<(u64, Arc<str>)>,
@@ -160,6 +159,7 @@ struct State {
    /// What sites other than Discord answer, by the start of the URL.
    web:      Vec<(String, Response)>,
    front:    FrontAccount,
+   after_front_read: Option<u64>,
    switch:   Option<u64>,
    parallel: bool,
    /// The URLs the plugins asked of them, oldest first.
@@ -324,7 +324,6 @@ impl Recorder {
          self.0.lock().unwrap_or_else(PoisonError::into_inner);
       run(state.get_or_insert_with(|| {
          State {
-            fail_query: false,
             query:    None,
             answer:   None,
             drawn:    None,
@@ -353,6 +352,7 @@ impl Recorder {
             hidden:   Vec::new(),
             web:      Vec::new(),
             front:    FrontAccount::User(ACCOUNT),
+            after_front_read: None,
             switch:   None,
             parallel: false,
             fetched:  Vec::new(),
@@ -380,10 +380,6 @@ impl Recorder {
    /// Answers as `host`'s client from here on, refusing the calls it lacks.
    pub fn run_as(&self, host: Host) {
       self.with(|state| state.host = host);
-   }
-
-   pub fn fail_next_query(&self) {
-      self.with(|state| state.fail_query = true);
    }
 
    pub fn on_query(&self, deliveries: [Delivery; 2]) {
@@ -512,6 +508,10 @@ impl Recorder {
 
    pub fn switch_on_fetch(&self, user: u64) {
       self.with(|state| state.switch = Some(user));
+   }
+
+   pub fn switch_after_front_read(&self, user: u64) {
+      self.with(|state| state.after_front_read = Some(user));
    }
 
    pub fn accounts(&self, front: FrontAccount, parallel: bool) {
@@ -744,9 +744,6 @@ impl Platform for Recorder {
 
    fn query(&self, database: &Path, sql: &str, args: &[String]) -> Result<Rows, StoreError> {
       record(format!("query {sql}"));
-      if self.with(|state| std::mem::take(&mut state.fail_query)) {
-         return Err(StoreError::Sql { message: "database is busy".to_owned() });
-      }
       let after = if sql.contains("FROM messages") {
          self
             .with(|state| state.query.take())
@@ -1050,7 +1047,13 @@ impl Platform for Recorder {
    }
 
    fn front_account(&self) -> FrontAccount {
-      self.with(|state| state.front)
+      self.with(|state| {
+         let front = state.front;
+         if let Some(next) = state.after_front_read.take() {
+            state.front = FrontAccount::User(next);
+         }
+         front
+      })
    }
 
    fn verified_front_user(&self) -> Option<u64> {

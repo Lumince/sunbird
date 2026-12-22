@@ -1,6 +1,7 @@
 use std::{
    cell::RefCell,
    collections::{
+      BTreeSet,
       HashMap,
       HashSet,
    },
@@ -19,6 +20,8 @@ use sunbird::plugin::{
       subscribe,
    },
    host::{
+      current_user,
+      defer,
       running_on,
       sleep,
    },
@@ -29,10 +32,6 @@ use sunbird::plugin::{
    log::{
       Level,
       write,
-   },
-   stores::{
-      Cell,
-      sql,
    },
    types::Platform,
    ui::{
@@ -80,6 +79,7 @@ enum Hook {
    CallDelete,
    MemberList,
    MessageHeaders,
+   Recheck,
 }
 
 const RED: u32 = 0xFFF2_3F43;
@@ -115,17 +115,22 @@ struct Call {
 }
 
 #[derive(Default)]
+struct Roster {
+   calls:    HashMap<u64, Call>,
+   channels: HashMap<u64, BTreeSet<u64>>,
+   changed:  HashSet<u64>,
+   moved:    HashSet<u64>,
+}
+
+#[derive(Default)]
 struct State {
-   hooks:      Vec<Subscription>,
-   calls:      HashMap<u64, Call>,
-   avatars:    HashMap<u64, String>,
-   names:      HashMap<u64, String>,
-   changed:    HashSet<u64>,
-   generation: u64,
-   latest:     HashMap<u64, u64>,
-   desktop:    bool,
-   members:    Option<Decorator>,
-   headers:    Option<Decorator>,
+   hooks:   Vec<Subscription>,
+   rosters: HashMap<Option<u64>, Roster>,
+   refused: HashSet<(u64, bool)>,
+   account: Option<u64>,
+   desktop: bool,
+   members: Option<Decorator>,
+   headers: Option<Decorator>,
 }
 
 thread_local! {
@@ -136,10 +141,49 @@ fn data_uri(png: &[u8]) -> String {
    format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
-impl State {
-   fn invalidate(&self, user: Option<u64>) {
-      for decorator in [&self.members, &self.headers].into_iter().flatten() {
-         decorator.invalidate(user);
+impl Roster {
+   fn apply_event(&mut self, tag: Hook, json: &Value) {
+      match tag {
+         Hook::Voice | Hook::Guild | Hook::Batch | Hook::CallCreate => self.read(json, None),
+         Hook::Supplemental => {
+            // Every server's calls as of login, so it replaces what a
+            // reconnect missed.
+            self.end(|call| call.guild.is_some());
+            self.read(json, None);
+         },
+         Hook::Passive => {
+            // Voice changes in servers that are not open, as deltas.
+            let Some(guild) = id(json, "guild_id") else {
+               return;
+            };
+            for voice in items(json, "updated_voice_states") {
+               if let Some(user) = id(&voice, "user_id") {
+                  self.track(user, call(&voice, Some(guild)));
+               }
+            }
+            for user in items(json, "removed_voice_states") {
+               if let Some(user) = user.unsigned()
+                  && self
+                     .calls
+                     .get(&user)
+                     .is_some_and(|call| call.guild == Some(guild))
+               {
+                  self.track(user, None);
+               }
+            }
+         },
+         // An outage marks a guild or call unavailable while it goes on.
+         Hook::GuildLeave if !unavailable(json) => {
+            if let Some(guild) = id(json, "id") {
+               self.end(|call| call.guild == Some(guild));
+            }
+         },
+         Hook::CallDelete if !unavailable(json) => {
+            if let Some(channel) = id(json, "channel_id") {
+               self.end(|call| call.channel == channel);
+            }
+         },
+         _ => {},
       }
    }
 
@@ -148,87 +192,26 @@ impl State {
          Some(call) => self.calls.insert(user, call),
          None => self.calls.remove(&user),
       };
-      if before != call {
-         self.invalidate(Some(user));
-         if before.map(|c| c.channel) != call.map(|c| c.channel) {
-            self
-               .changed
-               .extend(before.into_iter().chain(call).map(|c| c.channel));
-         }
+      if before == call {
+         return;
       }
-   }
-
-   fn refresh_members(&self, channels: &HashSet<u64>) {
-      for members in [&self.members, &self.headers].into_iter().flatten() {
-         for (&user, call) in &self.calls {
-            if channels.contains(&call.channel) {
-               members.invalidate(Some(user));
+      self.changed.insert(user);
+      if before.map(|c| c.channel) == call.map(|c| c.channel) {
+         return;
+      }
+      if let Some(old) = before {
+         self.moved.insert(old.channel);
+         if let Some(users) = self.channels.get_mut(&old.channel) {
+            users.remove(&user);
+            if users.is_empty() {
+               self.channels.remove(&old.channel);
             }
          }
       }
-   }
-
-   fn tooltip(&self, call: Call) -> String {
-      let fallback = if call.guild.is_some() {
-         "Voice channel"
-      } else {
-         "Private call"
-      };
-      let channel = self
-         .names
-         .get(&call.channel)
-         .map_or(fallback, String::as_str);
-      // Keep the channel visible when the server would fill the link.
-      let label = match call.guild.and_then(|id| self.names.get(&id)) {
-         Some(server) if server.chars().count() + channel.chars().count() <= 26 => {
-            format!("{server}  ›  {channel}")
-         },
-         _ => channel.to_owned(),
-      };
-      let mut users = self
-         .calls
-         .iter()
-         .filter(|(_, other)| other.channel == call.channel)
-         .map(|(&user, _)| user)
-         .collect::<Vec<_>>();
-      users.sort_unstable_by_key(|user| {
-         (self.names.get(user).is_none(), self.names.get(user), *user)
-      });
-      let count = users.len();
-      users.truncate(4);
-      let participants = users
-         .iter()
-         .map(|&user| (user, self.avatars.get(&user).cloned()))
-         .collect::<Vec<_>>();
-      voice_preview(
-         call.guild,
-         call.channel,
-         &label,
-         &participants,
-         u32::try_from(count).unwrap_or(u32::MAX),
-      );
-      let mut label = format!("In Voice Chat\n{label}");
-      let people = users
-         .iter()
-         .filter_map(|user| self.names.get(user).map(String::as_str))
-         .collect::<Vec<_>>();
-      label.push('\n');
-      if people.is_empty() {
-         label.push_str(&format!(
-            "{count} {}",
-            if count == 1 {
-               "participant"
-            } else {
-               "participants"
-            }
-         ));
-      } else {
-         label.push_str(&people.join(", "));
-         if count > people.len() {
-            label.push_str(&format!(" +{}", count - people.len()));
-         }
+      if let Some(new) = call {
+         self.moved.insert(new.channel);
+         self.channels.entry(new.channel).or_default().insert(user);
       }
-      label
    }
 
    fn end(&mut self, ended: impl Fn(&Call) -> bool) {
@@ -265,6 +248,22 @@ impl State {
             }
          },
          _ => {},
+      }
+   }
+}
+
+impl State {
+   fn invalidate(&self, user: Option<u64>) {
+      for decorator in [&self.members, &self.headers].into_iter().flatten() {
+         decorator.invalidate(user);
+      }
+   }
+
+   fn select_account(&mut self, account: Option<u64>) {
+      if self.desktop && self.account != account {
+         self.account = account;
+         self.refused.clear();
+         self.invalidate(None);
       }
    }
 
@@ -317,130 +316,13 @@ fn unavailable(json: &Value) -> bool {
    json.get("unavailable").and_then(|flag| flag.boolean()) == Some(true)
 }
 
-/// Resolve only active calls, off the render path. Cache keys are padded
-/// snowflakes.
-async fn refresh() {
-   let (mut changed, requested, generation) = STATE.with_borrow_mut(|state| {
-      let changed = std::mem::take(&mut state.changed);
-      if !state.desktop || changed.is_empty() {
-         return (changed, Vec::new(), state.generation);
-      }
-      state.refresh_members(&changed);
-      let mut active = HashSet::new();
-      let mut requested = HashSet::new();
-      for (&user, call) in &state.calls {
-         active.extend([user, call.channel]);
-         active.extend(call.guild);
-
-         if changed.contains(&call.channel) {
-            requested.insert((user, 0));
-            requested.insert((call.channel, call.guild.unwrap_or(0)));
-            if let Some(guild) = call.guild {
-               requested.insert((guild, 0));
-            }
-         }
-      }
-      state.avatars.retain(|id, _| active.contains(id));
-      state.names.retain(|id, _| active.contains(id));
-      state.latest.retain(|id, _| active.contains(id));
-      state.generation = state.generation.wrapping_add(1);
-      for &(id, _) in &requested {
-         state.latest.insert(id, state.generation);
-      }
-      (
-         changed,
-         requested.into_iter().collect::<Vec<_>>(),
-         state.generation,
-      )
-   });
-   let mut renamed = HashSet::new();
-   for batch in requested.chunks(100) {
-      let keys = batch
-         .iter()
-         .map(|(id, _)| format!("'{id:020}'"))
-         .collect::<Vec<_>>()
-         .join(",");
-      let channels = batch
-         .iter()
-         .map(|(id, guild)| format!("'{guild:020}:{id:020}'"))
-         .collect::<Vec<_>>()
-         .join(",");
-      let query = format!(
-         "SELECT k, coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), json_extract(CAST(v \
-          AS TEXT), '$.username')), json_extract(CAST(v AS TEXT), '$.avatar') FROM users WHERE k \
-          IN ({keys}) UNION ALL SELECT k, json_extract(CAST(v AS TEXT), '$.properties.name'), \
-          NULL FROM guilds WHERE k IN ({keys}) UNION ALL SELECT substr(k,-20), \
-          json_extract(CAST(v AS TEXT), '$.name'), NULL FROM channels WHERE k IN ({channels}) OR \
-          k IN ({keys})"
-      );
-      // Retry transient store failures even if no other voice event arrives.
-      // Stop early when every requested id left or has a newer lookup.
-      let mut result = sql(query.clone(), Vec::new()).await;
-      for delay in [100, 400] {
-         if result.is_ok() {
-            break;
-         }
-         sleep(delay).await;
-         if !STATE.with_borrow(|state| {
-            batch
-               .iter()
-               .any(|(id, _)| state.latest.get(id) == Some(&generation))
-         }) {
-            break;
-         }
-         result = sql(query.clone(), Vec::new()).await;
-      }
-      let Ok(rows) = result else {
-         continue;
-      };
-      STATE.with_borrow_mut(|state| {
-         for row in rows.rows {
-            if let [Cell::Text(key), Cell::Text(name), avatar] = row.as_slice()
-               && let Ok(id) = key.parse()
-               && state.latest.get(&id) == Some(&generation)
-               && !name.trim().is_empty()
-            {
-               if let Cell::Text(hash) = avatar {
-                  state.avatars.insert(id, hash.clone());
-               } else {
-                  state.avatars.remove(&id);
-               }
-               let name = name
-                  .split_whitespace()
-                  .collect::<Vec<_>>()
-                  .join(" ")
-                  .chars()
-                  .take(48)
-                  .collect::<String>();
-               if state.names.get(&id) != Some(&name) {
-                  state.names.insert(id, name);
-                  renamed.insert(id);
-               }
-            }
-         }
-      });
-   }
-   if !requested.is_empty() {
-      STATE.with_borrow(|state| {
-         changed.extend(
-            state
-               .calls
-               .values()
-               .filter(|call| call.guild.is_some_and(|id| renamed.contains(&id)))
-               .map(|call| call.channel),
-         );
-         state.refresh_members(&changed);
-      });
-   }
-}
-
 struct VoiceIndicator;
 
 #[sunbird_sdk::plugin(
    grants: [gateway],
    description: "Shows a speaker icon next to the name of anyone in a voice channel you can see",
-   version: "0.3.4",
-   min_sunbird: "2026.12.22.0249",
+   version: "0.3.12",
+   min_sunbird: "2026.12.22.0724",
    author: "Renan Giuliasse, amaanq",
    tags: Hook,
    settings: Options,
@@ -483,63 +365,87 @@ impl Plugin for VoiceIndicator {
       Ok(())
    }
 
+   async fn account_switched(user: u64) {
+      if current_user() == Some(user) {
+         STATE.with_borrow_mut(|state| state.select_account(Some(user)));
+      }
+   }
+
    async fn gateway_event(tag: Hook, payload: &Payload) {
       let json = payload.json();
       STATE.with_borrow_mut(|state| {
-         match tag {
-            Hook::Voice | Hook::Guild | Hook::Batch | Hook::CallCreate => state.read(&json, None),
-            Hook::Supplemental => {
-               // Every server's calls as of login, so it replaces what a
-               // reconnect missed.
-               state.end(|call| call.guild.is_some());
-               state.read(&json, None);
-            },
-            Hook::Passive => {
-               // Voice changes in servers that are not open, as deltas.
-               let Some(guild) = id(&json, "guild_id") else {
-                  return;
-               };
-               for voice in items(&json, "updated_voice_states") {
-                  if let Some(user) = id(&voice, "user_id") {
-                     state.track(user, call(&voice, Some(guild)));
-                  }
+         let owner = if state.desktop {
+            // A session snapshot without a known source cannot clear another
+            // client's calls.
+            let Some(account) = payload.source_account() else {
+               return;
+            };
+            state.select_account(current_user());
+            Some(account)
+         } else {
+            None
+         };
+         let roster = state.rosters.entry(owner).or_default();
+         roster.apply_event(tag, &json);
+         // Batch changes so a snapshot invalidates each affected row only once.
+         if state.desktop && owner == state.account {
+            for channel in roster.moved.drain() {
+               if let Some(users) = roster.channels.get(&channel) {
+                  roster.changed.extend(users);
                }
-               for user in items(&json, "removed_voice_states") {
-                  if let Some(user) = user.unsigned()
-                     && state
-                        .calls
-                        .get(&user)
-                        .is_some_and(|call| call.guild == Some(guild))
-                  {
-                     state.track(user, None);
-                  }
-               }
-            },
-            // An outage marks a guild or call unavailable while it goes on.
-            Hook::GuildLeave if !unavailable(&json) => {
-               if let Some(guild) = id(&json, "id") {
-                  state.end(|call| call.guild == Some(guild));
-               }
-            },
-            Hook::CallDelete if !unavailable(&json) => {
-               if let Some(channel) = id(&json, "channel_id") {
-                  state.end(|call| call.channel == channel);
-               }
-            },
-            _ => {},
+            }
+         }
+         roster.moved.clear();
+         if owner == state.account {
+            for user in std::mem::take(&mut roster.changed) {
+               state.invalidate(Some(user));
+            }
+         } else {
+            roster.changed.clear();
          }
       });
-      refresh().await;
+   }
+
+   async fn deferred(tag: Hook, _id: u64) {
+      if tag == Hook::Recheck {
+         sleep(1500).await;
+         STATE.with_borrow_mut(|state| {
+            for (user, _) in std::mem::take(&mut state.refused) {
+               state.invalidate(Some(user));
+            }
+         });
+      }
    }
 
    fn render(tag: Hook, id: u64) -> Option<Rendered> {
-      let (call, tooltip) = STATE.with_borrow(|state| {
-         let call = *state.calls.get(&id)?;
-         let tooltip = state
-            .desktop
-            .then(|| state.tooltip(call))
-            .filter(|_| tag == Hook::MemberList);
-         Some((call, tooltip))
+      let call = STATE.with_borrow_mut(|state| {
+         if state.desktop && state.rosters.values().any(|r| r.calls.contains_key(&id)) {
+            state.select_account(current_user());
+         }
+         let roster = state.rosters.get(&state.account)?;
+         let call = *roster.calls.get(&id)?;
+         if !state.desktop {
+            return Some(call);
+         }
+         let users = roster.channels.get(&call.channel)?;
+         let visible = users.iter().take(8).copied().collect::<Vec<_>>();
+         let accepted = voice_preview(
+            state.account?,
+            call.guild,
+            call.channel,
+            &visible,
+            u32::try_from(users.len()).unwrap_or(u32::MAX),
+         );
+         let key = (id, tag == Hook::MemberList);
+         if accepted {
+            state.refused.remove(&key);
+         } else {
+            if state.refused.is_empty() {
+               defer(Hook::Recheck.into(), 0);
+            }
+            state.refused.insert(key);
+         }
+         Some(call)
       })?;
       // Discord shows deafened over muted.
       let (look, color, text) = if call.deafened {
@@ -559,7 +465,7 @@ impl Plugin for VoiceIndicator {
       };
       Some(Rendered {
          pieces: vec![Piece {
-            text: tooltip.map_or_else(|| text.to_owned(), |label| format!("{text}\n{label}")),
+            text: text.to_owned(),
             color,
             icons: vec![Glyph {
                art: GlyphArt::Svg(art),

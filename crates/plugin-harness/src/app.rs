@@ -751,6 +751,7 @@ pub struct Panel {
 /// A gateway event delivered by the harness.
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
+   VoiceStateUpdate,
    Ready,
    ReadySupplemental,
    MessageCreate,
@@ -762,6 +763,7 @@ pub enum Event {
 impl Event {
    const fn name(self) -> &'static str {
       match self {
+         Self::VoiceStateUpdate => "VOICE_STATE_UPDATE",
          Self::Ready => "READY",
          Self::ReadySupplemental => "READY_SUPPLEMENTAL",
          Self::MessageCreate => "MESSAGE_CREATE",
@@ -1834,6 +1836,12 @@ impl App {
       RECORDER.switch_on_fetch(user);
    }
 
+   /// Switch accounts between a plugin reading the front user and the host
+   /// validating its result.
+   pub fn switch_after_front_read(&self, user: u64) {
+      RECORDER.switch_after_front_read(user);
+   }
+
    /// The front user and whether another client is signed in at the same time.
    pub fn accounts(&self, front: u64, parallel: bool) {
       RECORDER.accounts(phoenix_runtime::account::FrontAccount::User(front), parallel);
@@ -2324,11 +2332,6 @@ impl App {
       .unwrap();
    }
 
-   /// Simulate a transient SQLite error on the next store query.
-   pub fn fail_next_query(&self) {
-      RECORDER.fail_next_query();
-   }
-
    /// Enables the plugin with two arrivals, one just before its first cache
    /// read and one while the result is still outstanding.
    ///
@@ -2369,6 +2372,16 @@ impl App {
          "the Discord build has no {}",
          event.name()
       );
+   }
+
+   /// Delivers an event on the stand-in's second gateway store.
+   ///
+   /// # Panics
+   ///
+   /// When the event is absent or the plugin fails to settle.
+   pub fn other_gateway_json(&self, event: Event, json: &str) {
+      let frame = format!(r#"{{"other":true,"t":{:?},"d":{json}}}"#, event.name());
+      assert!(self.session.receive(&frame).expect("the plugin settles"));
    }
 
    /// Delivers `change` from the gateway.
@@ -2732,11 +2745,6 @@ impl App {
 pub struct Server(u64);
 
 impl Server {
-   /// Change the server name in the local cache.
-   pub fn rename(self, name: &str) {
-      RECORDER.discord(|discord| discord.rename_server(self.0, name));
-   }
-
    /// A new text channel in it.
    #[must_use]
    pub fn channel(self) -> Channel {
