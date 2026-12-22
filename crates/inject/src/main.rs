@@ -81,7 +81,12 @@ mod windows {
          Ordering,
       },
       thread,
-      time::Duration,
+      time::{
+         Duration,
+         Instant,
+         SystemTime,
+         UNIX_EPOCH,
+      },
    };
 
    use misstep::{
@@ -176,6 +181,13 @@ mod windows {
          size: *mut u32,
       ) -> i32;
       fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+      fn GetProcessTimes(
+         process: Handle,
+         created: *mut u64,
+         exited: *mut u64,
+         kernel: *mut u64,
+         user: *mut u64,
+      ) -> i32;
    }
 
    #[link(name = "advapi32")]
@@ -188,6 +200,9 @@ mod windows {
       fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
       fn MessageBoxW(window: Handle, text: *const u16, caption: *const u16, kind: u32) -> i32;
       fn SendMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
+      fn EnumWindows(each: unsafe extern "system" fn(Handle, isize) -> i32, lparam: isize) -> i32;
+      fn GetWindowThreadProcessId(window: Handle, process_id: *mut u32) -> u32;
+      fn GetClassNameW(window: Handle, name: *mut u16, len: i32) -> i32;
    }
 
    /// Where the site serves `version.json` and the loaders. `SUNBIRD_SITE`
@@ -394,6 +409,94 @@ mod windows {
       // SAFETY: the snapshot is closed once.
       unsafe { CloseHandle(snapshot) };
       found
+   }
+
+   /// How long Sunbird may prepare Discord before its window exists. The first
+   /// start of a new Sunbird or Discord build looks up every hook again, which
+   /// takes some 20 seconds, longer on a slow PC.
+   const STARTING: Duration = Duration::from_secs(120);
+
+   /// Waits while a Discord in `open` that Sunbird's `dll` is loaded in still
+   /// starts. Until its window exists it does not answer a second Discord,
+   /// which would then stay as the running one, without Sunbird, and make the
+   /// first exit. True once one is up, false when none has `dll` or they all
+   /// exited before that.
+   fn came_up(open: &[(Handle, u32)], dll: &OsStr) -> bool {
+      let ours: Vec<(Handle, u32)> = open
+         .iter()
+         .copied()
+         .filter(|&(_, pid)| has_module(pid, dll))
+         .collect();
+      let since = Instant::now();
+      loop {
+         let mut any = false;
+         for &(process, pid) in &ours {
+            // SAFETY: opened with SYNCHRONIZE by `running` and still open.
+            if unsafe { WaitForSingleObject(process, 0) } == 0 {
+               continue;
+            }
+            any = true;
+            // One that ran for longer has only closed its window to the tray.
+            if has_window(pid)
+               || age(process).is_none_or(|age| age >= STARTING)
+               || since.elapsed() >= STARTING
+            {
+               return true;
+            }
+         }
+         if !any {
+            return false;
+         }
+         thread::sleep(Duration::from_millis(200));
+      }
+   }
+
+   /// How long ago `process` started.
+   fn age(process: Handle) -> Option<Duration> {
+      /// From 1601, where a `FILETIME` counts from, to 1970.
+      const TO_UNIX: Duration = Duration::from_secs(11_644_473_600);
+      let [mut created, mut exited, mut kernel, mut user] = [0u64; 4];
+      // SAFETY: opened with QUERY_LIMITED_INFORMATION by `running`, and each
+      // out pointer takes an 8-byte FILETIME.
+      let read = unsafe {
+         GetProcessTimes(
+            process,
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+         )
+      } != 0;
+      // In units of 100 ns.
+      let created = Duration::from_micros(created / 10).checked_sub(TO_UNIX)?;
+      let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+      read.then(|| now.saturating_sub(created))
+   }
+
+   /// Whether process `pid` has one of GPUI's windows, shown or not.
+   fn has_window(pid: u32) -> bool {
+      unsafe extern "system" fn each(window: Handle, lparam: isize) -> i32 {
+         // SAFETY: `lparam` is the `(pid, found)` below, borrowed for the call.
+         let search = unsafe { &mut *(lparam as *mut (u32, bool)) };
+         let mut owner = 0;
+         let mut class = [0u16; 32];
+         // SAFETY: queries on a window EnumWindows passed, into locals of the
+         // sizes given.
+         let len = unsafe {
+            GetWindowThreadProcessId(window, &raw mut owner);
+            if owner != search.0 {
+               return 1;
+            }
+            GetClassNameW(window, class.as_mut_ptr(), 32)
+         };
+         let class = &class[..usize::try_from(len).unwrap_or(0)];
+         search.1 = String::from_utf16_lossy(class) == "Zed::Window";
+         i32::from(!search.1)
+      }
+      let mut search = (pid, false);
+      // SAFETY: `each` reads and writes `search` only during this call.
+      unsafe { EnumWindows(each, (&raw mut search) as isize) };
+      search.1
    }
 
    const fn as_bytes(words: &[u64]) -> &[u8] {
@@ -1189,10 +1292,16 @@ mod windows {
 
       // A second Discord hands off to the running one and exits, so Sunbird
       // would never run in the Discord the user sees.
-      let open = running(&exe, false);
+      let mut open = running(&exe, false);
+      let dll_name = dll.file_name().unwrap_or_default();
+      let mut with_sunbird = came_up(&open, dll_name);
+      if !with_sunbird {
+         // One that exited while it started leaves room for another.
+         finish_processes(open, false)?;
+         open = running(&exe, false);
+         with_sunbird = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
+      }
       if !open.is_empty() {
-         let dll_name = dll.file_name().unwrap_or_default();
-         let with_sunbird = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
          let restart = if no_runtime {
             ask(
                "Discord is already running.\n\nRestart it without the Sunbird plugin runtime? A \

@@ -366,6 +366,7 @@ if ($Desktop) {
          # The debug shell otherwise waits for DevTools to open; -Eval and friends need it.
          $env:SUNBIRD_DEVTOOLS = "1"
          $injectArgs += (Join-Path $outDir "phoenix.dll")
+         Write-Host "Starting Discord. After a build its window can take about 20 seconds to show."
          & (Join-Path $outDir "phoenix-inject.exe") @injectArgs
          exit $LASTEXITCODE
       }
