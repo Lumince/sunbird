@@ -36,9 +36,9 @@ struct VoiceMessageButton;
 
 #[sunbird_sdk::plugin(
    grants: [],
-   description: "Puts Record Voice Message in the chat bar on Desktop, where Discord keeps it in the + menu",
+   description: "Puts Record Voice Message in the chat bar on Windows and Linux, where Discord keeps it in the + menu",
    version: "1.0.0",
-   platform: ["desktop"],
+   platform: ["windows-x86_64", "linux-x86_64"],
    min_sunbird: "2026.12.22.0000",
    author: "DarkPhilosophy",
 )]

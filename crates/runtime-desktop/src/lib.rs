@@ -1656,7 +1656,7 @@ impl Platform for Desktop {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
-   #[cfg(x86_desktop)]
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    fn record_voice(&self, channel: u64) -> Result<(), UiRefusal> {
       double_click::pane::queue_voice(channel)
    }

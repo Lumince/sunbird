@@ -197,7 +197,7 @@ static MENU_SYMS: OnceLock<MenuSymbols> = OnceLock::new();
 ///
 /// # Safety
 /// `message` points to a live `Message`.
-#[cfg(x86_desktop)]
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
 pub unsafe fn channel_of(message: *const u8) -> Option<u64> {
    let at = MENU_SYMS.get()?.channel_id_offset;
    // SAFETY: the located field of the caller's live message.

@@ -1459,7 +1459,7 @@ impl Platform for Recorder {
 
    fn record_voice(&self, channel: u64) -> Result<(), UiRefusal> {
       self.with(|state| {
-         if !state.host.desktop() {
+         if !matches!(state.host, Host::Linux | Host::Windows) {
             return Err(UiRefusal::NotOnThisPlatform);
          }
          state.recorders.push(channel);

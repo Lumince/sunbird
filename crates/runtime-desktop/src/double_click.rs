@@ -255,6 +255,10 @@ pub mod pane {
          Mutex,
          OnceLock,
          PoisonError,
+         atomic::{
+            AtomicUsize,
+            Ordering,
+         },
       },
    };
    #[cfg(any(x86_desktop, target_os = "macos"))]
@@ -277,17 +281,22 @@ pub mod pane {
    /// How much of the list's frame to search for the pane's handle.
    const FRAME: usize = 0x1000;
    const MAX_ROWS: usize = 4096;
+   /// Channels whose pane is kept, more than anyone has open.
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   const MAX_CHANNELS: usize = 64;
+   /// How far into a row's frame its pane's handle was last found.
+   static HANDLE_AT: AtomicUsize = AtomicUsize::new(0);
 
    type CommandFn =
       unsafe extern "C" fn(*const Handle, *const *mut u8, *const u64, *const c_void) -> usize;
 
    static COMMANDS: OnceLock<PaneCommands> = OnceLock::new();
    /// The pane each drawn channel is in.
-   #[cfg(x86_desktop)]
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    static SHOWN: LazyLock<Mutex<HashMap<u64, Handle>>> =
       LazyLock::new(|| Mutex::new(HashMap::new()));
    /// The handler that opens the voice message recorder in a channel.
-   #[cfg(x86_desktop)]
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    static RECORD_VOICE: OnceLock<usize> = OnceLock::new();
    /// The pane each drawn message's row belongs to.
    static PANES: LazyLock<Mutex<HashMap<u64, Handle>>> =
@@ -311,7 +320,7 @@ pub mod pane {
    #[derive(Clone, Copy)]
    enum Command {
       Gesture { message: u64, gesture: Gesture },
-      #[cfg(x86_desktop)]
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
       RecordVoice { channel: u64 },
    }
 
@@ -322,7 +331,7 @@ pub mod pane {
          },
          Err(err) => log::warn!("double click: {err}, replies and edits open the menu"),
       }
-      #[cfg(x86_desktop)]
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
       match crate::located::RECORD_VOICE.get(ix) {
          Ok(found) => {
             let _ = RECORD_VOICE.set(found);
@@ -343,17 +352,22 @@ pub mod pane {
       if message == 0 {
          return;
       }
-      let mut panes = PANES.lock().unwrap_or_else(PoisonError::into_inner);
-      if panes.contains_key(&message) {
-         return;
-      }
       let found = |frame: usize| -> Option<Handle> {
+         // Every row's frame has the handle in one place, so it is looked for
+         // there first. A row drawn again can be in a new pane.
+         let known = HANDLE_AT.load(Ordering::Relaxed);
+         let there = phoenix_hook::x86::read_memory(frame + known, HANDLE)
+            .filter(|bytes| bytes.get(TYPE_AT..HANDLE) == Some(&commands.pane_type[..]));
+         if let Some(bytes) = there {
+            return Handle::try_from(&bytes[..]).ok();
+         }
          // A checked read, since how far the frame reaches is not known.
          let bytes = phoenix_hook::x86::read_memory(frame, FRAME)?;
          let at = bytes
             .windows(16)
             .position(|window| window == commands.pane_type)?
             .checked_sub(TYPE_AT)?;
+         HANDLE_AT.store(at, Ordering::Relaxed);
          Handle::try_from(bytes.get(at..at + HANDLE)?).ok()
       };
       let Some(handle) = frames
@@ -361,9 +375,15 @@ pub mod pane {
          .filter(|&&frame| frame != 0)
          .find_map(|&frame| found(frame))
       else {
+         // The pane of an earlier draw may be gone.
+         PANES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&message);
          return;
       };
-      if panes.len() >= MAX_ROWS {
+      let mut panes = PANES.lock().unwrap_or_else(PoisonError::into_inner);
+      if panes.len() >= MAX_ROWS && !panes.contains_key(&message) {
          panes.clear();
       }
       panes.insert(message, handle);
@@ -389,7 +409,7 @@ pub mod pane {
 
    /// Queues opening the voice message recorder in `channel` for the next
    /// input, as [`queue`] does a gesture.
-   #[cfg(x86_desktop)]
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    pub fn queue_voice(channel: u64) -> Result<(), UiRefusal> {
       if !crate::gpui_shortcuts::ready()
          || COMMANDS.get().is_none()
@@ -413,7 +433,7 @@ pub mod pane {
    }
 
    /// Notes that the pane which draws `message` shows `channel`.
-   #[cfg(x86_desktop)]
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    pub fn note_channel(message: u64, channel: u64) {
       if RECORD_VOICE.get().is_none() {
          return;
@@ -427,14 +447,17 @@ pub mod pane {
          return;
       };
       let mut shown = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
-      if shown.len() >= MAX_ROWS {
-         shown.clear();
+      if shown.len() >= MAX_CHANNELS
+         && !shown.contains_key(&channel)
+         && let Some(other) = shown.keys().next().copied()
+      {
+         shown.remove(&other);
       }
       shown.insert(channel, pane);
    }
 
    /// The pane that last drew a message of `channel`.
-   #[cfg(x86_desktop)]
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    fn pane_of(channel: u64) -> Option<Handle> {
       SHOWN
          .lock()
@@ -461,7 +484,7 @@ pub mod pane {
                log::warn!("start gesture: {message} has no pane any more");
             }
          },
-         #[cfg(x86_desktop)]
+         #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
          Command::RecordVoice { channel } => {
             let (Some(&handler), Some(pane)) = (RECORD_VOICE.get(), pane_of(channel)) else {
                log::warn!("voice messages: {channel} has no pane any more");
