@@ -185,7 +185,12 @@ pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
    ])?;
    let (label, insert, absent) = labelled_drop(ix, &steps, build, item_size)?;
    let emoji = emoji_fields(&steps, item_size)?;
-   ranges(item_size, &mut [(emoji[0], 8), (emoji[1], 8)])?;
+   ranges(item_size, &mut [
+      (label, STRING),
+      (insert, STRING),
+      (emoji[0], STRING),
+      (emoji[1], STRING),
+   ])?;
    Ok(Autocomplete {
       build,
       state_size,
@@ -249,7 +254,7 @@ fn emoji_fields(steps: &[Step], size: usize) -> Found<[usize; 2]> {
       };
       let mut fields = [first, second];
       fields.sort_unstable();
-      if ranges(size, &mut [(fields[0], 8), (fields[1], 8)]).is_ok() {
+      if ranges(size, &mut [(fields[0], STRING), (fields[1], STRING)]).is_ok() {
          found.push(fields);
       }
    }
@@ -515,8 +520,8 @@ fn drop_glue(ix: &Index<'_>, func: usize, size: usize) -> Option<ItemDrop> {
    let strings: [usize; 2] = strings.try_into().ok()?;
    let mut spans = strings
       .iter()
-      .chain(&absent)
-      .map(|&at| (at, 8))
+      .map(|&at| (at, STRING))
+      .chain(absent.iter().map(|&at| (at, 8)))
       .collect::<Vec<_>>();
    if absent.len() < 2 || ranges(size, &mut spans).is_err() {
       return None;

@@ -454,7 +454,8 @@ interface ui {
    /// Dropping it takes the rows down.
    resource completions;
 
-   /// Dropping it restores Discord's order in the message box's `:` autocomplete.
+   /// Dropping it stops putting its emoji first from the next update of the message box's `:`
+   /// autocomplete.
    resource favorite-emojis;
 
    /// Messages drawn as Discord draws blocked ones, each run of them as one row that opens on a

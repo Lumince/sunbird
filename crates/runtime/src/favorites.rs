@@ -58,16 +58,16 @@ fn frecency() -> Result<Vec<u8>, FavoritesError> {
 /// The signed-in account's favorite GIFs, in the order its picker shows them.
 /// Discord's API answers with what a star in the picker saved a moment ago.
 pub fn favorite_gifs() -> Result<Vec<FavoriteGif>, FavoritesError> {
-   let frecency = frecency()?;
-   let mut gifs = decode_favorite_gifs(&frecency).ok_or(FavoritesError::Unreadable)?;
+   let settings = frecency()?;
+   let mut gifs = decode_favorite_gifs(&settings).ok_or(FavoritesError::Unreadable)?;
    gifs.sort_by_key(|gif| gif.order);
    Ok(gifs)
 }
 
 /// The signed-in account's favorite emoji, by unicode name or custom emoji id.
 pub fn favorite_emojis() -> Result<Vec<String>, FavoritesError> {
-   let frecency = frecency()?;
-   decode_favorite_emojis(&frecency).ok_or(FavoritesError::Unreadable)
+   let settings = frecency()?;
+   decode_favorite_emojis(&settings).ok_or(FavoritesError::Unreadable)
 }
 
 /// One field of a protobuf message, by its wire type.
@@ -165,14 +165,14 @@ fn decode_favorite_gifs(frecency: &[u8]) -> Option<Vec<FavoriteGif>> {
 
 /// `FrecencyUserSettings.favorite_emojis` (5), a `FavoriteEmojis` whose `emojis`
 /// (1) are repeated strings: unicode emoji names or custom emoji ids.
-fn decode_favorite_emojis(frecency: &[u8]) -> Option<Vec<String>> {
+fn decode_favorite_emojis(settings: &[u8]) -> Option<Vec<String>> {
    let mut emojis = Vec::new();
-   for (number, field) in fields(frecency)? {
-      let (5, Field::Bytes(favorites)) = (number, field) else {
+   for (number, value) in fields(settings)? {
+      let (5, Field::Bytes(favorites)) = (number, value) else {
          continue;
       };
-      for (number, field) in fields(favorites)? {
-         if let (1, Field::Bytes(emoji)) = (number, field) {
+      for (entry_number, entry) in fields(favorites)? {
+         if let (1, Field::Bytes(emoji)) = (entry_number, entry) {
             emojis.push(String::from_utf8(emoji.to_vec()).ok()?);
          }
       }

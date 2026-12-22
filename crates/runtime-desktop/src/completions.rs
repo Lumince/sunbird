@@ -194,6 +194,9 @@ pub fn favorite_emojis_set(favorites: WasmFavoriteEmojis) -> Result<(), UiRefusa
    if BUILD.get().is_none() {
       return Err(UiRefusal::NotFoundInThisBuild);
    }
+   if favorites.emojis.is_empty() {
+      return Ok(());
+   }
    let keys: HashSet<String> = favorites
       .emojis
       .into_iter()
@@ -308,29 +311,14 @@ unsafe fn colon_state(found: &Autocomplete, state: *mut u8) -> bool {
    (unsafe { state.add(found.trigger).cast::<u32>().read_unaligned() }) == u32::from(':')
 }
 
-/// The favorite keys of every plugin holding them, lowercased, with custom
-/// emoji ids parsed for the item scan.
-#[derive(Default)]
-struct FavoriteKeys {
-   names: HashSet<String>,
-   ids:   HashSet<u64>,
-}
-
-fn favorite_keys() -> FavoriteKeys {
-   let mut keys = FavoriteKeys::default();
-   for set in FAVORITES
+/// The favorite keys of every plugin holding them, lowercased.
+fn favorite_keys() -> HashSet<String> {
+   FAVORITES
       .read()
       .unwrap_or_else(PoisonError::into_inner)
       .iter()
-   {
-      for key in &set.keys {
-         keys.names.insert(key.clone());
-         if let Ok(id) = key.parse::<u64>() {
-            keys.ids.insert(id);
-         }
-      }
-   }
-   keys
+      .flat_map(|set| set.keys.iter().cloned())
+      .collect()
 }
 
 /// Moves the emoji matching a favorite ahead of the rest in the state's
@@ -346,7 +334,7 @@ unsafe fn sort_favorites(found: &Autocomplete, state: *mut u8) {
       return;
    }
    let keys = favorite_keys();
-   if keys.names.is_empty() {
+   if keys.is_empty() {
       return;
    }
    // SAFETY: the state is live and its layout is the locator's.
@@ -359,7 +347,7 @@ unsafe fn sort_favorites(found: &Autocomplete, state: *mut u8) {
 ///
 /// `state` is a live autocomplete state laid out as `found` says, which no
 /// other thread touches.
-unsafe fn reorder(found: &Autocomplete, state: *mut u8, keys: &FavoriteKeys) {
+unsafe fn reorder(found: &Autocomplete, state: *mut u8, keys: &HashSet<String>) {
    let size = found.item_size;
    if size == 0 || size > MAX_ITEM {
       return;
@@ -425,32 +413,17 @@ unsafe fn reorder(found: &Autocomplete, state: *mut u8, keys: &FavoriteKeys) {
 unsafe fn item_favorite(
    found: &Autocomplete,
    item: *const u8,
-   keys: &FavoriteKeys,
+   keys: &HashSet<String>,
 ) -> bool {
-   let fields = found.emoji;
-   // SAFETY: the locator bounds both emoji fields inside the item.
-   let first = unsafe { text_at(item.add(fields[0])) };
-   // SAFETY: the locator bounds both emoji fields inside the item.
-   let second = unsafe { text_at(item.add(fields[1])) };
-   if let Some((_, id)) = first.and_then(custom_emoji).or_else(|| second.and_then(custom_emoji)) {
-      return keys.names.contains(&id.to_lowercase());
-   }
-   for text in [first, second].into_iter().flatten() {
-      if names_favorite(text, &keys.names) {
-         return true;
-      }
-   }
-   if !keys.ids.is_empty() {
-      for offset in (0..found.item_size).step_by(8) {
-         // SAFETY: the offset is inside the live item, which holds u64
-         // fields; custom emoji ids are snowflakes.
-         let word = unsafe { item.add(offset).cast::<u64>().read_unaligned() };
-         if keys.ids.contains(&word) {
-            return true;
-         }
-      }
-   }
-   false
+   let [first, second] = found.emoji;
+   // SAFETY: the locator bounds the first emoji String inside the item.
+   let first = unsafe { text_at(item.add(first)) };
+   // SAFETY: the locator bounds the second emoji String inside the item.
+   let second = unsafe { text_at(item.add(second)) };
+   [first, second]
+      .into_iter()
+      .flatten()
+      .any(|text| names_favorite(text, keys))
 }
 
 /// `<:name:id>` or `<a:name:id>`'s name and id.
@@ -688,7 +661,6 @@ mod tests {
 
    use super::{
       Autocomplete,
-      FavoriteKeys,
       Raw,
       names_favorite,
       reorder,
@@ -750,10 +722,7 @@ mod tests {
          emoji: [0, 24],
          absent: Vec::new(),
       };
-      let keys = FavoriteKeys {
-         names: HashSet::from(["fav1".to_owned(), "fav2".to_owned()]),
-         ids:   HashSet::new(),
-      };
+      let keys = HashSet::from(["fav1".to_owned(), "fav2".to_owned()]);
       // SAFETY: the synthetic state and items are live and laid out as found.
       unsafe { reorder(&found, state.as_mut_ptr(), &keys) };
       let mut order = Vec::new();

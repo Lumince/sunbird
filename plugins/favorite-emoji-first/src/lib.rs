@@ -15,6 +15,10 @@ use sunbird::plugin::{
       defer,
       sleep,
    },
+   log::{
+      Level,
+      write,
+   },
    ui::{
       FavoriteEmojis,
       set_favorite_emojis,
@@ -26,6 +30,8 @@ use sunbird_sdk::Event;
 struct Held {
    favorites:     Option<FavoriteEmojis>,
    subscriptions: Vec<Subscription>,
+   /// How many refreshes have started, so only the latest applies.
+   refreshes:     u64,
 }
 
 thread_local! {
@@ -33,17 +39,44 @@ thread_local! {
 }
 
 /// Fetches the account's favorite emoji from Discord and puts them first.
-/// Returns whether the settings could be read.
+/// Returns whether the settings could be read or a newer read is in flight.
 async fn refresh() -> bool {
+   let started = HELD.with_borrow_mut(|held| {
+      held.refreshes += 1;
+      held.refreshes
+   });
    let emojis = match favorite_emojis().await {
       Ok(emojis) => emojis,
-      Err(FavoritesError::NoSessionYet) => return false,
-      Err(_) => return true,
+      Err(FavoritesError::NoSessionYet) => {
+         return HELD.with_borrow(|held| held.refreshes != started);
+      },
+      Err(err) => {
+         if HELD.with_borrow(|held| held.refreshes == started) {
+            let why = match err {
+               FavoritesError::NoSessionYet => "Discord is not signed in yet",
+               FavoritesError::Network => "Discord's settings could not be fetched",
+               FavoritesError::Unreadable => "Discord's favorites did not decode",
+            };
+            write(Level::Warn, &format!("favorite emojis: {why}"));
+         }
+         return true;
+      },
    };
    HELD.with_borrow_mut(|held| {
+      if held.refreshes != started {
+         return;
+      }
       held.favorites = None;
       if !emojis.is_empty() {
-         held.favorites = set_favorite_emojis(&emojis).ok();
+         match set_favorite_emojis(&emojis) {
+            Ok(favorites) => held.favorites = Some(favorites),
+            Err(err) => {
+               write(
+                  Level::Warn,
+                  &format!("favorite emojis were refused: {}", err.name()),
+               );
+            },
+         }
       }
    });
    true
@@ -58,6 +91,10 @@ async fn wait_for_session() {
          return;
       }
    }
+   write(
+      Level::Warn,
+      "favorite emojis: Discord was not signed in after a minute",
+   );
 }
 
 struct FavoriteEmojiFirst;
@@ -79,7 +116,16 @@ impl Plugin for FavoriteEmojiFirst {
       };
       let subscriptions = [Event::Ready, Event::UserSettingsProtoUpdate]
          .into_iter()
-         .filter_map(|event| subscribe(0, event.name(), all).ok())
+         .filter_map(|event| {
+            subscribe(0, event.name(), all)
+               .map_err(|err| {
+                  write(
+                     Level::Warn,
+                     &format!("no favorite emoji refresh on {}: {}", event.name(), err.name()),
+                  );
+               })
+               .ok()
+         })
          .collect();
       HELD.with_borrow_mut(|held| held.subscriptions = subscriptions);
       if !refresh().await {
