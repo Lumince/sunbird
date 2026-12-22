@@ -21,6 +21,12 @@
 //! GPUI is then told the size the window has, since it can keep drawing at an
 //! old one.
 //!
+//! A minimized window is looked at once it is back. GPUI takes the size it
+//! comes back with for its layout but leaves what it draws on at the size from
+//! before, so Discord opened minimized and then maximized filled only a corner
+//! of its window. The window procedure hands GPUI that first `WM_SIZE` twice:
+//! it sizes both for the second.
+//!
 //! Pop-outs: with monitors at different scales, Discord can open a pop-out at
 //! its size times or divided by the ratio of the two. So the last pop-out's
 //! monitor, place in real pixels and whether it was maximized are kept in
@@ -150,6 +156,17 @@ impl Saved {
    }
 }
 
+/// `WM_SIZE`'s kind for a window that was minimized.
+const SIZE_MINIMIZED: usize = 1;
+
+/// Whether a window is minimized after a `WM_SIZE` of `kind`, and whether GPUI
+/// needs that message again, which it does for the first after a minimize.
+#[must_use]
+pub const fn sized(was_minimized: bool, kind: usize) -> (bool, bool) {
+   let minimized = kind == SIZE_MINIMIZED;
+   (minimized, was_minimized && !minimized)
+}
+
 /// What to do with a window, from [`decide`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
@@ -243,6 +260,7 @@ mod win {
       Toward,
       decide,
       max_info,
+      sized,
    };
 
    const CLASS: &str = "Zed::Window";
@@ -296,6 +314,21 @@ mod win {
       b'F' as u16,
       b'i' as u16,
       b't' as u16,
+      0,
+   ];
+
+   /// The window property a subclassed window has while it is minimized.
+   const MINIMIZED: &[u16] = &[
+      b'S' as u16,
+      b'u' as u16,
+      b'n' as u16,
+      b'b' as u16,
+      b'i' as u16,
+      b'r' as u16,
+      b'd' as u16,
+      b'M' as u16,
+      b'i' as u16,
+      b'n' as u16,
       0,
    ];
 
@@ -587,9 +620,10 @@ mod win {
       }
    }
 
-   /// The subclass: GPUI's own procedure answers every message, and while the
+   /// The subclass: GPUI's own procedure answers every message. While the
    /// tweak is held its answer to `WM_GETMINMAXINFO` gets the work area's
-   /// maximized size and place.
+   /// maximized size and place, and it gets the `WM_SIZE` that ends a minimize
+   /// twice.
    unsafe extern "system" fn procedure(
       hwnd: isize,
       msg: u32,
@@ -611,10 +645,26 @@ mod win {
          unsafe {
             SetWindowLongPtrW(hwnd, GWLP_WNDPROC, raw);
             RemovePropW(hwnd, PROP.as_ptr());
+            RemovePropW(hwnd, MINIMIZED.as_ptr());
          }
       }
       // SAFETY: forwards the message to the window's own procedure.
       let answer = unsafe { CallWindowProcW(theirs, hwnd, msg, wparam, lparam) };
+      if msg == WM_SIZE {
+         // SAFETY: a property of a window this thread owns, and the same
+         // message again, which holds only numbers.
+         unsafe {
+            let (minimized, again) = sized(GetPropW(hwnd, MINIMIZED.as_ptr()) != 0, wparam);
+            if minimized {
+               SetPropW(hwnd, MINIMIZED.as_ptr(), 1);
+            } else if again {
+               RemovePropW(hwnd, MINIMIZED.as_ptr());
+               if ON.load(Ordering::Acquire) {
+                  return CallWindowProcW(theirs, hwnd, msg, wparam, lparam);
+               }
+            }
+         }
+      }
       if msg == WM_GETMINMAXINFO
          && lparam != 0
          && ON.load(Ordering::Acquire)
@@ -645,9 +695,13 @@ mod win {
          if SetPropW(hwnd, PROP.as_ptr(), theirs) == 0 {
             return;
          }
+         if IsIconic(hwnd) != 0 {
+            SetPropW(hwnd, MINIMIZED.as_ptr(), 1);
+         }
          let replaced = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
          if replaced == 0 {
             RemovePropW(hwnd, PROP.as_ptr());
+            RemovePropW(hwnd, MINIMIZED.as_ptr());
             return;
          }
          if replaced != theirs {
@@ -677,6 +731,8 @@ mod win {
       tries:  u8,
       step:   Step,
       popout: bool,
+      /// It opened hidden or minimized, and is looked at once it is not.
+      waits:  bool,
       /// It has opened, so a pop-out's moves are the user's from here on.
       opened: bool,
       /// When it was cloaked, until it is shown.
@@ -865,8 +921,14 @@ mod win {
             TRACKER.with_borrow_mut(|tracker| tracker.dragging = None);
             moved(hwnd);
          },
-         EVENT_OBJECT_LOCATIONCHANGE => moved(hwnd),
-         EVENT_OBJECT_SHOW => appeared(hwnd, false),
+         EVENT_OBJECT_LOCATIONCHANGE => {
+            back(hwnd);
+            moved(hwnd);
+         },
+         EVENT_OBJECT_SHOW => {
+            appeared(hwnd, false);
+            back(hwnd);
+         },
          _ => {},
       }
    }
@@ -900,6 +962,7 @@ mod win {
             tries: 0,
             step: if restores { Step::Restore(0) } else { Step::Look },
             popout,
+            waits: false,
             opened: false,
             hidden,
             asked: None,
@@ -909,6 +972,23 @@ mod win {
       if new {
          subclass(hwnd);
       }
+   }
+
+   /// Schedules the first look at a window that opened hidden or minimized,
+   /// once it is neither.
+   fn back(hwnd: isize) {
+      // SAFETY: a Win32 query on a window handle.
+      if unsafe { IsIconic(hwnd) } != 0 {
+         return;
+      }
+      TRACKER.with_borrow_mut(|tracker| {
+         if let Some(window) = tracker.windows.get_mut(&hwnd)
+            && std::mem::take(&mut window.waits)
+         {
+            window.tries = 0;
+            window.due = Some(Instant::now() + SETTLE);
+         }
+      });
    }
 
    /// Notes where the user left a pop-out, to save once it stays put.
@@ -1042,6 +1122,11 @@ mod win {
          reveal(hwnd);
          TRACKER.with_borrow_mut(|tracker| {
             if let Some(window) = tracker.windows.get_mut(&hwnd) {
+               if hidden && step == Step::Look {
+                  window.waits = true;
+                  window.due = None;
+                  return;
+               }
                window.tries += 1;
                window.due = (!hidden && window.tries < TRIES).then(|| now + RETRY);
                if window.due.is_none() {
@@ -1301,6 +1386,17 @@ mod tests {
       right:  1928,
       bottom: 1088,
    };
+
+   #[test]
+   fn repeats_the_size_a_window_comes_back_with() {
+      const RESTORED: usize = 0;
+      const MAXIMIZED: usize = 2;
+      assert_eq!(sized(false, SIZE_MINIMIZED), (true, false));
+      assert_eq!(sized(true, SIZE_MINIMIZED), (true, false));
+      assert_eq!(sized(true, MAXIMIZED), (false, true));
+      assert_eq!(sized(true, RESTORED), (false, true));
+      assert_eq!(sized(false, MAXIMIZED), (false, false));
+   }
 
    #[test]
    fn a_maximize_lands_on_the_work_area_like_a_captioned_window() {
