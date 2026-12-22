@@ -182,14 +182,14 @@ names! {
       StreamDiscordAudio = "stream-discord-audio",
       /// `YouTube` embeds play without ads, stripped from the player's
       /// responses before it reads them. Reaches the next embed that opens.
-      /// Windows x86-64 only.
+      /// x86-64 Windows and Linux only.
       YoutubeEmbedAds = "youtube-embed-ads",
       /// A Discord window that opens maximized with a black background, or reaches under the
       /// taskbar, is sized again once, as dragging it off and back does. Windows only.
       WindowFit = "window-fit",
       /// A `YouTube` embed the video's owner keeps off other sites, like many
       /// label music videos, reopens on `youtube-nocookie.com`, which plays
-      /// it. Reaches the next embed that opens. Windows x86-64 only.
+      /// it. Reaches the next embed that opens. x86-64 Windows and Linux only.
       YoutubeEmbedUnblock = "youtube-embed-unblock",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
@@ -205,11 +205,11 @@ names! {
       /// x86-64 only.
       NoAnimationMessageFade = "no-animation-message-fade",
       /// The typing indicator's three dots stay still in place of pulsing.
-      /// Windows x86-64 only.
+      /// x86-64 Windows and Linux only.
       NoAnimationTypingDots = "no-animation-typing-dots",
       /// Jump goes straight to a blocked or ignored person's message without
       /// asking to unblock or unignore them first. Spam keeps its prompt.
-      /// Windows x86-64 only.
+      /// x86-64 Windows and Linux only.
       NoUnblockToJump = "no-unblock-to-jump",
       /// In a message box Enter starts a new line and Ctrl+Enter (Command+Enter on macOS)
       /// sends. x86-64 and macOS.
@@ -290,7 +290,7 @@ pub fn sound_volume(percent: u8) -> String {
 }
 
 /// The `tweaks.take` name that lets the avatar crop tool zoom up to `percent`
-/// (200 to 1000) on Desktop for Windows, in place of 200. The highest any
+/// (200 to 1000) on x86-64 Windows and Linux, in place of 200. The highest any
 /// plugin holds wins.
 #[must_use]
 pub fn avatar_zoom(percent: u16) -> String {

@@ -117,7 +117,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | Plugin | What it does |
 |---|---|
 | [`always-expand-roles`](plugins/always-expand-roles) | Always expands the role list in profile popouts (Desktop) |
-| [`better-youtube-embeds`](plugins/better-youtube-embeds) | Blocks ads in YouTube embeds and plays videos YouTube keeps off other sites, like Vencord's BetterYouTubeEmbeds (Windows) |
+| [`better-youtube-embeds`](plugins/better-youtube-embeds) | Blocks ads in YouTube embeds and plays videos YouTube keeps off other sites, like Vencord's BetterYouTubeEmbeds (Windows and Linux) |
 | [`better-folders`](plugins/better-folders) | Shows open folders in a sidebar, opens or closes them as you switch servers, and offers plain or custom folder icons (Desktop) |
 | [`character-counter`](plugins/character-counter) | Always shows the message box's character count as used/limit (Desktop) |
 | [`client-theme`](plugins/client-theme) | Tints all of Discord with a color you pick (Desktop) |
@@ -146,8 +146,8 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`no-pending-count`](plugins/no-pending-count) | Hides the badge counts of incoming friend requests and message requests (Desktop) |
 | [`no-telemetry`](plugins/no-telemetry) | Blocks Discord's analytics events and client metrics |
 | [`no-profile-themes`](plugins/no-profile-themes) | Strips profile themes, effects, avatar decorations, and name styles |
-| [`no-typing-animation`](plugins/no-typing-animation) | Keeps the typing indicator's dots still instead of pulsing (Windows desktop) |
-| [`no-unblock-to-jump`](plugins/no-unblock-to-jump) | Jumps to a blocked or ignored person's message without asking you to unblock them first (Windows desktop) |
+| [`no-typing-animation`](plugins/no-typing-animation) | Keeps the typing indicator's dots still instead of pulsing (Windows and Linux) |
+| [`no-unblock-to-jump`](plugins/no-unblock-to-jump) | Jumps to a blocked or ignored person's message without asking you to unblock them first (Windows and Linux) |
 | [`custom-sounds`](plugins/custom-sounds) | Silences or replaces individual Discord sounds (Desktop) |
 | [`notification-volume`](plugins/notification-volume) | Plays notification, call and other app sounds quieter (Desktop) |
 | [`pause-invites-forever`](plugins/pause-invites-forever) | Keeps a server's invites paused until you resume them, instead of for a day at most |
@@ -159,7 +159,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`stream-discord-audio`](plugins/stream-discord-audio) | Lets people watching your screen stream hear videos you play in Discord, while calls stay out (Windows desktop) |
 | [`stream-encoder-filter`](plugins/stream-encoder-filter) | Keeps Go Live and camera encoding off the GPUs you pick, like an Intel iGPU next to an NVIDIA card, so streams don't stutter (Windows desktop) |
 | [`taptap`](plugins/taptap) | Double-tap a message to reply, or your own to edit |
-| [`unlocked-avatar-zoom`](plugins/unlocked-avatar-zoom) | Lets the avatar crop tool zoom in up to 10 times in place of 2 (Windows desktop) |
+| [`unlocked-avatar-zoom`](plugins/unlocked-avatar-zoom) | Lets the avatar crop tool zoom in up to 10 times in place of 2 (Windows and Linux) |
 | [`window-size-fix`](plugins/window-size-fix) | Opens a popped-out stream where you left the last one, at the right size when your monitors use different scaling. Also keeps maximized windows above the taskbar and has a window that opens maximized take its size again. Off until you turn it on (Windows desktop) |
 | [`volume-booster`](docs/volume-booster.md) | Extends Phoenix's native voice and Go Live sliders independently up to 1000%. Phoenix keeps each person's levels (Windows x64) |
 

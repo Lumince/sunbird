@@ -22,7 +22,9 @@
 //!
 //! Found by a byte pattern from Windows builds. The gate must match once and be
 //! reached by one of the two encodings above, so a build that moved or reshaped
-//! it reports the miss instead of hooking something else.
+//! it reports the miss instead of hooking something else. Linux builds use the
+//! inverted form with the call through a slot, matched whole by one pattern
+//! that is the same on 2.0.101652, 2.0.102043 and 2.0.102113.
 
 use phoenix_hook::{
    image::Format,
@@ -37,15 +39,21 @@ use crate::{
    },
 };
 
-/// Why a build other than Windows reports no call: the pattern was taken from
-/// its code.
-pub const WINDOWS_ONLY: &str = "Windows only";
+/// Why a macOS build reports no call: no pattern was taken from its code.
+pub const NOT_ON_MAC: &str = "Windows and Linux only";
 /// Why an arm64 build reports none.
 pub const X86_ONLY: &str = "arm64 not supported yet";
 
 /// `and al, [rdi]`, the still opacity's load, `cmp al, 1`, `jne still` and
 /// the pulse opacity's load.
 const GATE: Pattern = Pattern::new("22 07 F3 0F 10 35 ?? ?? ?? ?? 3C 01 75 25 F3 0F 10 7F 04");
+/// The inverted form on Linux, from the call to the `jne still`: `call
+/// [slot]`, `mov [rsp+0x10], eax`, `movss [rsp+0x14], xmm0`, `test eax, eax`,
+/// `sete al`, `and al, [r15]`, the still opacity's load, `cmp al, 1`, `jne`.
+const CALL_TO_GATE_LINUX: Pattern = Pattern::new(
+   "FF 15 ?? ?? ?? ?? 89 44 24 10 F3 0F 11 44 24 14 85 C0 0F 94 C0 41 22 07 F3 0F 10 0D ?? ?? ?? \
+    ?? 3C 01 75 37",
+);
 /// `call rel32`.
 const CALL: u8 = 0xE8;
 const CALL_LEN: usize = 5;
@@ -66,7 +74,8 @@ const MAX_NOPS: usize = 8;
 /// The animate check's call site and the answer that keeps the dots still.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TypingDots {
-   /// The `call rel32` whose answer the detour replaces.
+   /// The call whose answer the detour replaces, `call rel32` or through a
+   /// slot.
    pub call:  usize,
    /// What the detour returns so the dots stay still on this build: `0` when
    /// the gate reads the call's `al` directly, `1` when a `test eax, eax`,
@@ -76,11 +85,15 @@ pub struct TypingDots {
 
 /// The call whose answer lets the dots pulse, and the still answer for it.
 pub fn typing_dots(ix: &Index<'_>) -> Found<TypingDots> {
-   if ix.image.format != Format::Pe {
-      return Err(WINDOWS_ONLY.to_owned());
+   if ix.image.format == Format::MachO {
+      return Err(NOT_ON_MAC.to_owned());
    }
    if ix.isa == Isa::Aarch64 {
       return Err(X86_ONLY.to_owned());
+   }
+   if ix.image.format == Format::Elf {
+      let call = crate::only(ix.image.scan(CALL_TO_GATE_LINUX), "typing dots animate gate")?;
+      return Ok(TypingDots { call, still: 1 });
    }
    let gate = crate::only(ix.image.scan(GATE), "typing dots animate gate")?;
 

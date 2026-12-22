@@ -46,7 +46,7 @@ mod edge_scroll;
 mod elements;
 mod double_click;
 mod edits;
-#[cfg(all(windows, x86_desktop))]
+#[cfg(x86_desktop)]
 mod embed_script;
 mod emoji;
 mod encoders;
@@ -626,7 +626,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("context_menu", || context_menu::install(&image, &ix));
    feature("gif_menu", || gif_menu::install(&image, &ix));
    feature("completions", || completions::install(&image, &ix));
-   #[cfg(all(windows, x86_desktop))]
+   #[cfg(x86_desktop)]
    feature("embed_script", || embed_script::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));

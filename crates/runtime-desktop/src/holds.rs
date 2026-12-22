@@ -280,9 +280,9 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::StreamDiscordAudio => true,
       #[cfg(not(windows))]
       Hold::StreamDiscordAudio => false,
-      #[cfg(all(windows, x86_desktop))]
+      #[cfg(x86_desktop)]
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => crate::embed_script::hooked(),
-      #[cfg(not(all(windows, x86_desktop)))]
+      #[cfg(not(x86_desktop))]
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
       Hold::WindowFit => cfg!(windows),
    };
@@ -551,7 +551,7 @@ fn apply(held: &[Held]) {
    #[cfg(windows)]
    crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
-   #[cfg(all(windows, x86_desktop))]
+   #[cfg(x86_desktop)]
    crate::embed_script::set(
       held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),
       held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedUnblock),

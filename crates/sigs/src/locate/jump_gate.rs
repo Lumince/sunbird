@@ -11,9 +11,14 @@
 //! predicate answers no. At its end the answer comes from `neg r15`,
 //! `seto al`, so it is yes for `1 << 63` alone.
 //!
-//! Found by a byte pattern from 2.0.101686 for Windows. It must match once, its
-//! function's answer must come from `neg r15`, `seto al` past the predicate's
-//! jump table, and no short or near jump nearby may land inside the 8 bytes
+//! Linux decides the same way with the reason in `rbp`, and answers with `cmp
+//! rbp, r13`, `sete al`, where `r13` was set to `1 << 63` right before the
+//! decision.
+//!
+//! Found by a byte pattern from 2.0.101686 for Windows and one from 2.0.102043
+//! for Linux. It must match once, its function's answer must come from `neg
+//! r15`, `seto al`, or Linux's compare, past the predicate's jump table, and no
+//! short or near jump nearby may land inside the 8 bytes
 //! that the tweak rewrites. A build that moved any of that reports the miss
 //! instead of patching something else.
 
@@ -30,31 +35,50 @@ use crate::{
    },
 };
 
-/// Why a build other than Windows reports no gate: the pattern was taken from
-/// its code.
-pub const WINDOWS_ONLY: &str = "Windows only";
+/// Why a macOS build reports no gate: no pattern was taken from its code.
+pub const NOT_ON_MAC: &str = "Windows and Linux only";
 /// Why an arm64 build reports none.
 pub const X86_ONLY: &str = "arm64 not supported yet";
 
 /// `mov rax, r15`, `neg rax`, `jno +0x17`.
 const DECIDE: Pattern = Pattern::new("4C 89 F8 48 F7 D8 71 17");
+/// `movabs r13, 1 << 63`, `mov rbp, [rsi]`, then `mov rax, rbp`, `neg rax`,
+/// `jno +0x17`.
+const DECIDE_LINUX: Pattern =
+   Pattern::new("49 BD 00 00 00 00 00 00 00 80 48 8B 2E 48 89 E8 48 F7 D8 71 17");
+/// Where the decision starts in [`DECIDE_LINUX`].
+const DECIDE_LINUX_AT: usize = 13;
 /// How many bytes [`DECIDE`] covers, all of which the tweak rewrites.
 pub const DECIDE_LEN: usize = 8;
 /// `lea rax, [table]`, `movsxd rcx, [rax + rdx*4]`: the predicate's jump table
 /// over the four reasons.
 const TABLE: Pattern = Pattern::new("48 8D 05 ?? ?? ?? ?? 48 63 0C 90");
 /// How far past the decision the table may be.
-const TABLE_WITHIN: usize = 0x400;
+const TABLE_WITHIN: usize = 0x200;
 /// `neg r15`, `seto al`: the predicate's answer.
 const ANSWER: [u8; 6] = [0x49, 0xF7, 0xDF, 0x0F, 0x90, 0xC0];
 /// Where the answer sits past the table on 2.0.101686.
 const ANSWER_PAST_TABLE: usize = 0x164;
 
+/// `cmp rbp, r13`, `sete al`: the predicate's answer on Linux.
+const ANSWER_LINUX: [u8; 6] = [0x4C, 0x39, 0xED, 0x0F, 0x94, 0xC0];
+/// Where that answer sits past the table on 2.0.102043.
+const ANSWER_PAST_TABLE_LINUX: usize = 0x10A;
+
+/// The register that holds why the jump might need a prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Reason {
+   R15,
+   Rbp,
+}
+
 /// The decision and where its two paths go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Gate {
-   /// The `mov rax, r15` that starts the decision.
+   /// The `mov rax, reason` that starts the decision.
    pub at:     usize,
+   /// Which register `reason` is.
+   pub reason: Reason,
    /// Where `1 << 63` goes: no prompt, and the caller jumps.
    pub allow:  usize,
    /// Where every other reason goes: a prompt, and no jump.
@@ -63,13 +87,21 @@ pub struct Gate {
 
 /// The predicate's decision between jumping and prompting.
 pub fn gate(ix: &Index<'_>) -> Found<Gate> {
-   if ix.image.format != Format::Pe {
-      return Err(WINDOWS_ONLY.to_owned());
-   }
+   let (decide, skip, reason, answer, past_table) = match ix.image.format {
+      Format::Pe => (DECIDE, 0, Reason::R15, ANSWER, ANSWER_PAST_TABLE),
+      Format::Elf => (
+         DECIDE_LINUX,
+         DECIDE_LINUX_AT,
+         Reason::Rbp,
+         ANSWER_LINUX,
+         ANSWER_PAST_TABLE_LINUX,
+      ),
+      Format::MachO => return Err(NOT_ON_MAC.to_owned()),
+   };
    if ix.isa == Isa::Aarch64 {
       return Err(X86_ONLY.to_owned());
    }
-   let at = crate::only(ix.image.scan(DECIDE), "jump prompt decision")?;
+   let at = crate::only(ix.image.scan(decide), "jump prompt decision")? + skip;
    let allow = at + DECIDE_LEN;
    let prompt = allow + 0x17;
 
@@ -82,9 +114,11 @@ pub fn gate(ix: &Index<'_>) -> Found<Gate> {
       [] => return Err(format!("jump gate: no reason table after {at:#x}")),
       _ => return Err(format!("jump gate: more than one table after {at:#x}")),
    };
-   let answer = table + ANSWER_PAST_TABLE;
-   if ix.image.read(answer, ANSWER.len()) != Some(&ANSWER[..]) {
-      return Err(format!("jump gate: no neg r15, seto al at {answer:#x}"));
+   let answered = table + past_table;
+   if ix.image.read(answered, answer.len()) != Some(&answer[..]) {
+      return Err(format!(
+         "jump gate: the answer is not made at {answered:#x}"
+      ));
    }
 
    if let Some(from) = lands_inside(ix, at) {
@@ -92,7 +126,12 @@ pub fn gate(ix: &Index<'_>) -> Found<Gate> {
          "jump gate: a jump at {from:#x} lands inside {at:#x}"
       ));
    }
-   Ok(Gate { at, allow, prompt })
+   Ok(Gate {
+      at,
+      reason,
+      allow,
+      prompt,
+   })
 }
 
 /// A short or near jump within reach that lands past the first byte of the

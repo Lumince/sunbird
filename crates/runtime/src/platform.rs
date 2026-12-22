@@ -276,10 +276,10 @@ pub enum Tweak {
    MiddleClickAutoscroll,
    /// New and deleted messages appear and disappear without fading.
    NoAnimationMessageFade,
-   /// The typing indicator's dots stay still. Windows x86-64 only.
+   /// The typing indicator's dots stay still. x86-64 Windows and Linux only.
    NoAnimationTypingDots,
    /// Jump goes straight to a blocked or ignored person's message without
-   /// asking to unblock or unignore them. Windows x86-64 only.
+   /// asking to unblock or unignore them. x86-64 Windows and Linux only.
    NoUnblockToJump,
    /// In a message box Enter starts a new line and Ctrl+Enter sends.
    CtrlEnterSend,
@@ -296,7 +296,7 @@ pub enum Tweak {
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
    /// The avatar crop tool zooms up to this percentage in place of 200.
-   /// Windows x86-64 only.
+   /// x86-64 Windows and Linux only.
    AvatarZoom(u16),
    StreamCodecs(crate::codecs::Preferences),
    /// The media engine never encodes video with these backends. Read when the
@@ -311,10 +311,10 @@ pub enum Tweak {
    /// the stream. Windows only.
    StreamDiscordAudio,
    /// `YouTube` embeds strip the ads from the player's responses. Reaches the
-   /// next embed that opens. Windows x86-64 only.
+   /// next embed that opens. x86-64 Windows and Linux only.
    YoutubeEmbedAds,
    /// A `YouTube` embed the video's owner keeps off other sites reopens on
-   /// `youtube-nocookie.com`. Windows x86-64 only.
+   /// `youtube-nocookie.com`. x86-64 Windows and Linux only.
    YoutubeEmbedUnblock,
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.

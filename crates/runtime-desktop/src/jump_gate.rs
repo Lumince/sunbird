@@ -1,13 +1,13 @@
 //! Jump straight to a blocked or ignored person's message for the
 //! `no-unblock-to-jump` tweak ([`phoenix_sigs::locate::jump_gate`]).
 //!
-//! Before Discord's threads run, the predicate's `mov rax, r15`, `neg rax`,
-//! `jno` is replaced by a jump to an island of Sunbird's own, within reach of
+//! Before Discord's threads run, the predicate's `mov rax, reason`, `neg rax`,
+//! `jno`, where `reason` is `r15` on Windows and `rbp` on Linux, is replaced by a jump to an island of Sunbird's own, within reach of
 //! the image, that runs the same three instructions and jumps back to the
 //! same two places. While a plugin holds the tweak, the island first turns a
 //! blocked or ignored reason (bit 63 set) into the no-prompt reason
-//! (`1 << 63`) in `r15`, so the predicate takes its no-prompt path, answers
-//! yes from `neg r15`, `seto al` at its end, and the caller jumps, as it does
+//! (`1 << 63`) in that register, so the predicate takes its no-prompt path,
+//! answers yes at its end, where it tests the same register again, and the caller jumps, as it does
 //! for anyone else. Spam (bit 63 clear) keeps its prompt. Taking the tweak only
 //! flips a flag the island reads, so no code is written while Discord runs.
 
@@ -22,6 +22,7 @@ use phoenix_sigs::locate::jump_gate::{
    self,
    DECIDE_LEN,
    Gate,
+   Reason,
 };
 
 /// Where the flag sits in the island's block, and where its code starts.
@@ -84,6 +85,11 @@ fn reaches(gate: Gate, block: usize) -> bool {
 /// wanted.
 fn island(gate: Gate, block: usize) -> Vec<u8> {
    let code_at = block + CODE;
+   // mov rax, reason
+   let load = match gate.reason {
+      Reason::R15 => [0x4C, 0x89, 0xF8],
+      Reason::Rbp => [0x48, 0x89, 0xE8],
+   };
    let mut code = Vec::with_capacity(48);
    // cmp byte [rip + flag], 0
    code.extend([0x80, 0x3D]);
@@ -92,13 +98,18 @@ fn island(gate: Gate, block: usize) -> Vec<u8> {
    code.push(0x00);
    // je original (past the next 18 bytes)
    code.extend([0x74, 0x12]);
-   // mov rax, r15; test rax, rax; jns original (past the movabs)
-   code.extend([0x4C, 0x89, 0xF8, 0x48, 0x85, 0xC0, 0x79, 0x0A]);
-   // movabs r15, 1 << 63
-   code.extend([0x49, 0xBF]);
+   // mov rax, reason; test rax, rax; jns original (past the movabs)
+   code.extend(load);
+   code.extend([0x48, 0x85, 0xC0, 0x79, 0x0A]);
+   // movabs reason, 1 << 63
+   code.extend(match gate.reason {
+      Reason::R15 => [0x49, 0xBF],
+      Reason::Rbp => [0x48, 0xBD],
+   });
    code.extend((1_u64 << 63).to_le_bytes());
-   // original: mov rax, r15; neg rax
-   code.extend([0x4C, 0x89, 0xF8, 0x48, 0xF7, 0xD8]);
+   // original: mov rax, reason; neg rax
+   code.extend(load);
+   code.extend([0x48, 0xF7, 0xD8]);
    // jno prompt
    code.extend([0x0F, 0x81]);
    let at = code_at + code.len() + 4;
@@ -138,6 +149,7 @@ mod tests {
 
    const GATE: Gate = Gate {
       at:     0x1_4000_1000,
+      reason: Reason::R15,
       allow:  0x1_4000_1008,
       prompt: 0x1_4000_101F,
    };
@@ -167,5 +179,19 @@ mod tests {
       assert_eq!(target(&code, 39), GATE.prompt);
       assert_eq!(target(&code, 44), GATE.allow);
       assert!(reaches(GATE, BLOCK));
+   }
+
+   #[test]
+   fn the_reason_register_only_changes_its_own_instructions() {
+      let gate = Gate {
+         reason: Reason::Rbp,
+         ..GATE
+      };
+      let (linux, windows) = (island(gate, BLOCK), island(GATE, BLOCK));
+      assert_eq!(linux.len(), windows.len());
+      assert_eq!(linux[9..12], [0x48, 0x89, 0xE8]);
+      assert_eq!(linux[17..19], [0x48, 0xBD]);
+      assert_eq!(linux[27..33], [0x48, 0x89, 0xE8, 0x48, 0xF7, 0xD8]);
+      assert_eq!(linux[33..], windows[33..]);
    }
 }

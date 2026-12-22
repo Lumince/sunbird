@@ -1,8 +1,8 @@
 //! Lets plugins add to the script Phoenix runs in its embeds' web views, for
 //! the `youtube-embed-ads` and `youtube-embed-unblock` tweaks.
 //!
-//! Windows Phoenix plays `YouTube` embeds in a `WebView2` that runs its own
-//! script before each page's ([`phoenix_sigs::locate::embed_script`]). The
+//! Phoenix plays `YouTube` embeds in a `WebView2` on Windows and in CEF on
+//! Linux, and both run its own script before each page's ([`phoenix_sigs::locate::embed_script`]). The
 //! one call that adds it is pointed here, which passes Discord's script with
 //! ours after it while a tweak is held. The builder keeps the `&'static str`,
 //! so each combination is leaked once. A change reaches the next embed that
@@ -100,8 +100,8 @@ const UNBLOCK_SCRIPT: &str = r"
   });
 })();";
 
-/// Points the call adding the embed script here. Windows x86-64 only, where
-/// the locator reads the script's arguments.
+/// Points the call adding the embed script here. x86-64 only, where the
+/// locator reads the script's arguments.
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let found = match crate::located::get("embed_script::embed_script", || {
       embed_script::embed_script(ix)

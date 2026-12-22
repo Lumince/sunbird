@@ -19,10 +19,10 @@ thread_local! {
 struct NoTypingAnimation;
 
 #[sunbird_sdk::plugin(
-   platform: "windows-x86_64",
+   platform: "windows-x86_64,linux-x86_64",
    grants: [],
    description: "Keeps the typing indicator's dots still instead of pulsing",
-   version: "1.0.0",
+   version: "1.1.0",
    author: "Lumince",
 )]
 impl Plugin for NoTypingAnimation {

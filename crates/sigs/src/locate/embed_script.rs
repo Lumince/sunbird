@@ -1,7 +1,7 @@
 //! The script Phoenix adds to every embed's web view, which plugins extend.
 //!
-//! Windows Phoenix plays `YouTube`, `TikTok` and other embeds in a `WebView2`
-//! and hands its builder a script that runs before each page's own, in every
+//! Phoenix plays `YouTube`, `TikTok` and other embeds in a `WebView2` on
+//! Windows and in CEF on Linux, and hands its builder a script that runs before each page's own, in every
 //! frame (`chat` embeds' `play()` diagnostics, which only acts on
 //! `tiktok.com`, `youtube.com` and `youtube-nocookie.com`). The builder's
 //! `with_initialization_script(&'static str)` pushes the borrowed text onto

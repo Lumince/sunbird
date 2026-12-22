@@ -2035,8 +2035,8 @@ pub const LOCATORS: &[Locator] = &[
       name:     "typing dots",
       families: DESKTOP,
       run:      |ix| {
-         if ix.image.format != phoenix_hook::image::Format::Pe {
-            Ok(typing_dots::WINDOWS_ONLY.to_owned())
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(typing_dots::NOT_ON_MAC.to_owned())
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(typing_dots::X86_ONLY.to_owned())
          } else {
@@ -2050,8 +2050,8 @@ pub const LOCATORS: &[Locator] = &[
       name:     "jump gate",
       families: DESKTOP,
       run:      |ix| {
-         if ix.image.format != phoenix_hook::image::Format::Pe {
-            Ok(jump_gate::WINDOWS_ONLY.to_owned())
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(jump_gate::NOT_ON_MAC.to_owned())
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(jump_gate::X86_ONLY.to_owned())
          } else {
@@ -2064,8 +2064,8 @@ pub const LOCATORS: &[Locator] = &[
       name:     "avatar zoom",
       families: DESKTOP,
       run:      |ix| {
-         if ix.image.format != phoenix_hook::image::Format::Pe {
-            Ok(avatar_zoom::WINDOWS_ONLY.to_owned())
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(avatar_zoom::NOT_ON_MAC.to_owned())
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(avatar_zoom::X86_ONLY.to_owned())
          } else {
