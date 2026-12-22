@@ -176,10 +176,7 @@ impl Tweak {
          Self::MiddleClickAutoscroll | Self::CtrlEnterSend if arch != "x86_64" && os != "macos" => {
             Err(UiRefusal::NotOnThisPlatform)
          },
-         Self::PreserveVoiceVolume
-         | Self::NativeVoiceVolume(_)
-         | Self::YoutubeEmbedAds
-         | Self::YoutubeEmbedUnblock
+         Self::PreserveVoiceVolume | Self::NativeVoiceVolume(_)
             if os != "windows" || arch != "x86_64" =>
          {
             Err(UiRefusal::NotOnThisPlatform)
@@ -192,7 +189,9 @@ impl Tweak {
          Self::AvatarZoom(_)
          | Self::NoAnimationTypingDots
          | Self::NoUnblockToJump
-            if os != "windows" || arch != "x86_64" =>
+         | Self::YoutubeEmbedAds
+         | Self::YoutubeEmbedUnblock
+            if !matches!(os, "windows" | "linux") || arch != "x86_64" =>
          {
             Err(UiRefusal::NotOnThisPlatform)
          },
@@ -217,6 +216,27 @@ mod tests {
       Tweak,
       UiRefusal,
    };
+
+   #[test]
+   fn x86_64_windows_and_linux_take_the_tweaks_ported_to_both() {
+      for tweak in [
+         Tweak::AvatarZoom(400),
+         Tweak::NoAnimationTypingDots,
+         Tweak::NoUnblockToJump,
+         Tweak::YoutubeEmbedAds,
+         Tweak::YoutubeEmbedUnblock,
+      ] {
+         for host in [("windows", "x86_64"), ("linux", "x86_64")] {
+            assert!(tweak.check_desktop(host).is_ok(), "{tweak:?} on {host:?}");
+         }
+         for host in [("macos", "x86_64"), ("linux", "aarch64")] {
+            assert!(
+               matches!(tweak.check_desktop(host), Err(UiRefusal::NotOnThisPlatform)),
+               "{tweak:?} on {host:?}"
+            );
+         }
+      }
+   }
 
    #[test]
    fn idle_timeout_is_windows_only_and_cannot_shorten_the_default() {
