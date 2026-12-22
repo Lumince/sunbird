@@ -582,7 +582,11 @@ pub struct VoiceName {
 /// and the call before it that takes the color's address.
 pub fn voice_name(ix: &Index<'_>) -> Found<VoiceName> {
    const NAME: &[u8] = b"voice-user-name-leaf";
-   let row = ix.literal(NAME).one("the voice user row")?;
+   // 2.0.101991 on draws the same name alone in a second function.
+   let row = ix
+      .literal(NAME)
+      .and(&ix.literal(b"voice-user-name-box"))
+      .one("the voice user row")?;
    let steps = row.flat_steps();
    let frame = frame_reg(ix);
    let user = steps
@@ -774,9 +778,7 @@ fn dialogs(ix: &Index<'_>) -> Found<[DialogName; 2]> {
    };
 
    let voter = ix
-      .func(text)?
-      .callers()
-      .and(&ix.source("poll_voters.rs"))
+      .literal(b"voter-avatar-")
       .one("the poll voter row")?;
    let second = ix.isa.arg(1).ok_or("no second argument register")?;
    let calls = voter.calls();
@@ -800,12 +802,13 @@ fn dialogs(ix: &Index<'_>) -> Found<[DialogName; 2]> {
       })
       .collect();
    let (avatar, user) = only(avatars, "the dialog's avatar")?;
+   let (text, line) = (lands(ix, text), lands(ix, line));
    let row = |row: Func<'_>| {
       let made = row.calls_at();
       let site = only(
          made
             .windows(2)
-            .filter(|p| p[0].1 == text && p[1].1 == line)
+            .filter(|p| lands(ix, p[0].1) == text && lands(ix, p[1].1) == line)
             .map(|p| p[1].0)
             .collect(),
          "dialog name",
@@ -821,6 +824,20 @@ fn dialogs(ix: &Index<'_>) -> Found<[DialogName; 2]> {
       Ok::<_, String>(DialogName { avatar, user, site })
    };
    Ok([row(reactor)?, row(voter)?])
+}
+
+/// Where a call of `addr` ends up. 2.0.102043 for Windows reaches the text
+/// builder through a lone jump from one dialog and directly from the other.
+fn lands(ix: &Index<'_>, addr: usize) -> usize {
+   ix.func(addr)
+      .ok()
+      .and_then(|func| {
+         match func.steps().first()?.op {
+            Op::Jump(target) if target != addr => Some(target),
+            _ => None,
+         }
+      })
+      .unwrap_or(addr)
 }
 
 fn first_word(ix: &Index<'_>, func: &Func<'_>, arg: Reg) -> Option<isize> {
