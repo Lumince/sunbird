@@ -58,8 +58,10 @@ def esbuild [] {
    let found = [
       ($env.ESBUILD? | default "")
       ($env.APPDATA | path join npm node_modules wrangler node_modules @esbuild win32-x64 esbuild.exe)
+      ($env.APPDATA | path join npm node_modules esbuild node_modules @esbuild win32-x64 esbuild.exe)
+      ($env.APPDATA | path join npm node_modules @esbuild win32-x64 esbuild.exe)
       ($env.APPDATA | path join npm node_modules esbuild esbuild.exe)
-      (which esbuild | get -o 0.path | default "")
+      (which esbuild.exe | get -o 0.path | default "")
    ] | where {|p| $p != "" and ($p | path exists) }
    if ($found | is-empty) { error make {msg: "esbuild not found, set $env.ESBUILD"} }
    $found | first
