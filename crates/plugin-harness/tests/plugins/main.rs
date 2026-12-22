@@ -21,6 +21,7 @@ mod collapse_channels;
 mod copy_user_urls;
 mod ctrl_enter_send;
 mod custom_idle;
+mod custom_rpc;
 mod custom_sounds;
 mod custom_timestamps;
 mod dearrow;

@@ -17,6 +17,7 @@ members  = [
   "copy-user-urls",
   "ctrl-enter-send",
   "custom-idle",
+  "custom-rpc",
   "custom-sounds",
   "custom-timestamps",
   "dearrow",

@@ -146,6 +146,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "custom-rpc"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "custom-sounds"
 version = "0.1.0"
 dependencies = [

@@ -137,6 +137,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`image-zoom`](plugins/image-zoom) | Magnifies the picture under the pointer while you hold the left button on it in the media viewer, with the wheel changing zoom and Shift plus the wheel the lens size (Windows and Linux x86-64) |
 | [`middle-click-autoscroll`](plugins/middle-click-autoscroll) | Middle click to scroll toward the pointer, as in browsers (Desktop) |
 | [`music-rich-presence`](plugins/music-rich-presence) | Shows the song you are playing on Last.fm or ListenBrainz as rich presence on your profile (Desktop) |
+| [`custom-rpc`](plugins/custom-rpc) | Shows a rich presence of your own making on your profile (Desktop) |
 | [`no-accidental-calls`](plugins/no-accidental-calls) | Hides the call buttons at the top of a DM, so a stray tap can't ring someone |
 | [`no-ads`](plugins/no-ads) | Hides Nitro, Shop and Quests in the DM list and the Gift button in the message box |
 | [`no-animations`](plugins/no-animations) | Turns off various Discord animations (Desktop) |
