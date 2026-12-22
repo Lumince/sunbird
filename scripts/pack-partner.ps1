@@ -18,6 +18,7 @@ or messages leave this PC.
 .\scripts\pack-partner.ps1                        # build, bundle, pack with this PC's Discord Phoenix
 .\scripts\pack-partner.ps1 -SkipBuild -SkipBundle  # pack what the last build and bundle left
 .\scripts\pack-partner.ps1 -NoDiscord              # leave Discord out; setup uses one already there
+.\scripts\pack-partner.ps1 -Both                   # one zip with Discord and one without
 .\scripts\pack-partner.ps1 -Discord "C:\path\to\app"   # pack this Discord Phoenix folder instead
 .\scripts\pack-partner.ps1 -Out "$env:USERPROFILE\Desktop\Sunbird.zip"
 #>
@@ -26,11 +27,14 @@ param(
    [switch]$SkipBuild,
    [switch]$SkipBundle,
    [switch]$NoDiscord,
+   # Also makes a zip without Discord, with -no-discord added to its name.
+   [switch]$Both,
    [string]$Discord,
    [string]$Out
 )
 
 $ErrorActionPreference = "Stop"
+if ($Both -and $NoDiscord) { throw "-Both makes a zip with Discord and one without, so leave out -NoDiscord." }
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $TargetDir = [IO.Path]::GetFullPath((cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $RepoRoot "Cargo.toml") | ConvertFrom-Json).target_directory)
 $Toolchain = "+stable-x86_64-pc-windows-gnu"
@@ -245,14 +249,24 @@ try {
       "pause"
    ) -join "`r`n" | Set-Content (Join-Path $Stage "Setup.cmd") -Encoding ASCII
 
-   if (Test-Path $Out) { Remove-Item $Out -Force }
-   New-Item -ItemType Directory -Force (Split-Path $Out -Parent) | Out-Null
+   function Write-Zip([string]$to, [string]$with) {
+      if (Test-Path $to) { Remove-Item $to -Force }
+      New-Item -ItemType Directory -Force (Split-Path $to -Parent) | Out-Null
+      [IO.Compression.ZipFile]::CreateFromDirectory($Stage, $to, [IO.Compression.CompressionLevel]::Optimal, $true)
+      $mb = [Math]::Round((Get-Item $to).Length / 1MB, 1)
+      Write-Host "Zip ($mb MB, Discord Phoenix $with): $to"
+   }
+
    Add-Type -AssemblyName System.IO.Compression.FileSystem
-   [IO.Compression.ZipFile]::CreateFromDirectory($Stage, $Out, [IO.Compression.CompressionLevel]::Optimal, $true)
-   $mb = [Math]::Round((Get-Item $Out).Length / 1MB, 1)
    Write-Host ""
-   Write-Host "Packed $branch at $commit$dirty, Discord Phoenix $discordVersion, $pluginCount plugins."
-   Write-Host "Zip ($mb MB): $Out"
+   Write-Host "Packed $branch at $commit$dirty, $pluginCount plugins."
+   Write-Zip $Out $discordVersion
+   if ($Both) {
+      Remove-Item (Join-Path $Stage "discord") -Recurse -Force
+      $info = Join-Path $Stage "pack-info.txt"
+      (Get-Content $info) -replace '^Discord Phoenix: .*', 'Discord Phoenix: not packed' | Set-Content $info -Encoding ASCII
+      Write-Zip ((Join-Path (Split-Path $Out -Parent) ([IO.Path]::GetFileNameWithoutExtension($Out))) + "-no-discord.zip") "not packed"
+   }
    Write-Host "On the other PC: unzip it, open the Sunbird folder and double-click Setup.cmd."
 } finally {
    Pop-Location
