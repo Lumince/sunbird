@@ -526,11 +526,12 @@ pub const TIME_ARGS: usize = 9;
 /// register stored and the view's offset, when `steps` read the row's message
 /// and id off the first argument and store an id at `view.message_id`.
 fn view_stores(
-   isa: Isa,
+   ix: &Index<'_>,
    steps: &[Step],
    row: &MessageRow,
    body: &MessageBody,
 ) -> Option<Vec<(usize, Reg, isize)>> {
+   let isa = ix.isa;
    let (mut rc, mut id) = (false, false);
    flow::follow(isa, steps, isa.slot_arg(0)?, |step, holds| {
       if let Op::Load {
@@ -545,9 +546,19 @@ fn view_stores(
          id |= usize::try_from(offset) == Ok(row.id);
       }
    });
+   let message_id = isize::try_from(body.message_id).ok()?;
    let mut stores = Vec::<(usize, Reg, isize)>::new();
+   // From 2.0.102043 the id goes in with the word after it in one 16-byte
+   // store.
+   let mut id_stored = false;
    let mut index = 0;
    flow::follow(isa, steps, isa.sret(), |step, holds| {
+      if let Some((base, offset)) = vector_store(ix, step)
+         && holds(base)
+         && offset == message_id
+      {
+         id_stored = true;
+      }
       match step.op {
          Op::Store {
             value: Value::Reg(value),
@@ -565,11 +576,25 @@ fn view_stores(
       }
       index += 1;
    });
-   let message_id = isize::try_from(body.message_id).ok()?;
-   if !(rc && id && stores.iter().any(|&(_, _, offset)| offset == message_id)) {
+   if !(rc && id && (id_stored || stores.iter().any(|&(_, _, offset)| offset == message_id))) {
       return None;
    }
    Some(stores)
+}
+
+/// The base and offset of an x86-64 SSE store to memory, which `Op` leaves
+/// as [`Op::Other`].
+fn vector_store(ix: &Index<'_>, step: &Step) -> Option<(Reg, isize)> {
+   if step.op != Op::Other || !matches!(ix.isa, Isa::X86_64 { .. }) {
+      return None;
+   }
+   let code = ix.image.read(step.at, usize::from(step.len))?;
+   let insn = iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
+   if insn.op_count() == 0 || insn.op_kind(0) != iced_x86::OpKind::Memory {
+      return None;
+   }
+   let (base, offset, _) = crate::locate::memory_operand(&insn)?;
+   Some((base, offset))
 }
 
 /// [`MessageTimes`] when `func` is the builder.
@@ -587,7 +612,7 @@ fn times(
    let (first, sret) = (isa.slot_arg(0)?, isa.sret());
    let steps = super::framed_steps(func);
 
-   let stores = view_stores(isa, &steps, row, body)?;
+   let stores = view_stores(ix, &steps, row, body)?;
 
    // Calls returning into a frame slot, with the slot of the `String` their
    // source argument points at (from 101652 it is that string's own pointer)
