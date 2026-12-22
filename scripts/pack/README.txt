@@ -33,7 +33,8 @@ Discord version until a new zip comes.
 Remove it
 ---------
 Open a Command Prompt in this folder and run:  Setup.cmd -Uninstall
-That removes the shortcuts and %LOCALAPPDATA%\SunbirdPack. Discord Phoenix and
-your Discord data stay.
+That closes Discord, removes the shortcuts and %LOCALAPPDATA%\SunbirdPack, and
+turns automatic updates back on if this pack turned them off. Discord Phoenix,
+the plugins and your Discord data stay.
 
 pack-info.txt says which build this is.

@@ -37,14 +37,6 @@ function Shortcut-Paths {
    @((Join-Path $desktop "$Name.lnk"), (Join-Path $programs "$Name.lnk"))
 }
 
-if ($Uninstall) {
-   Shortcut-Paths | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Force }
-   if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
-   Say "Removed the Sunbird shortcuts and $Dest."
-   Say "Discord Phoenix and its data are still there."
-   exit 0
-}
-
 # Whether $dir holds Discord Phoenix (the same test scripts/dev.ps1 uses).
 function Test-Phoenix([string]$dir) {
    ((Test-Path (Join-Path $dir "discord_media.exe")) -or (Test-Path (Join-Path $dir "discord-packaging.json"))) -and
@@ -128,6 +120,42 @@ function Unblock-All([string]$dir) {
 # would otherwise start with.
 function Write-Text([string]$path, [string]$text) {
    [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $false))
+}
+
+# launcher.conf in Sunbird's home $sunbird without its auto_update line, and
+# that line's value.
+function Read-Conf([string]$sunbird) {
+   $conf = Join-Path $sunbird "launcher.conf"
+   $lines = @(if (Test-Path $conf) { Get-Content $conf | Where-Object { $_ -ne "" } })
+   $isAuto = { ($_ -split '=', 2)[0].Trim() -eq "auto_update" }
+   [pscustomobject]@{
+      Path  = $conf
+      Lines = @($lines | Where-Object { -not (& $isAuto) })
+      Off   = [bool]($lines | Where-Object { & $isAuto } | Where-Object { ($_ -split '=', 2)[1].Trim() -eq "false" })
+   }
+}
+
+# Left in $Dest when automatic updates were off before the first install, so
+# removing the pack doesn't turn them on.
+$WasOff = Join-Path $Dest "auto-update-was-off"
+
+if ($Uninstall) {
+   $phoenix = Find-Phoenix
+   # Discord holds phoenix.dll open, so it closes before anything is removed.
+   Close-Running @($Dest, $(if ($phoenix) { $phoenix.App }))
+   $keepOff = Test-Path $WasOff
+   if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
+   Shortcut-Paths | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Force }
+   if ($phoenix -and -not $keepOff) {
+      $conf = Read-Conf $phoenix.Home
+      if ($conf.Off) {
+         Write-Text $conf.Path "$((@($conf.Lines) + "auto_update=true") -join "`n")`n"
+         Say "Turned Sunbird's automatic updates back on."
+      }
+   }
+   Say "Removed the Sunbird shortcuts and $Dest."
+   Say "Discord Phoenix and its data are still there."
+   exit 0
 }
 
 Add-Type -TypeDefinition @'
@@ -240,11 +268,22 @@ if (Test-Phoenix $packedApp) {
          Say "Installing Discord Phoenix $want..."
          # The app folder holds only Discord's program files; its data and
          # login are in the folder above, which stays.
+         # The copy goes beside it and is swapped in whole, so one that is cut
+         # short never passes for an installed Discord.
+         $new = "$app.new"
          $old = "$app.old"
-         if (Test-Path $old) { Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue }
+         foreach ($left in $new, $old) {
+            if (Test-Path $left) { Remove-Item $left -Recurse -Force }
+         }
+         Copy-Into $packedApp $new
+         Unblock-All $new
          if (Test-Path $app) { Move-Item $app $old -Force }
-         Copy-Into $packedApp $app
-         Unblock-All $app
+         try {
+            Move-Item $new $app -Force
+         } catch {
+            if ((Test-Path $old) -and -not (Test-Path $app)) { Move-Item $old $app -Force }
+            throw
+         }
          Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue
       }
    }
@@ -261,6 +300,8 @@ if (Test-Phoenix $packedApp) {
 }
 
 Say "Copying Sunbird to $Dest..."
+$conf = Read-Conf $phoenix.Home
+$firstInstall = -not (Test-Path (Join-Path $Dest "phoenix.dll"))
 New-Item -ItemType Directory -Force $Dest | Out-Null
 foreach ($file in "sunbird.exe", "phoenix.dll", "pack-info.txt") {
    $from = Join-Path $Pack $file
@@ -274,8 +315,8 @@ foreach ($file in "sunbird.exe", "phoenix.dll", "pack-info.txt") {
 }
 Unblock-All $Dest
 
-# Plugins: the loader reads them from its home's plugins folder. Ones she
-# added herself stay.
+# Plugins: the loader reads them from its home's plugins folder. Ones added
+# by hand stay.
 $plugins = Join-Path $phoenix.Home "plugins"
 New-Item -ItemType Directory -Force $plugins | Out-Null
 $count = 0
@@ -287,13 +328,8 @@ Say "Copied $count plugins to $plugins."
 # Automatic updates off: they would swap these plugins for the official ones
 # and move Discord to a build this pack's patches weren't made for. Every
 # other setting in launcher.conf stays.
-$conf = Join-Path $phoenix.Home "launcher.conf"
-$lines = @()
-if (Test-Path $conf) {
-   $lines = @(Get-Content $conf | Where-Object { ($_ -split '=', 2)[0].Trim() -ne "auto_update" })
-}
-$text = (@($lines) + "auto_update=false" | Where-Object { $_ -ne "" }) -join "`n"
-Write-Text $conf "$text`n"
+if ($firstInstall -and $conf.Off) { Write-Text $WasOff "" }
+Write-Text $conf.Path "$((@($conf.Lines) + "auto_update=false") -join "`n")`n"
 
 # The shortcuts: the launcher with this phoenix.dll, so it starts this build
 # and downloads nothing over it.
