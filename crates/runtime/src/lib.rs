@@ -150,6 +150,7 @@ pub use platform::{
    Tweak,
    UiRefusal,
    VoiceAction,
+   VoicePreview,
    WasmAction,
    WasmCommand,
    WasmCompletions,

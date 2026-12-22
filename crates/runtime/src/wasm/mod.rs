@@ -222,6 +222,7 @@ pub struct Guest {
    init_guard: Option<imports::Held>,
    /// Why `init` refused, which the executor turns into the failed state.
    refused:  Option<String>,
+   voice_preview: Option<crate::VoicePreview>,
 }
 
 /// A plugin's state that outlives its store across restarts.
@@ -931,6 +932,7 @@ impl Host {
          allowed:  Duration::ZERO,
          init_guard: guard,
          refused:  None,
+         voice_preview: None,
       };
       let mut store = session::store(&self.engine, guest);
       session::arm(&mut store, INSTANTIATE_BUDGET);

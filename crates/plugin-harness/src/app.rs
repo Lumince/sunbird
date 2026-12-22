@@ -2289,6 +2289,11 @@ impl App {
       .unwrap();
    }
 
+   /// Simulate a transient SQLite error on the next store query.
+   pub fn fail_next_query(&self) {
+      RECORDER.fail_next_query();
+   }
+
    /// Enables the plugin with two arrivals, one just before its first cache
    /// read and one while the result is still outstanding.
    ///
@@ -2659,6 +2664,21 @@ impl App {
       phoenix_runtime::wasm_decorate(spot, id)
    }
 
+   /// How often the plugin asked the client to redraw this decoration.
+   #[must_use]
+   pub fn redraws(&self, spot: Decoration, id: u64) -> usize {
+      let target = format!(" {spot:?} priority=");
+      let item = format!(" Some({id})");
+      self
+         .session
+         .trace()
+         .iter()
+         .filter(|line| {
+            line.starts_with("redecorate ") && line.contains(&target) && line.ends_with(&item)
+         })
+         .count()
+   }
+
    /// The requests the plugin sent to Discord's API, in order.
    #[must_use]
    pub fn requests(&self) -> Vec<Api> {
@@ -2677,6 +2697,11 @@ impl App {
 pub struct Server(u64);
 
 impl Server {
+   /// Change the server name in the local cache.
+   pub fn rename(self, name: &str) {
+      RECORDER.discord(|discord| discord.rename_server(self.0, name));
+   }
+
    /// A new text channel in it.
    #[must_use]
    pub fn channel(self) -> Channel {

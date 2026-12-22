@@ -1,0 +1,853 @@
+//! Interactive voice previews for member names and message headers. The drawing
+//! cache owns each preview. The input dispatcher hit-tests painted speaker
+//! bounds.
+
+use std::{
+   cell::{
+      Cell,
+      RefCell,
+   },
+   collections::HashMap,
+   ffi::c_void,
+   sync::{
+      Arc,
+      OnceLock,
+      Weak,
+      atomic::{
+         AtomicU64,
+         Ordering,
+      },
+   },
+};
+
+use phoenix_runtime::VoicePreview;
+#[cfg(any(x86_desktop, target_os = "macos", test))]
+use phoenix_sigs::locate::gpui::POINTER_INPUT;
+
+use crate::{
+   gpui::{
+      self,
+      RawDiv,
+      RcFnVtbl,
+      gpui_px,
+   },
+   mana_theme::{
+      color_to_hsla,
+      sunbird_palette,
+   },
+   modal,
+};
+
+const WIDTH: f32 = 252.0;
+const HEIGHT: f32 = 98.0;
+// Decoration invalidation can run on a worker. Only the UI thread owns
+// geometry.
+static VISIBLE: AtomicU64 = AtomicU64::new(0);
+
+pub fn invalidate(user: Option<u64>) {
+   let visible = VISIBLE.load(Ordering::Relaxed);
+   if visible != 0 && user.is_none_or(|id| id == visible) {
+      modal::refresh_overlays();
+   }
+}
+
+static PRESS: RcFnVtbl = RcFnVtbl::zst(on_press as *const c_void);
+
+pub fn wanted() -> bool {
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   let dispatch = crate::gpui_shortcuts::ready();
+   #[cfg(not(any(x86_desktop, target_os = "macos")))]
+   let dispatch = false;
+   dispatch
+      && (phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::MemberName)
+         || phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::AuthorName))
+      && modal::hooked()
+      && crate::elements::supported()
+}
+
+// Rows can be recycled independently of their cached author.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row {
+   Member,
+   Message(u64),
+}
+
+impl Row {
+   const fn place(self) -> crate::members::Place {
+      match self {
+         Self::Member => crate::members::Place::Members,
+         Self::Message(_) => crate::members::Place::Headers,
+      }
+   }
+}
+
+struct Icon {
+   row:     Row,
+   preview: Weak<VoicePreview>,
+   touched: u64,
+   window:  usize,
+   bounds:  Option<[f32; 4]>,
+}
+
+#[derive(Clone, Copy)]
+struct Candidate {
+   decorator: u64,
+   window:    usize,
+   user:      u64,
+   row:       Row,
+   point:     [f32; 2],
+}
+
+thread_local! {
+   static ICONS: RefCell<HashMap<u64, Icon>> = RefCell::default();
+   // A virtual list can discard a row without painting the old location.
+   // Confirm a prospective hit with one fresh render before opening the card.
+   static CANDIDATE: Cell<Option<Candidate>> = const { Cell::new(None) };
+   static CLOCK: Cell<u64> = const { Cell::new(0) };
+}
+
+// Both node and GPUI SVG builders copy paths up to 23 bytes inline.
+// The asset loader resolves the icon independently of the transient hit
+// target. A cached leaf therefore retains its own shape and original tint.
+const MAX_TARGETS: usize = 1024;
+static ASSETS: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+
+pub fn asset(path: &str) -> Option<&'static str> {
+   let rest = path.strip_prefix("sv/")?;
+   if rest.len() != 20 || !rest.bytes().all(|c| c.is_ascii_hexdigit()) {
+      return None;
+   }
+   let slot = usize::from_str_radix(&rest[..4], 16).ok()?;
+   ASSETS.read().ok()?.get(slot).copied()
+}
+
+// Test the two native builders independently. The first alias lives for
+// the process lifetime. Only pass temporary strings once the builder has
+// demonstrably copied the entire alias into an inline SmolStr.
+pub struct Paths {
+   feature: &'static str,
+   probe:   OnceLock<String>,
+   inline:  OnceLock<bool>,
+}
+
+pub static NODE: Paths = Paths::new("voice_preview_node");
+pub static GPUI: Paths = Paths::new("voice_preview_gpui");
+
+impl Paths {
+   const fn new(feature: &'static str) -> Self {
+      Self {
+         feature,
+         probe: OnceLock::new(),
+         inline: OnceLock::new(),
+      }
+   }
+
+   pub fn path(
+      &'static self,
+      preview: &Arc<VoicePreview>,
+      message: Option<u64>,
+      original: &'static str,
+   ) -> Option<std::borrow::Cow<'static, str>> {
+      if !wanted() || self.inline.get() == Some(&false) {
+         return None;
+      }
+      let path = alias(preview, message.map_or(Row::Member, Row::Message), original)?;
+      if self.inline.get() == Some(&true) {
+         return Some(std::borrow::Cow::Owned(path));
+      }
+      self.probe.set(path).ok()?;
+      Some(std::borrow::Cow::Borrowed(self.probe.get()?))
+   }
+
+   pub fn check(&self, path: &str, address: usize, size: usize) {
+      use crate::os::{
+         DesktopOs,
+         Os,
+      };
+      if self.inline.get().is_some() || self.probe.get().is_none_or(|probe| probe != path) {
+         return;
+      }
+      let copied = Os::read_memory(address, size).is_some_and(|bytes| {
+         bytes
+            .windows(24)
+            .any(|s| s[0] == 23 && &s[1..] == path.as_bytes())
+      });
+      if self.inline.set(copied).is_ok() && !copied {
+         crate::health::record(
+            self.feature,
+            crate::health::Kind::Feature,
+            Err(
+               "SVG builder did not copy the path inline, voice previews disabled for this builder"
+                  .to_owned(),
+            ),
+         );
+      }
+   }
+}
+
+fn alias(preview: &Arc<VoicePreview>, row: Row, original: &'static str) -> Option<String> {
+   // Only paths already interned in the bounded plugin icon store reach here.
+   let mut assets = ASSETS.write().ok()?;
+   let slot = assets
+      .iter()
+      .position(|&path| path == original)
+      .unwrap_or_else(|| {
+         assets.push(original);
+         assets.len() - 1
+      });
+   drop(assets);
+   let key = register(preview, row);
+   Some(format!("sv/{slot:04x}{key:016x}"))
+}
+
+fn tick() -> u64 {
+   CLOCK.set(CLOCK.get().wrapping_add(1));
+   CLOCK.get()
+}
+
+fn register(preview: &Arc<VoicePreview>, row: Row) -> u64 {
+   ICONS.with_borrow_mut(|icons| {
+      let weak = Arc::downgrade(preview);
+      let touched = tick();
+      if let Some((&key, item)) = icons
+         .iter_mut()
+         .find(|(_, item)| item.row == row && item.preview.ptr_eq(&weak))
+      {
+         item.touched = touched;
+         return key;
+      }
+      if icons.len() >= MAX_TARGETS {
+         icons.retain(|_, icon| icon.preview.strong_count() != 0);
+         if icons.len() >= MAX_TARGETS
+            && let Some((&oldest, _)) = icons.iter().min_by_key(|(_, icon)| icon.touched)
+         {
+            icons.remove(&oldest);
+         }
+      }
+      icons.insert(touched, Icon {
+         row,
+         preview: weak,
+         touched,
+         window: 0,
+         bounds: None,
+      });
+      touched
+   })
+}
+
+pub fn has_targets() -> bool {
+   ICONS.with_borrow(|icons| !icons.is_empty())
+}
+
+pub fn paint(window: usize, path: &[u8], rect: [f32; 4]) {
+   if path.len() != 23 || !path.starts_with(b"sv/") {
+      return;
+   }
+   let Some(key) = std::str::from_utf8(&path[7..])
+      .ok()
+      .and_then(|s| u64::from_str_radix(s, 16).ok())
+   else {
+      return;
+   };
+   let Some((user, decorator, row)) = ICONS.with_borrow_mut(|icons| {
+      let icon = icons.get_mut(&key)?;
+      let preview = icon.preview.upgrade()?;
+      icon.window = window;
+      icon.bounds = Some(rect);
+      icon.touched = tick();
+      Some((preview.user, preview.decorator, icon.row))
+   }) else {
+      return;
+   };
+   if let Some(hit) = CANDIDATE.get()
+      && hit.window == window
+      && hit.user == user
+      && hit.decorator == decorator
+      && hit.row == row
+      && inside(rect, hit.point)
+   {
+      CANDIDATE.set(None);
+      OPEN.set(Some(Open::new(window, user, decorator, row, rect)));
+      modal::refresh_overlays();
+   }
+   if OPEN.get().is_some_and(|open| {
+      open.user == user
+         && open.decorator == decorator
+         && open.row == row
+         && open.window == window
+         && open
+            .anchor
+            .iter()
+            .zip(rect)
+            .any(|(x, y)| (x - y).abs() > 0.5)
+   }) {
+      close();
+   }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Open {
+   decorator: u64,
+   row:       Row,
+   window:    usize,
+   user:      u64,
+   anchor:    [f32; 4],
+   at:        [f32; 2],
+}
+
+impl Open {
+   fn new(window_id: usize, user: u64, decorator: u64, row: Row, anchor: [f32; 4]) -> Self {
+      let [left, top, width, height] = anchor;
+      let (window, _) = crate::floating_panels::window_size().unwrap_or((left + width, top));
+      let x = (left + width / 2.0 - WIDTH / 2.0).clamp(0.0, (window - WIDTH - 6.0).max(0.0));
+      let y = if top >= HEIGHT {
+         top - HEIGHT
+      } else {
+         top + height
+      };
+      Self {
+         row,
+         window: window_id,
+         decorator,
+         user,
+         anchor,
+         at: [x, y],
+      }
+   }
+
+   #[cfg(any(x86_desktop, target_os = "macos", test))]
+   fn contains(self, x: f32, y: f32) -> bool {
+      let [left, top, width, height] = self.anchor;
+      let [a, b] = self.at;
+      ((left..=left + width).contains(&x) && (top..=top + height).contains(&y))
+         || ((a..=a + WIDTH).contains(&x) && (b..=b + HEIGHT).contains(&y))
+   }
+}
+
+thread_local! {
+   static OPEN: Cell<Option<Open>> = const { Cell::new(None) };
+   static LINK: Cell<Option<Destination>> = const { Cell::new(None) };
+   static LABEL: RefCell<Option<Arc<ChannelLabel>>> = const { RefCell::new(None) };
+}
+
+pub enum Snapshot {
+   Pending,
+   Gone,
+   Ready(Arc<VoicePreview>),
+}
+
+fn preview_for(open: Open) -> Snapshot {
+   open
+      .row
+      .place()
+      .decorations()
+      .voice(open.user, open.decorator)
+}
+
+fn inside([left, top, width, height]: [f32; 4], [x, y]: [f32; 2]) -> bool {
+   (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
+}
+
+fn close() {
+   LABEL.take();
+   LINK.set(None);
+   CANDIDATE.set(None);
+   if OPEN.take().is_some() {
+      VISIBLE.store(0, Ordering::Relaxed);
+      modal::refresh_overlays();
+   }
+}
+
+/// # Safety
+/// The live GPUI `PlatformInput` before dispatch transfers ownership to
+/// Discord.
+#[cfg(any(x86_desktop, target_os = "macos", test))]
+pub unsafe fn input(window: *mut c_void, event: *const u8) {
+   if event.is_null() {
+      return;
+   }
+   let window = window as usize;
+   // SAFETY: the event starts with a u32 PlatformInput tag.
+   let tag = unsafe { event.cast::<u32>().read_unaligned() };
+   if tag == POINTER_INPUT.scroll {
+      close();
+      ICONS.with_borrow_mut(|icons| {
+         for icon in icons.values_mut().filter(|icon| icon.window == window) {
+            icon.bounds = None;
+         }
+      });
+   } else if tag == POINTER_INPUT.moved {
+      // SAFETY: the moved variant stores two pixel coordinates at
+      // move_position.
+      let [x, y] = unsafe {
+         event
+            .add(POINTER_INPUT.move_position)
+            .cast::<[f32; 2]>()
+            .read_unaligned()
+      };
+      if OPEN
+         .get()
+         .is_some_and(|open| open.window == window && open.contains(x, y))
+      {
+         return;
+      }
+      let hit = ICONS.with_borrow(|icons| {
+         icons.values().find_map(|icon| {
+            if icon.window != window || !inside(icon.bounds?, [x, y]) {
+               return None;
+            }
+            let card = icon.preview.upgrade()?;
+            Some((card.user, card.decorator, icon.row))
+         })
+      });
+      let previous = CANDIDATE.get();
+      close();
+      if let Some((user, decorator, row)) = hit {
+         CANDIDATE.set(Some(Candidate {
+            decorator,
+            window,
+            user,
+            row,
+            point: [x, y],
+         }));
+         if !previous.is_some_and(|hit| {
+            hit.window == window && hit.user == user && hit.decorator == decorator && hit.row == row
+         }) {
+            row.place().redraw();
+         }
+      }
+   }
+}
+
+// The decorator supplies the route, but only the host can name a clickable
+// destination. Resolve just the hovered card, never on the render thread.
+struct ChannelLabel {
+   preview: Weak<VoicePreview>,
+   name:    OnceLock<String>,
+}
+
+impl ChannelLabel {
+   fn display(card: &Arc<VoicePreview>) -> String {
+      let label = LABEL.with_borrow_mut(|slot| {
+         let preview = Arc::downgrade(card);
+         if let Some(label) = slot.as_ref().filter(|label| label.preview.ptr_eq(&preview)) {
+            return label.clone();
+         }
+         let label = Arc::new(Self {
+            preview,
+            name: OnceLock::new(),
+         });
+         *slot = Some(label.clone());
+         Self::request(Arc::downgrade(&label));
+         label
+      });
+      label.name.get().cloned().unwrap_or_else(|| {
+         let kind = if card.guild.is_some() {
+            "Channel"
+         } else {
+            "DM"
+         };
+         format!("{kind} {}", card.channel)
+      })
+   }
+
+   fn request(label: Weak<Self>) {
+      use std::sync::mpsc;
+      static WORKER: OnceLock<Option<mpsc::Sender<Weak<ChannelLabel>>>> = OnceLock::new();
+      let worker = WORKER.get_or_init(|| {
+         let (tx, rx) = mpsc::channel::<Weak<Self>>();
+         std::thread::Builder::new()
+            .name("voice-label".to_owned())
+            .spawn(move || {
+               for pending in rx {
+                  let Some(card) = pending.upgrade().and_then(|label| label.preview.upgrade())
+                  else {
+                     continue;
+                  };
+                  if let Some(name) = channel_name(&card)
+                     && let Some(active) = pending.upgrade()
+                  {
+                     let _ = active.name.set(name);
+                     modal::refresh_overlays();
+                  }
+               }
+            })
+            .map_err(|err| log::warn!("voice label worker: {err}"))
+            .ok()?;
+         Some(tx)
+      });
+      if let Some(tx) = worker {
+         let _ = tx.send(label);
+      }
+   }
+}
+
+fn channel_name(card: &VoicePreview) -> Option<String> {
+   use phoenix_runtime::store;
+   let db = store::database(&phoenix_runtime::state()?.files_dir()).ok()?;
+   let guild = format!("{:020}", card.guild.unwrap_or(0));
+   let key = format!("{guild}:{:020}", card.channel);
+   let rows = store::query(
+      &db,
+      "SELECT json_extract(CAST(c.v AS TEXT), '$.name') AS channel, json_extract(CAST(g.v AS \
+       TEXT), '$.properties.name') AS guild FROM channels c LEFT JOIN guilds g ON g.k = ?2 WHERE \
+       c.k = ?1",
+      &[key, guild],
+   )
+   .ok()?;
+   let name = rows
+      .first("channel")?
+      .text()?
+      .split_whitespace()
+      .collect::<Vec<_>>()
+      .join(" ");
+   if name.is_empty() {
+      return None;
+   }
+   if let Some(server) = rows.first("guild").and_then(store::Cell::text)
+      && server.chars().count() + name.chars().count() <= 26
+   {
+      return Some(format!("{server}  ›  {name}"));
+   }
+   Some(name)
+}
+
+// Listener data is one machine word. Bind it to the whole displayed
+// route and retire the token when the card closes or changes destination.
+#[derive(Clone, Copy)]
+struct Destination {
+   token:   u64,
+   guild:   Option<u64>,
+   channel: u64,
+}
+
+impl Destination {
+   fn matches(self, card: &VoicePreview) -> bool {
+      self.guild == card.guild && self.channel == card.channel
+   }
+
+   fn bind(card: &VoicePreview) -> u64 {
+      if let Some(current) = LINK.get().filter(|dest| dest.matches(card)) {
+         return current.token;
+      }
+      let token = tick();
+      LINK.set(Some(Self {
+         token,
+         guild: card.guild,
+         channel: card.channel,
+      }));
+      token
+   }
+
+   fn accepts(token: u64, card: &VoicePreview) -> bool {
+      LINK
+         .get()
+         .is_some_and(|dest| dest.token == token && dest.matches(card))
+   }
+}
+
+fn link(card: &VoicePreview) -> String {
+   let guild = card
+      .guild
+      .map_or_else(|| "@me".to_owned(), |id| id.to_string());
+   format!("discord://-/channels/{guild}/{}", card.channel)
+}
+
+type Opener = fn(&str) -> Result<(), crate::UiRefusal>;
+
+// Only a voice card prefers the current client for channel links. If
+// Windows cannot launch it, try the registered handler with the same URL.
+fn open_channel(
+   url: &str,
+   current: Option<Opener>,
+   registered: impl FnOnce(&str) -> Result<(), crate::UiRefusal>,
+) -> Result<(), crate::UiRefusal> {
+   if current.is_some_and(|open| open(url).is_ok()) {
+      return Ok(());
+   }
+   registered(url)
+}
+
+unsafe fn on_press(
+   data: *const u8,
+   event: *mut u8,
+   phase: u8,
+   hitbox: *const c_void,
+   window: *const c_void,
+   app: *mut u8,
+) {
+   const FAILURE: &str = "Could not open the voice channel.";
+   let _ = std::panic::catch_unwind(|| {
+      if phase != modal::PHASE_BUBBLE
+         || !crate::double_click::primary_press(event.cast())
+         || !modal::hovered(hitbox, window)
+      {
+         return;
+      }
+      let Some(open) = OPEN.get() else { return };
+      let Snapshot::Ready(preview) = preview_for(open) else {
+         return;
+      };
+      if !Destination::accepts(data as u64, &preview) {
+         return;
+      }
+      close();
+      let url = link(&preview);
+      // SAFETY: this callback runs during the live App's input dispatch.
+      unsafe { modal::stop_propagation(app) };
+      let launch = move || {
+         #[cfg(windows)]
+         let current: Option<Opener> = Some(crate::open_in_phoenix);
+         #[cfg(not(windows))]
+         let current = None;
+         let registered = |target: &str| {
+            phoenix_ui_desktop::open_url_on_worker(target).map_err(|_| crate::UiRefusal::Failed)
+         };
+         if open_channel(&url, current, registered).is_err() {
+            phoenix_ui_desktop::toast(FAILURE);
+         }
+      };
+      if std::thread::Builder::new().spawn(launch).is_err() {
+         phoenix_ui_desktop::toast(FAILURE);
+      }
+   });
+}
+
+fn avatar(user: u64, hash: Option<&str>) -> String {
+   if let Some(hash) = hash {
+      let hex = hash.strip_prefix("a_").unwrap_or(hash);
+      if hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+         return format!("https://cdn.discordapp.com/avatars/{user}/{hash}.png?size=64");
+      }
+   }
+   format!(
+      "https://cdn.discordapp.com/embed/avatars/{}.png",
+      (user >> 22) % 6
+   )
+}
+
+pub fn build() -> Option<RawDiv> {
+   let open = OPEN.get()?;
+   VISIBLE.store(open.user, Ordering::Relaxed);
+   let preview = match preview_for(open) {
+      Snapshot::Ready(card) => card,
+      Snapshot::Pending => return None,
+      Snapshot::Gone => {
+         close();
+         return None;
+      },
+   };
+   let pal = sunbird_palette();
+   let text = color_to_hsla(pal.text, None);
+   let mut card = gpui::v_stack(5.0)?;
+   gpui::style_div(&mut card, |s| {
+      s.set(s.at.position, gpui::POSITION_ABSOLUTE);
+      s.length(s.at.inset[0], gpui_px(open.at[1]));
+      s.length(s.at.inset[3], gpui_px(open.at[0]));
+      s.length(s.at.size[0], gpui_px(WIDTH));
+      s.length(s.at.size[1], gpui_px(HEIGHT));
+      s.lengths(&s.at.padding, gpui_px(10.0));
+      s.lengths(&s.at.corner_radii, gpui_px(8.0));
+      s.lengths(&s.at.border_widths, gpui_px(1.0));
+      s.hsla(s.at.border_color, color_to_hsla(pal.border, None));
+      s.solid_background(color_to_hsla(pal.bg_surface, None));
+   });
+   modal::swallow_presses(&mut card);
+   card = gpui::push_div(
+      card,
+      gpui::text_line("In Voice Chat", text, 13.0, Some(700.0))?,
+   );
+   let mut channel = gpui::text_line(&ChannelLabel::display(&preview), text, 13.0, Some(600.0))?;
+   gpui::style_div(&mut channel, |s| {
+      s.clip_name_suffix();
+      s.set(s.at.mouse_cursor, gpui::CURSOR_POINTING_HAND);
+      s.solid_background(color_to_hsla(pal.accent, Some(0.25)));
+      s.lengths(&s.at.corner_radii, gpui_px(4.0));
+      s.lengths(&[s.at.padding[1], s.at.padding[3]], gpui_px(4.0));
+   });
+   #[cfg(x86_desktop)]
+   gpui::hover_style(&mut channel, "sunbird-voice-channel", |s| {
+      s.solid_background(color_to_hsla(pal.accent, Some(0.5)));
+   });
+   modal::listen_mouse_down(&mut channel, Destination::bind(&preview) as *mut u8, &PRESS);
+   card = gpui::push_div(card, channel);
+   let mut people = gpui::h_row(3.0, false)?;
+   let mut drawn = 0;
+   for (user, hash) in &preview.participants {
+      if let Some(mut img) = gpui::image_any(&avatar(*user, hash.as_deref()), 24.0, 24.0, 12.0)
+         && gpui::push_any(&mut people, &mut img)
+      {
+         drawn += 1;
+      }
+   }
+   if preview.total > drawn {
+      let rest = if drawn == 0 {
+         format!("{} in voice", preview.total)
+      } else {
+         format!("+{}", preview.total - drawn)
+      };
+      people = gpui::push_div(people, gpui::text_line(&rest, text, 12.0, None)?);
+   }
+   Some(gpui::push_div(card, people))
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      Open,
+      VoicePreview,
+      avatar,
+      link,
+   };
+
+   #[test]
+   fn temporary_paths_require_an_inline_copy() {
+      let alias = "sv/00010000000000000001";
+      for copied in [false, true] {
+         let builder = super::Paths::new("voice_preview_test");
+         builder.probe.set(alias.to_owned()).unwrap();
+         let mut buffer = [0u8; 64];
+         buffer[8] = if copied { 23 } else { 24 };
+         buffer[9..32].copy_from_slice(alias.as_bytes());
+         builder.check(alias, buffer.as_ptr().addr(), buffer.len());
+         assert_eq!(builder.inline.get(), Some(&copied));
+      }
+   }
+
+   #[test]
+   fn inline_paths_track_only_their_own_row_and_expire_independently_of_the_asset() {
+      let card = std::sync::Arc::new(VoicePreview {
+         decorator:    12,
+         label:        "General".to_owned(),
+         user:         9,
+         guild:        Some(22),
+         channel:      41,
+         participants: Vec::new(),
+         total:        1,
+      });
+      let marker = super::alias(&card, super::Row::Member, "speaker").unwrap();
+      let key = super::register(&card, super::Row::Member);
+      let tint = super::alias(&card, super::Row::Message(100), "speaker").unwrap();
+      assert_eq!(tint.len(), 23);
+      assert_ne!(marker, tint);
+      let rect = [110.0, 200.0, 16.0, 16.0];
+      let header_rect = [80.0, 80.0, 18.0, 18.0];
+      super::paint(7, marker.as_bytes(), rect);
+      super::paint(7, tint.as_bytes(), header_rect);
+      let mut motion = [0u8; super::POINTER_INPUT.move_position + 8];
+      motion[..4].copy_from_slice(&super::POINTER_INPUT.moved.to_ne_bytes());
+      for coord in motion[super::POINTER_INPUT.move_position..]
+         .as_chunks_mut::<4>()
+         .0
+      {
+         coord.copy_from_slice(&90.0f32.to_ne_bytes());
+      }
+      // SAFETY: motion contains the pointer tag and both pixel coordinates.
+      unsafe { super::input(7usize as *mut _, motion.as_ptr()) };
+      super::paint(7, marker.as_bytes(), rect);
+      assert!(super::OPEN.get().is_none());
+      let mut other = (*card).clone();
+      other.decorator = 13;
+      let other = std::sync::Arc::new(other);
+      let second = super::alias(&other, super::Row::Message(100), "speaker").unwrap();
+      super::paint(7, second.as_bytes(), header_rect);
+      assert!(super::OPEN.get().is_none());
+      super::paint(7, tint.as_bytes(), header_rect);
+      assert_eq!(super::OPEN.get().unwrap().decorator, 12);
+      assert!(matches!(
+         super::OPEN.get().unwrap().row,
+         super::Row::Message(100)
+      ));
+      super::paint(7, tint.as_bytes(), rect);
+      assert!(super::OPEN.get().is_none());
+      let event = super::POINTER_INPUT.scroll;
+      // SAFETY: scroll handling reads only the event's tag.
+      unsafe { super::input(7usize as *mut _, std::ptr::from_ref(&event).cast()) };
+      super::ICONS.with_borrow(|icons| assert!(icons[&key].bounds.is_none()));
+      for id in 200..1400 {
+         super::register(&card, super::Row::Message(id));
+      }
+      super::ICONS.with_borrow(|icons| {
+         assert!(!icons.contains_key(&key));
+         assert_eq!(icons.len(), super::MAX_TARGETS);
+      });
+      drop(card);
+      assert_eq!(super::asset(&marker), Some("speaker"));
+   }
+
+   #[test]
+   fn channel_links_preserve_the_call_context() {
+      let mut card = VoicePreview {
+         decorator:    12,
+         label:        "General".to_owned(),
+         user:         8,
+         guild:        Some(22),
+         channel:      41,
+         participants: Vec::new(),
+         total:        1,
+      };
+      // A decorator's arbitrary label must never become the link text.
+      let untrusted = std::sync::Arc::new(card.clone());
+      assert_eq!(super::ChannelLabel::display(&untrusted), "Channel 41");
+      assert_eq!(link(&card), "discord://-/channels/22/41");
+      let token = super::Destination::bind(&card);
+      assert!(super::Destination::accepts(token, &card));
+      card.guild = Some(23);
+      assert!(!super::Destination::accepts(token, &card));
+      card.guild = None;
+      assert!(!super::Destination::accepts(token, &card));
+      let dm = super::Destination::bind(&card);
+      assert!(!super::Destination::accepts(token, &card));
+      assert!(super::Destination::accepts(dm, &card));
+      assert_eq!(link(&card), "discord://-/channels/@me/41");
+      super::close();
+      assert!(!super::Destination::accepts(dm, &card));
+   }
+
+   #[test]
+   fn a_failed_launch_falls_back_to_the_same_channel_once() {
+      let url = "discord://-/channels/@me/41";
+      let failed = |_: &str| Err(crate::UiRefusal::Failed);
+      assert!(super::open_channel(url, Some(|_| Ok(())), |_| panic!("opened twice")).is_ok());
+      assert!(
+         super::open_channel(url, Some(failed), |target| {
+            assert_eq!(target, url);
+            Ok(())
+         })
+         .is_ok()
+      );
+      assert!(super::open_channel(url, Some(failed), failed).is_err());
+      assert!(super::open_channel(url, None, failed).is_err());
+   }
+
+   #[test]
+   fn only_avatar_hashes_reach_the_cdn_path() {
+      let hash = "a_0123456789abcdef0123456789abcdef";
+      assert_eq!(
+         avatar(42, Some(hash)),
+         format!("https://cdn.discordapp.com/avatars/42/{hash}.png?size=64")
+      );
+      let user = 8 << 22;
+      assert_eq!(
+         avatar(user, None),
+         "https://cdn.discordapp.com/embed/avatars/2.png"
+      );
+      assert_eq!(avatar(user, Some("../other")), avatar(user, None));
+   }
+
+   #[test]
+   fn pointer_can_cross_from_icon_to_card() {
+      let open = Open {
+         decorator: 12,
+         row:       super::Row::Member,
+         window:    1,
+         user:      1,
+         anchor:    [100.0, 150.0, 16.0, 16.0],
+         at:        [5.0, 52.0],
+      };
+      for y in 90u16..=160 {
+         assert!(open.contains(108.0, f32::from(y)));
+      }
+      assert!(!open.contains(150.0, 160.0));
+   }
+}

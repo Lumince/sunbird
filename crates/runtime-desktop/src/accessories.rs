@@ -114,6 +114,7 @@ pub enum Header {
 /// One rendered plugin message accessory line for Desktop GPUI.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RenderedAccessory {
+   pub voice: Option<Arc<phoenix_runtime::VoicePreview>>,
    pub priority:   i32,
    pub text:       String,
    pub color:      Option<u32>,
@@ -162,6 +163,7 @@ impl RenderedAccessory {
       Self {
          priority: rendered.priority,
          text: rendered.text(),
+         voice: rendered.voice.clone(),
          color: rendered.color(),
          tint: rendered.tint,
          text_color: None,
@@ -248,6 +250,7 @@ impl RenderedAccessory {
    pub fn piece_of(piece: &Piece) -> gpui::Piece {
       gpui::Piece {
          text:  piece.text.clone(),
+         voice: None,
          color: piece.color,
          icons: piece.icons.iter().take(8).filter_map(icon_of).collect(),
       }
@@ -256,6 +259,7 @@ impl RenderedAccessory {
    pub fn piece(&self) -> gpui::Piece {
       gpui::Piece {
          text:  self.text.clone(),
+         voice: self.voice.clone(),
          color: self.color,
          icons: self.icons.clone(),
       }

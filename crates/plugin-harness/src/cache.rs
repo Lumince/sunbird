@@ -143,7 +143,8 @@ pub struct Me {
 
 #[derive(Serialize, Deserialize)]
 pub struct Properties {
-   pub name: String,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -165,6 +166,8 @@ pub struct Guild {
 
 #[derive(Serialize, Deserialize)]
 pub struct Channel {
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub name:            Option<String>,
    pub id:              String,
    pub guild_id:        Option<String>,
    pub nsfw:            bool,

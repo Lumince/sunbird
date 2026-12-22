@@ -1,6 +1,9 @@
 use std::{
    cell::RefCell,
-   collections::HashMap,
+   collections::{
+      HashMap,
+      HashSet,
+   },
    sync::LazyLock,
 };
 
@@ -15,6 +18,10 @@ use sunbird::plugin::{
       Subscription,
       subscribe,
    },
+   host::{
+      running_on,
+      sleep,
+   },
    json::{
       Kind,
       Value,
@@ -23,6 +30,11 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   stores::{
+      Cell,
+      sql,
+   },
+   types::Platform,
    ui::{
       Decorator,
       Glyph,
@@ -30,6 +42,7 @@ use sunbird::plugin::{
       Piece,
       Rendered,
       decorate,
+      voice_preview,
    },
 };
 use sunbird_sdk::{
@@ -69,7 +82,6 @@ enum Hook {
    MessageHeaders,
 }
 
-const GREEN: u32 = 0xFF23_A55A;
 const RED: u32 = 0xFFF2_3F43;
 
 #[derive(Clone, Copy)]
@@ -80,9 +92,9 @@ enum Look {
 }
 
 const SVGS: [&str; 3] = [
-   r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 30 30"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>"#,
-   r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 30 30"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z M3.2 4.6 19.4 20.8 20.8 19.4 4.6 3.2z"/></svg>"#,
-   r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 30 30"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z M3.2 4.6 19.4 20.8 20.8 19.4 4.6 3.2z"/></svg>"#,
+   r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>"#,
+   r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z M3.2 4.6 19.4 20.8 20.8 19.4 4.6 3.2z"/></svg>"#,
+   r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z M3.2 4.6 19.4 20.8 20.8 19.4 4.6 3.2z"/></svg>"#,
 ];
 
 /// Phones draw no SVG, so they show these.
@@ -104,10 +116,16 @@ struct Call {
 
 #[derive(Default)]
 struct State {
-   hooks:   Vec<Subscription>,
-   calls:   HashMap<u64, Call>,
-   members: Option<Decorator>,
-   headers: Option<Decorator>,
+   hooks:      Vec<Subscription>,
+   calls:      HashMap<u64, Call>,
+   avatars:    HashMap<u64, String>,
+   names:      HashMap<u64, String>,
+   changed:    HashSet<u64>,
+   generation: u64,
+   latest:     HashMap<u64, u64>,
+   desktop:    bool,
+   members:    Option<Decorator>,
+   headers:    Option<Decorator>,
 }
 
 thread_local! {
@@ -132,7 +150,85 @@ impl State {
       };
       if before != call {
          self.invalidate(Some(user));
+         if before.map(|c| c.channel) != call.map(|c| c.channel) {
+            self
+               .changed
+               .extend(before.into_iter().chain(call).map(|c| c.channel));
+         }
       }
+   }
+
+   fn refresh_members(&self, channels: &HashSet<u64>) {
+      for members in [&self.members, &self.headers].into_iter().flatten() {
+         for (&user, call) in &self.calls {
+            if channels.contains(&call.channel) {
+               members.invalidate(Some(user));
+            }
+         }
+      }
+   }
+
+   fn tooltip(&self, call: Call) -> String {
+      let fallback = if call.guild.is_some() {
+         "Voice channel"
+      } else {
+         "Private call"
+      };
+      let channel = self
+         .names
+         .get(&call.channel)
+         .map_or(fallback, String::as_str);
+      // Keep the channel visible when the server would fill the link.
+      let label = match call.guild.and_then(|id| self.names.get(&id)) {
+         Some(server) if server.chars().count() + channel.chars().count() <= 26 => {
+            format!("{server}  ›  {channel}")
+         },
+         _ => channel.to_owned(),
+      };
+      let mut users = self
+         .calls
+         .iter()
+         .filter(|(_, other)| other.channel == call.channel)
+         .map(|(&user, _)| user)
+         .collect::<Vec<_>>();
+      users.sort_unstable_by_key(|user| {
+         (self.names.get(user).is_none(), self.names.get(user), *user)
+      });
+      let count = users.len();
+      users.truncate(4);
+      let participants = users
+         .iter()
+         .map(|&user| (user, self.avatars.get(&user).cloned()))
+         .collect::<Vec<_>>();
+      voice_preview(
+         call.guild,
+         call.channel,
+         &label,
+         &participants,
+         u32::try_from(count).unwrap_or(u32::MAX),
+      );
+      let mut label = format!("In Voice Chat\n{label}");
+      let people = users
+         .iter()
+         .filter_map(|user| self.names.get(user).map(String::as_str))
+         .collect::<Vec<_>>();
+      label.push('\n');
+      if people.is_empty() {
+         label.push_str(&format!(
+            "{count} {}",
+            if count == 1 {
+               "participant"
+            } else {
+               "participants"
+            }
+         ));
+      } else {
+         label.push_str(&people.join(", "));
+         if count > people.len() {
+            label.push_str(&format!(" +{}", count - people.len()));
+         }
+      }
+      label
    }
 
    fn end(&mut self, ended: impl Fn(&Call) -> bool) {
@@ -221,12 +317,130 @@ fn unavailable(json: &Value) -> bool {
    json.get("unavailable").and_then(|flag| flag.boolean()) == Some(true)
 }
 
+/// Resolve only active calls, off the render path. Cache keys are padded
+/// snowflakes.
+async fn refresh() {
+   let (mut changed, requested, generation) = STATE.with_borrow_mut(|state| {
+      let changed = std::mem::take(&mut state.changed);
+      if !state.desktop || changed.is_empty() {
+         return (changed, Vec::new(), state.generation);
+      }
+      state.refresh_members(&changed);
+      let mut active = HashSet::new();
+      let mut requested = HashSet::new();
+      for (&user, call) in &state.calls {
+         active.extend([user, call.channel]);
+         active.extend(call.guild);
+
+         if changed.contains(&call.channel) {
+            requested.insert((user, 0));
+            requested.insert((call.channel, call.guild.unwrap_or(0)));
+            if let Some(guild) = call.guild {
+               requested.insert((guild, 0));
+            }
+         }
+      }
+      state.avatars.retain(|id, _| active.contains(id));
+      state.names.retain(|id, _| active.contains(id));
+      state.latest.retain(|id, _| active.contains(id));
+      state.generation = state.generation.wrapping_add(1);
+      for &(id, _) in &requested {
+         state.latest.insert(id, state.generation);
+      }
+      (
+         changed,
+         requested.into_iter().collect::<Vec<_>>(),
+         state.generation,
+      )
+   });
+   let mut renamed = HashSet::new();
+   for batch in requested.chunks(100) {
+      let keys = batch
+         .iter()
+         .map(|(id, _)| format!("'{id:020}'"))
+         .collect::<Vec<_>>()
+         .join(",");
+      let channels = batch
+         .iter()
+         .map(|(id, guild)| format!("'{guild:020}:{id:020}'"))
+         .collect::<Vec<_>>()
+         .join(",");
+      let query = format!(
+         "SELECT k, coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), json_extract(CAST(v \
+          AS TEXT), '$.username')), json_extract(CAST(v AS TEXT), '$.avatar') FROM users WHERE k \
+          IN ({keys}) UNION ALL SELECT k, json_extract(CAST(v AS TEXT), '$.properties.name'), \
+          NULL FROM guilds WHERE k IN ({keys}) UNION ALL SELECT substr(k,-20), \
+          json_extract(CAST(v AS TEXT), '$.name'), NULL FROM channels WHERE k IN ({channels}) OR \
+          k IN ({keys})"
+      );
+      // Retry transient store failures even if no other voice event arrives.
+      // Stop early when every requested id left or has a newer lookup.
+      let mut result = sql(query.clone(), Vec::new()).await;
+      for delay in [100, 400] {
+         if result.is_ok() {
+            break;
+         }
+         sleep(delay).await;
+         if !STATE.with_borrow(|state| {
+            batch
+               .iter()
+               .any(|(id, _)| state.latest.get(id) == Some(&generation))
+         }) {
+            break;
+         }
+         result = sql(query.clone(), Vec::new()).await;
+      }
+      let Ok(rows) = result else {
+         continue;
+      };
+      STATE.with_borrow_mut(|state| {
+         for row in rows.rows {
+            if let [Cell::Text(key), Cell::Text(name), avatar] = row.as_slice()
+               && let Ok(id) = key.parse()
+               && state.latest.get(&id) == Some(&generation)
+               && !name.trim().is_empty()
+            {
+               if let Cell::Text(hash) = avatar {
+                  state.avatars.insert(id, hash.clone());
+               } else {
+                  state.avatars.remove(&id);
+               }
+               let name = name
+                  .split_whitespace()
+                  .collect::<Vec<_>>()
+                  .join(" ")
+                  .chars()
+                  .take(48)
+                  .collect::<String>();
+               if state.names.get(&id) != Some(&name) {
+                  state.names.insert(id, name);
+                  renamed.insert(id);
+               }
+            }
+         }
+      });
+   }
+   if !requested.is_empty() {
+      STATE.with_borrow(|state| {
+         changed.extend(
+            state
+               .calls
+               .values()
+               .filter(|call| call.guild.is_some_and(|id| renamed.contains(&id)))
+               .map(|call| call.channel),
+         );
+         state.refresh_members(&changed);
+      });
+   }
+}
+
 struct VoiceIndicator;
 
 #[sunbird_sdk::plugin(
    grants: [gateway],
    description: "Shows a speaker icon next to the name of anyone in a voice channel you can see",
-   version: "0.1.0",
+   version: "0.3.4",
+   min_sunbird: "2026.12.22.0249",
    author: "Renan Giuliasse, amaanq",
    tags: Hook,
    settings: Options,
@@ -261,6 +475,7 @@ impl Plugin for VoiceIndicator {
       }
       let options = Options::load();
       STATE.with_borrow_mut(|state| {
+         state.desktop = !matches!(running_on(), Platform::Android | Platform::Ios);
          state.hooks = hooks;
          state.show(Hook::MemberList, options.member_list);
          state.show(Hook::MessageHeaders, options.message_headers);
@@ -314,26 +529,42 @@ impl Plugin for VoiceIndicator {
             _ => {},
          }
       });
+      refresh().await;
    }
 
-   fn render(_tag: Hook, id: u64) -> Option<Rendered> {
-      let call = STATE.with_borrow(|state| state.calls.get(&id).copied())?;
+   fn render(tag: Hook, id: u64) -> Option<Rendered> {
+      let (call, tooltip) = STATE.with_borrow(|state| {
+         let call = *state.calls.get(&id)?;
+         let tooltip = state
+            .desktop
+            .then(|| state.tooltip(call))
+            .filter(|_| tag == Hook::MemberList);
+         Some((call, tooltip))
+      })?;
       // Discord shows deafened over muted.
       let (look, color, text) = if call.deafened {
-         (Look::Deafened, RED, "\u{1F507}")
+         (Look::Deafened, Some(RED), "\u{1F507}")
       } else if call.muted {
-         (Look::Muted, RED, "\u{1F507}")
+         (Look::Muted, Some(RED), "\u{1F507}")
       } else {
-         (Look::Speaker, GREEN, "\u{1F50A}")
+         (Look::Speaker, None, "\u{1F50A}")
+      };
+      // Header leaves get the full name line height. Inset the drawing
+      // without changing that box, so the baseline and hit area stay put.
+      let svg = SVGS[look as usize];
+      let art = if tag == Hook::MessageHeaders {
+         svg.replace("0 0 24 24", "-5 -5 34 34")
+      } else {
+         svg.to_owned()
       };
       Some(Rendered {
          pieces: vec![Piece {
-            text:  text.to_owned(),
-            color: Some(color),
+            text: tooltip.map_or_else(|| text.to_owned(), |label| format!("{text}\n{label}")),
+            color,
             icons: vec![Glyph {
-               art:   GlyphArt::Svg(SVGS[look as usize].to_owned()),
-               color: Some(color),
-               uri:   Some(PNGS[look as usize].clone()),
+               art: GlyphArt::Svg(art),
+               color,
+               uri: Some(PNGS[look as usize].clone()),
             }],
          }],
          tint:   None,
