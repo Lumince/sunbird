@@ -83,9 +83,14 @@ pub struct Slider {
    pub no_bubble: usize,
    pub size:      usize,
    /// `cx.new(sret, &mut App, &f32)`, a new `Entity<SliderState>` at that
-   /// value. The range and step it picks are written over in place.
+   /// value, or where `ranged`, `cx.new(sret, &mut App, &max, &value)`. The
+   /// range and step it picks are written over in place.
    pub state_new: usize,
    pub state:     StateLayout,
+   /// Whether `state_new` takes the maximum before the value, as 2.0.102043's
+   /// one `cx.new` making a `SliderState` does.
+   #[serde(default)]
+   pub ranged:    bool,
 }
 
 /// Where `SliderState` keeps what the slider shows.
@@ -137,7 +142,7 @@ fn slider_at(ix: &Index<'_>, new: usize) -> Found<Slider> {
    }
    let marks = empty_vec(ix, new, MARK_ALIGN).or_else(|_| dangling(ix, new))?;
    let (percent, no_bubble) = flags(ix, new)?;
-   let (state_new, state) = state_new(ix)?;
+   let (state_new, state, ranged) = state_new(ix)?;
    Ok(Slider {
       new,
       into_any,
@@ -147,6 +152,7 @@ fn slider_at(ix: &Index<'_>, new: usize) -> Found<Slider> {
       size,
       state_new,
       state,
+      ranged,
    })
 }
 
@@ -260,10 +266,15 @@ fn dangling(ix: &Index<'_>, new: usize) -> Found<usize> {
    usize::try_from(offset).map_err(|_| format!("Slider::new opens a Vec at {offset}"))
 }
 
-/// The `cx.new` that makes a `SliderState` from nothing but a value, and the
-/// state's layout read off the `SliderState::new` it calls.
-fn state_new(ix: &Index<'_>) -> Found<(usize, StateLayout)> {
-   let (Some(app), Some(value)) = (ix.isa.slot_arg(0), ix.isa.slot_arg(1)) else {
+/// The `cx.new` that makes a `SliderState` from nothing but a value, the
+/// state's layout read off the `SliderState::new` it calls, and whether it
+/// takes a maximum first. 2.0.102043 has only one that captures both, `&max`
+/// then `&value`, and reads each once; one that takes only the value is
+/// preferred where there is one.
+fn state_new(ix: &Index<'_>) -> Found<(usize, StateLayout, bool)> {
+   let (Some(app), Some(value), Some(next)) =
+      (ix.isa.slot_arg(0), ix.isa.slot_arg(1), ix.isa.slot_arg(2))
+   else {
       return Err("no cx.new argument registers".to_owned());
    };
    // The name sits inside a longer literal, loaded from its start.
@@ -300,18 +311,19 @@ fn state_new(ix: &Index<'_>) -> Found<(usize, StateLayout)> {
             .calls()
             .into_iter()
             .find_map(|callee| layout(ix, callee))?;
-         Some((func.size(), func.start, layout))
+         let ranged = reads_only_value(ix, &steps, next);
+         Some((ranged, func.size(), func.start, layout))
       })
       .collect::<Vec<_>>();
-   found.sort_unstable_by_key(|&(size, start, _)| (size, start));
-   let &(_, func, layout) = found.first().ok_or("cx.new(SliderState::new) not found")?;
+   found.sort_unstable_by_key(|&(ranged, size, start, _)| (ranged, size, start));
+   let &(ranged, _, func, layout) = found.first().ok_or("cx.new(SliderState::new) not found")?;
    if found
       .iter()
       .any(|&(.., other)| other.step != layout.step || other.min != layout.min)
    {
       return Err("the SliderState::new calls disagree on its layout".to_owned());
    }
-   Ok((func, layout))
+   Ok((func, layout, ranged))
 }
 
 /// Whether `steps` read the pointer argument in `value` only at offset 0,

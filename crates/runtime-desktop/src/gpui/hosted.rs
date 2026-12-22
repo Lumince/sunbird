@@ -152,11 +152,15 @@ static BADGE: OnceLock<BadgeSymbols> = OnceLock::new();
 type WithStateFn = unsafe extern "C" fn(*mut Raw, *const u8, usize, *const c_void) -> *mut Raw;
 /// `cx.new(sret, &mut App, &f32)`, a new `Entity<SliderState>`.
 type SliderStateNewFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *const f32) -> *mut c_void;
+/// `cx.new(sret, &mut App, &max, &value)`, 2.0.102043's.
+type RangedStateNewFn =
+   unsafe extern "C" fn(*mut c_void, *mut c_void, *const f32, *const f32) -> *mut c_void;
 
 struct SliderSymbols {
    new:       WithStateFn,
    into_any:  IntoAnyFn,
-   state_new: SliderStateNewFn,
+   state_new: usize,
+   ranged:    bool,
    marks:     usize,
    percent:   usize,
    no_bubble: usize,
@@ -554,7 +558,8 @@ fn locate_slider(ix: &crate::located::LazyIndex<'_>) {
       SliderSymbols {
          new:       std::mem::transmute::<usize, WithStateFn>(found.new),
          into_any:  std::mem::transmute::<usize, IntoAnyFn>(found.into_any),
-         state_new: std::mem::transmute::<usize, SliderStateNewFn>(found.state_new),
+         state_new: found.state_new,
+         ranged:    found.ranged,
          marks:     found.marks,
          percent:   found.percent,
          no_bubble: found.no_bubble,
@@ -585,8 +590,23 @@ pub unsafe fn new_slider_state(out: *mut c_void, app: *mut c_void, value: f32) -
    let Some(found) = SLIDER.get() else {
       return false;
    };
-   // SAFETY: as this function's; the closure reads only `value`.
-   unsafe { (found.state_new)(out, app, &raw const value) };
+   if found.ranged {
+      // The range is written over in place after, so any maximum that
+      // keeps `value` in range will do.
+      let max = value.max(100.0);
+      // SAFETY: as this function's; the closure reads only `max` and
+      // `value`, with the signature `slider` read off it.
+      unsafe {
+         let state_new = std::mem::transmute::<usize, RangedStateNewFn>(found.state_new);
+         state_new(out, app, &raw const max, &raw const value);
+      }
+   } else {
+      // SAFETY: as this function's; the closure reads only `value`.
+      unsafe {
+         let state_new = std::mem::transmute::<usize, SliderStateNewFn>(found.state_new);
+         state_new(out, app, &raw const value);
+      }
+   }
    true
 }
 
