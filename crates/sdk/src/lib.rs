@@ -184,6 +184,9 @@ names! {
       /// responses before it reads them. Reaches the next embed that opens.
       /// Windows x86-64 only.
       YoutubeEmbedAds = "youtube-embed-ads",
+      /// A Discord window that opens maximized with a black background, or reaches under the
+      /// taskbar, is sized again once, as dragging it off and back does. Windows only.
+      WindowFit = "window-fit",
       /// A `YouTube` embed the video's owner keeps off other sites, like many
       /// label music videos, reopens on `youtube-nocookie.com`, which plays
       /// it. Reaches the next embed that opens. Windows x86-64 only.

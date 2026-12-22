@@ -133,6 +133,7 @@ mod shortcuts;
 mod sidebar;
 mod slider;
 mod sound_volume;
+mod window_fit;
 #[cfg(x86_desktop)]
 mod typing_dots;
 mod spotify;
@@ -1518,6 +1519,7 @@ impl Platform for Desktop {
          Tweak::StreamDiscordAudio => Hold::StreamDiscordAudio,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::WindowFit => Hold::WindowFit,
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)

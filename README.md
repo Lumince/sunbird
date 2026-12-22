@@ -158,6 +158,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`stream-encoder-filter`](plugins/stream-encoder-filter) | Keeps Go Live and camera encoding off the GPUs you pick, like an Intel iGPU next to an NVIDIA card, so streams don't stutter (Windows desktop) |
 | [`taptap`](plugins/taptap) | Double-tap a message to reply, or your own to edit |
 | [`unlocked-avatar-zoom`](plugins/unlocked-avatar-zoom) | Lets the avatar crop tool zoom in up to 10 times in place of 2 (Windows desktop) |
+| [`window-size-fix`](plugins/window-size-fix) | Opens a popped-out stream where you left the last one, at the right size when your monitors use different scaling. Also keeps maximized windows above the taskbar and has a window that opens maximized take its size again. Off until you turn it on (Windows desktop) |
 | [`volume-booster`](docs/volume-booster.md) | Extends Phoenix's native voice and Go Live sliders independently up to 1000%. Phoenix keeps each person's levels (Windows x64) |
 
 </details>

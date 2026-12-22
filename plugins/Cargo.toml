@@ -107,6 +107,7 @@ members  = [
   "view-raw",
   "voice-indicator",
   "voice-message-button",
+  "window-size-fix",
 ]
 resolver = "3"
 

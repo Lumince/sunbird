@@ -316,6 +316,9 @@ pub enum Tweak {
    /// A `YouTube` embed the video's owner keeps off other sites reopens on
    /// `youtube-nocookie.com`. Windows x86-64 only.
    YoutubeEmbedUnblock,
+   /// A window that opens maximized, or reaches past the work area, is sized
+   /// again once, as dragging it off and back does. Windows only.
+   WindowFit,
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
 }
@@ -441,6 +444,7 @@ impl FromStr for Tweak {
          "unlock-stream-quality" => Self::UnlockStreamQuality,
          "stream-discord-audio" => Self::StreamDiscordAudio,
          "youtube-embed-ads" => Self::YoutubeEmbedAds,
+         "window-fit" => Self::WindowFit,
          "youtube-embed-unblock" => Self::YoutubeEmbedUnblock,
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,

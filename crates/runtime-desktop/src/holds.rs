@@ -97,6 +97,9 @@ pub enum Hold {
    /// Refused `YouTube` embeds reopen on `youtube-nocookie.com`
    /// ([`crate::embed_script`]).
    YoutubeEmbedUnblock,
+   /// Discord's windows are sized again once when they open maximized or past
+   /// the work area ([`crate::window_fit`]).
+   WindowFit,
 }
 
 struct Held {
@@ -151,6 +154,7 @@ impl Hold {
          Self::StreamDiscordAudio => "stream sound",
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
+         Self::WindowFit => "window sizing",
       }
    }
 }
@@ -280,6 +284,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => crate::embed_script::hooked(),
       #[cfg(not(all(windows, x86_desktop)))]
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
+      Hold::WindowFit => cfg!(windows),
    };
    note(owner, &hold, taken);
    if !taken {
@@ -381,6 +386,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::DenyEncoders(_)
          | Hold::StreamDiscordAudio
          | Hold::YoutubeEmbedAds
+         | Hold::WindowFit
          | Hold::YoutubeEmbedUnblock => {},
       }
       false
@@ -544,6 +550,7 @@ fn apply(held: &[Held]) {
    );
    #[cfg(windows)]
    crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
+   crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
    #[cfg(all(windows, x86_desktop))]
    crate::embed_script::set(
       held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),
