@@ -116,6 +116,7 @@ mod tag {
    pub const TIMER: u32 = 1;
    pub const MENU: u32 = 2;
    pub const LOOP: u32 = 3;
+   pub const NOTICE: u32 = 4;
    pub const GATE: u32 = 10;
    pub const GATE_INPUT: u32 = 11;
    pub const GATE_CANCEL: u32 = 12;
@@ -648,7 +649,12 @@ async fn run() {
       match STATE.with_borrow_mut(|state| tick(state, &place)) {
          Tick::Nothing => {},
          Tick::Warn(text) => toast(text),
-         Tick::Block(guild) => notice(guild).await,
+         // On its own, so time on other servers counts while it is up.
+         Tick::Block(guild) => {
+            if !STATE.with_borrow(|state| state.noticing) {
+               defer(tag::NOTICE, guild);
+            }
+         },
       }
       let wait = 1000 - now() % 1000;
       sleep(u32::try_from(wait).unwrap_or(1000).max(50)).await;
@@ -1438,9 +1444,11 @@ impl Plugin for ServerTimeLimit {
       Ok(())
    }
 
-   async fn deferred(tag: u32, _id: u64) {
-      if tag == tag::LOOP {
-         run().await;
+   async fn deferred(tag: u32, id: u64) {
+      match tag {
+         tag::LOOP => run().await,
+         tag::NOTICE => notice(id).await,
+         _ => {},
       }
    }
 
