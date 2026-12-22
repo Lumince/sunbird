@@ -109,10 +109,16 @@ fn x86(ix: &Index<'_>) -> Found<()> {
 pub fn scroll_handle(ix: &Index<'_>) -> Found<ScrollHandle> {
    x86(ix)?;
    let source = ix.source(SOURCE);
-   let clamps = source
-      .iter()
-      .filter_map(|func| clamp_layout(ix, func))
-      .collect::<Vec<Clamp>>();
+   let clamps_of = |shape: ClampShape| {
+      source
+         .iter()
+         .filter_map(|func| clamp_layout(ix, func, shape))
+         .collect::<Vec<Clamp>>()
+   };
+   let mut clamps = clamps_of(ClampShape::Whole);
+   if clamps.is_empty() {
+      clamps = clamps_of(ClampShape::Split);
+   }
    let [clamp] = clamps[..] else {
       return Err(format!(
          "clamp_scroll_position matched {} times",
@@ -153,11 +159,31 @@ struct Clamp {
    max_offset:    usize,
 }
 
+/// How `clamp_scroll_position` writes the handle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClampShape {
+   /// The scroll range as one 8-byte write.
+   Whole,
+   /// From 101991: the box's bounds go in between the borrow's check and the
+   /// borrow, the handle's register then moves on to its state, and the range
+   /// is two floats right after the bounds.
+   Split,
+}
+
+impl ClampShape {
+   const fn borrow_reach(self) -> usize {
+      match self {
+         Self::Whole => BORROW_REACH,
+         Self::Split => BORROW_REACH * 2,
+      }
+   }
+}
+
 /// `Interactivity::clamp_scroll_position(&self, bounds, style, window, cx)`:
 /// it loads `self.scroll_offset`, then borrows `self.tracked_scroll_handle`
 /// mutably, and writes the box's bounds (16 bytes) and the scroll range (8
 /// bytes) into the handle.
-fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
+fn clamp_layout(ix: &Index<'_>, func: &Func<'_>, shape: ClampShape) -> Option<Clamp> {
    let this = ix.isa.arg(0)?;
    let steps = func.steps();
    let masks = holders(ix.isa, &steps, this);
@@ -178,14 +204,15 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
       })
       .collect::<Vec<_>>();
    let (handle_at, handle, tracked, borrow) = loads.iter().find_map(|&(at, reg, offset)| {
-      borrows_mut(&steps[at + 1..steps.len().min(at + 1 + BORROW_REACH)], reg)
+      let to = steps.len().min(at + 1 + shape.borrow_reach());
+      borrows_mut(&steps[at + 1..to], reg)
          .map(|flag| (at, reg, offset, flag))
    })?;
    let scroll_offset = loads
       .iter()
       .find(|&&(at, _, offset)| at < handle_at && offset != tracked)?
       .2;
-   let writes = biased_writes(ix, &steps[handle_at..], handle);
+   let writes = biased_writes(ix, &steps[handle_at..], handle, shape == ClampShape::Split);
    let sized = |size: usize| {
       let found = writes
          .iter()
@@ -197,12 +224,23 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
          _ => None,
       }
    };
+   let bounds = sized(16)?;
+   let max_offset = match shape {
+      ClampShape::Whole => sized(8)?,
+      ClampShape::Split => {
+         let range = bounds + 16;
+         [range, range + 4]
+            .iter()
+            .all(|&float| writes.contains(&(float.cast_signed(), 4)))
+            .then_some(range)?
+      },
+   };
    Some(Clamp {
-      tracked:       usize::try_from(tracked).ok()?,
+      tracked: usize::try_from(tracked).ok()?,
       scroll_offset: usize::try_from(scroll_offset).ok()?,
-      borrow:        usize::try_from(borrow).ok()?,
-      bounds:        sized(16)?,
-      max_offset:    sized(8)?,
+      borrow: usize::try_from(borrow).ok()?,
+      bounds,
+      max_offset,
    })
 }
 
@@ -238,8 +276,14 @@ fn borrows_mut(steps: &[Step], reg: Reg) -> Option<isize> {
 ///
 /// A register or stack slot keeps such a value until another one replaces
 /// it: a branch that clears it to null can come before the writes in address
-/// order. ELF builds spill the field's address and reload it.
-fn biased_writes(ix: &Index<'_>, steps: &[Step], base: Reg) -> Vec<(isize, usize)> {
+/// order. ELF builds spill the field's address and reload it. With `advances`
+/// a constant added to such a register in place counts too.
+fn biased_writes(
+   ix: &Index<'_>,
+   steps: &[Step],
+   base: Reg,
+   advances: bool,
+) -> Vec<(isize, usize)> {
    let mut bias = HashMap::from([(base, 0_isize)]);
    let mut spills = HashMap::<(Reg, isize), isize>::new();
    let mut writes = Vec::new();
@@ -273,7 +317,7 @@ fn biased_writes(ix: &Index<'_>, steps: &[Step], base: Reg) -> Vec<(isize, usize
             reg,
             base: from,
             offset,
-         } if reg != from => {
+         } if advances || reg != from => {
             if let Some(&at) = bias.get(&from) {
                bias.insert(reg, at + offset);
             }
@@ -357,7 +401,7 @@ fn setter_layout(ix: &Index<'_>, func: &Func<'_>, borrow: usize) -> Option<(usiz
    {
       return None;
    }
-   let floats = biased_writes(ix, tail, cell)
+   let floats = biased_writes(ix, tail, cell, false)
       .into_iter()
       .filter(|&(at, size)| size == 4 && at != borrow)
       .map(|(at, _)| at)
