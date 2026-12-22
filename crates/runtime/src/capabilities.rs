@@ -129,6 +129,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::NoAnimationMessageFade
          | Tweak::NoAnimationTypingDots
          | Tweak::NoUnblockToJump
+         | Tweak::RoleColors(_)
          | Tweak::CtrlEnterSend
          | Tweak::GifPaste
          | Tweak::FolderColumn
@@ -170,6 +171,9 @@ impl Tweak {
          Self::DenyEncoders(_) | Self::StreamDiscordAudio | Self::WindowFit
             if os != "windows" =>
          {
+            Err(UiRefusal::NotOnThisPlatform)
+         },
+         Self::RoleColors(_) if arch != "x86_64" || !matches!(os, "windows" | "linux") => {
             Err(UiRefusal::NotOnThisPlatform)
          },
          Self::NoAnimationMessageFade if arch != "x86_64" => Err(UiRefusal::NotOnThisPlatform),
@@ -235,6 +239,25 @@ mod tests {
                "{tweak:?} on {host:?}"
             );
          }
+      }
+   }
+
+   #[test]
+   fn role_colors_require_a_supported_desktop() {
+      for name in [
+         "role-color-mentions",
+         "role-color-member-list",
+         "role-color-voice-users",
+         "role-color-reactors",
+         "role-color-poll-voters",
+      ] {
+         let tweak = name.parse::<Tweak>().unwrap();
+         for os in ["linux", "windows"] {
+            assert!(tweak.check_desktop((os, "x86_64")).is_ok());
+            assert!(tweak.check_desktop((os, "aarch64")).is_err());
+         }
+         assert!(tweak.check_desktop(("macos", "x86_64")).is_err());
+         assert!(MobileTweak::try_from(tweak).is_err());
       }
    }
 

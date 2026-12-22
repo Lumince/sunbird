@@ -281,6 +281,8 @@ pub enum Tweak {
    /// Jump goes straight to a blocked or ignored person's message without
    /// asking to unblock or unignore them. x86-64 Windows and Linux only.
    NoUnblockToJump,
+   /// Use a member or role's color in an otherwise plain label.
+   RoleColors(RoleColorPlace),
    /// In a message box Enter starts a new line and Ctrl+Enter sends.
    CtrlEnterSend,
    /// A GIF chosen in the picker goes into the message box instead of being
@@ -382,6 +384,21 @@ impl FromStr for RowLook {
 
 /// The name of [`Tweak::HorizontalServers`] before its [`RowLook`].
 const HORIZONTAL_SERVERS: &str = "horizontal-servers";
+/// Where [`Tweak::RoleColors`] colors names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RoleColorPlace {
+   /// User mentions in chat and, on Windows, in the message box.
+   Mentions,
+   /// The headers of roles in the member list.
+   MemberList,
+   /// People in voice, under their channel.
+   VoiceUsers,
+   /// The dialog of who reacted to a message.
+   Reactors,
+   /// The dialog of who voted in a poll.
+   PollVoters,
+}
+
 /// The name of [`Tweak::QuickReactions`] before its count, like
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
@@ -451,6 +468,11 @@ impl FromStr for Tweak {
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
          "no-unblock-to-jump" => Self::NoUnblockToJump,
+         "role-color-mentions" => Self::RoleColors(RoleColorPlace::Mentions),
+         "role-color-member-list" => Self::RoleColors(RoleColorPlace::MemberList),
+         "role-color-voice-users" => Self::RoleColors(RoleColorPlace::VoiceUsers),
+         "role-color-reactors" => Self::RoleColors(RoleColorPlace::Reactors),
+         "role-color-poll-voters" => Self::RoleColors(RoleColorPlace::PollVoters),
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
          "plain-folder-icons" => Self::PlainFolderIcons,
