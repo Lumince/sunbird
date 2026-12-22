@@ -282,6 +282,13 @@ pub mod pane {
       unsafe extern "C" fn(*const Handle, *const *mut u8, *const u64, *const c_void) -> usize;
 
    static COMMANDS: OnceLock<PaneCommands> = OnceLock::new();
+   /// The pane each drawn channel is in.
+   #[cfg(x86_desktop)]
+   static SHOWN: LazyLock<Mutex<HashMap<u64, Handle>>> =
+      LazyLock::new(|| Mutex::new(HashMap::new()));
+   /// The handler that opens the voice message recorder in a channel.
+   #[cfg(x86_desktop)]
+   static RECORD_VOICE: OnceLock<usize> = OnceLock::new();
    /// The pane each drawn message's row belongs to.
    static PANES: LazyLock<Mutex<HashMap<u64, Handle>>> =
       LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -296,9 +303,16 @@ pub mod pane {
 
    #[cfg(any(x86_desktop, target_os = "macos"))]
    struct Queued {
-      message: u64,
-      gesture: Gesture,
+      command: Command,
       at:      Instant,
+   }
+
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   #[derive(Clone, Copy)]
+   enum Command {
+      Gesture { message: u64, gesture: Gesture },
+      #[cfg(x86_desktop)]
+      RecordVoice { channel: u64 },
    }
 
    pub fn install(ix: &crate::located::LazyIndex<'_>) {
@@ -307,6 +321,13 @@ pub mod pane {
             let _ = COMMANDS.set(found);
          },
          Err(err) => log::warn!("double click: {err}, replies and edits open the menu"),
+      }
+      #[cfg(x86_desktop)]
+      match crate::located::RECORD_VOICE.get(ix) {
+         Ok(found) => {
+            let _ = RECORD_VOICE.set(found);
+         },
+         Err(err) => log::warn!("voice messages: {err}, plugins can't open the recorder"),
       }
    }
 
@@ -362,12 +383,64 @@ pub mod pane {
       {
          return Err(UiRefusal::Failed);
       }
+      wait_for_input(Command::Gesture { message, gesture });
+      Ok(())
+   }
+
+   /// Queues opening the voice message recorder in `channel` for the next
+   /// input, as [`queue`] does a gesture.
+   #[cfg(x86_desktop)]
+   pub fn queue_voice(channel: u64) -> Result<(), UiRefusal> {
+      if !crate::gpui_shortcuts::ready()
+         || COMMANDS.get().is_none()
+         || RECORD_VOICE.get().is_none()
+      {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      if pane_of(channel).is_none() {
+         return Err(UiRefusal::Failed);
+      }
+      wait_for_input(Command::RecordVoice { channel });
+      Ok(())
+   }
+
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   fn wait_for_input(command: Command) {
       *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Queued {
-         message,
-         gesture,
+         command,
          at: Instant::now(),
       });
-      Ok(())
+   }
+
+   /// Notes that the pane which draws `message` shows `channel`.
+   #[cfg(x86_desktop)]
+   pub fn note_channel(message: u64, channel: u64) {
+      if RECORD_VOICE.get().is_none() {
+         return;
+      }
+      let pane = PANES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .get(&message)
+         .copied();
+      let Some(pane) = pane else {
+         return;
+      };
+      let mut shown = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
+      if shown.len() >= MAX_ROWS {
+         shown.clear();
+      }
+      shown.insert(channel, pane);
+   }
+
+   /// The pane that last drew a message of `channel`.
+   #[cfg(x86_desktop)]
+   fn pane_of(channel: u64) -> Option<Handle> {
+      SHOWN
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .get(&channel)
+         .copied()
    }
 
    /// Runs the queued command, from the input dispatch of `window` and `app`
@@ -378,12 +451,24 @@ pub mod pane {
       let Some(queued) = queued.filter(|queued| queued.at.elapsed() <= QUEUED_FOR) else {
          return;
       };
-      let item = match queued.gesture {
-         Gesture::Reply => "reply",
-         Gesture::Edit => "edit",
-      };
-      if !run(item, queued.message, window, app) {
-         log::warn!("start gesture: {} has no pane any more", queued.message);
+      match queued.command {
+         Command::Gesture { message, gesture } => {
+            let item = match gesture {
+               Gesture::Reply => "reply",
+               Gesture::Edit => "edit",
+            };
+            if !run(item, message, window, app) {
+               log::warn!("start gesture: {message} has no pane any more");
+            }
+         },
+         #[cfg(x86_desktop)]
+         Command::RecordVoice { channel } => {
+            let (Some(&handler), Some(pane)) = (RECORD_VOICE.get(), pane_of(channel)) else {
+               log::warn!("voice messages: {channel} has no pane any more");
+               return;
+            };
+            call(handler, &pane, channel, window, app);
+         },
       }
    }
 
@@ -406,20 +491,25 @@ pub mod pane {
       else {
          return false;
       };
-      // SAFETY: the handler the menu item calls, `(pane, &app, &message,
-      // window)`. It upgrades the pane handle and does nothing once the pane
-      // is gone; `handle` is a copy of the row's, which needs no count of its
-      // own while the call holds its upgrade.
+      call(handler, &handle, message, window, app);
+      true
+   }
+
+   /// Calls a located menu item's `handler` with the message or channel `id`.
+   fn call(handler: usize, pane: &Handle, id: u64, window: *const c_void, app: *mut u8) {
+      // SAFETY: the handler the menu item calls, `(pane, &app, &id, window)`.
+      // It upgrades the pane handle and does nothing once the pane is gone;
+      // `pane` is a copy of the row's, which needs no count of its own while
+      // the call holds its upgrade.
       unsafe {
          let handler = std::mem::transmute::<usize, CommandFn>(handler);
          handler(
-            &raw const handle,
+            std::ptr::from_ref(pane),
             &raw const app,
-            &raw const message,
+            &raw const id,
             window,
          );
       }
-      true
    }
 }
 
@@ -435,6 +525,11 @@ unsafe fn row_press(
    app: *mut u8,
 ) {
    let _ = std::panic::catch_unwind(|| {
+      // The buttons on a row's media answer in the bubble phase and learn
+      // their message from the row noted here.
+      if phase == modal::PHASE_CAPTURE && modal::hovered(hitbox, window) {
+         crate::media_actions::note_row(data as u64, event.cast_const().cast());
+      }
       // SAFETY: GPUI passes the live `MouseDownEvent`.
       let (count, button) = unsafe {
          (
