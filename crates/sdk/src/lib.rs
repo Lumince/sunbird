@@ -64,6 +64,7 @@ names! {
       PresenceUpdate = "PRESENCE_UPDATE",
       MessageCreate = "MESSAGE_CREATE",
       MessageUpdate = "MESSAGE_UPDATE",
+      MessageAck = "MESSAGE_ACK",
       MessageDelete = "MESSAGE_DELETE",
       MessageDeleteBulk = "MESSAGE_DELETE_BULK",
       GuildCreate = "GUILD_CREATE",
@@ -299,6 +300,14 @@ pub fn quick_reactions(count: u8) -> String {
 #[must_use]
 pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
+}
+
+/// The `tweaks.take` name that has message `message` arrive without a sound, a
+/// desktop notification or a taskbar flash on x86-64 Windows and Linux. Taken
+/// while a `rewrite` handler has the message, it is in time for its alert.
+#[must_use]
+pub fn silence_alert(message: u64) -> String {
+   format!("silence-alert-{message}")
 }
 
 /// The `tweaks.take` name that lets the avatar crop tool zoom up to `percent`

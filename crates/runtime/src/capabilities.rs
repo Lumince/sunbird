@@ -116,6 +116,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::NativeTitlebar
          | Tweak::QuickReactions(_)
          | Tweak::SoundVolume(_)
+         | Tweak::SilenceAlert(_)
          | Tweak::AvatarZoom(_)
          | Tweak::PreserveVoiceVolume
          | Tweak::NativeVoiceVolume(_)
@@ -191,6 +192,7 @@ impl Tweak {
          },
          Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
          Self::AvatarZoom(_)
+         | Self::SilenceAlert(_)
          | Self::NoAnimationTypingDots
          | Self::NoUnblockToJump
          | Self::YoutubeEmbedAds
@@ -225,6 +227,7 @@ mod tests {
    fn x86_64_windows_and_linux_take_the_tweaks_ported_to_both() {
       for tweak in [
          Tweak::AvatarZoom(400),
+         Tweak::SilenceAlert(1),
          Tweak::NoAnimationTypingDots,
          Tweak::NoUnblockToJump,
          Tweak::YoutubeEmbedAds,

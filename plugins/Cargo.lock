@@ -586,6 +586,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "one-ping-per-dm"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "pause-invites-forever"
 version = "1.0.0"
 dependencies = [

@@ -153,6 +153,8 @@ pub mod titlebar;
 #[cfg(desktop_locators)]
 pub mod tokio;
 #[cfg(desktop_locators)]
+pub mod message_alert;
+#[cfg(desktop_locators)]
 pub mod typing_dots;
 #[cfg(desktop_locators)]
 pub mod wheel;
@@ -2084,6 +2086,18 @@ pub const LOCATORS: &[Locator] = &[
                    {component:x?}"
                ))
             },
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "message alert",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(message_alert::X86_ONLY.to_owned())
+         } else {
+            message_alert::message_alert(ix).and_then(|func| hookable(ix, func))
          }
       },
    },

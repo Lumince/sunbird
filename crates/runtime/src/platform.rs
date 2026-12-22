@@ -297,6 +297,9 @@ pub enum Tweak {
    QuickReactions(u8),
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
+   /// The message with this id arrives without a sound, a desktop notification
+   /// or a taskbar flash. x86-64 Windows and Linux only.
+   SilenceAlert(u64),
    /// The avatar crop tool zooms up to this percentage in place of 200.
    /// x86-64 Windows and Linux only.
    AvatarZoom(u16),
@@ -403,6 +406,8 @@ pub enum RoleColorPlace {
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
+/// The name of [`Tweak::SilenceAlert`] before its message's id.
+const SILENCE_ALERT: &str = "silence-alert-";
 const AVATAR_ZOOM: &str = "avatar-zoom-";
 /// The name of [`Tweak::DenyEncoders`] before its backends, like
 /// `deny-encoders:intel-dx11,intel-cpu`.
@@ -500,6 +505,9 @@ impl FromStr for Tweak {
             }
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
+            }
+            if let Some(message) = name.strip_prefix(SILENCE_ALERT) {
+               return message.parse().map(Self::SilenceAlert).map_err(drop);
             }
             if let Some(percent) = name.strip_prefix(AVATAR_ZOOM) {
                return percent.parse().map(Self::AvatarZoom).map_err(drop);

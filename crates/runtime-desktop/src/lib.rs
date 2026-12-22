@@ -101,6 +101,7 @@ mod managed;
 mod markup;
 mod members;
 mod message;
+#[cfg(x86_desktop)] mod message_alerts;
 #[cfg(x86_desktop)] mod message_fade;
 #[cfg(x86_desktop)] mod message_toolbar;
 mod modal;
@@ -709,6 +710,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(all(target_os = "linux", x86_desktop))]
    feature("wheel", || wheel::install(&image, &ix));
    #[cfg(x86_desktop)]
+   feature("message_alerts", || message_alerts::install(&image, &ix));
    feature("message_fade", || message_fade::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
@@ -1534,6 +1536,7 @@ impl Platform for Desktop {
          Tweak::NativeVoiceVolume(_) => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::StreamCodecs(options) => return phoenix_runtime::codecs::take(options),
          Tweak::SoundVolume(percent) => Hold::SoundVolume(percent),
+         Tweak::SilenceAlert(message) => Hold::SilentAlert(message),
          Tweak::AvatarZoom(percent) => Hold::AvatarZoom(percent),
          Tweak::IdleTimeout(minutes) => Hold::IdleTimeout(minutes),
          Tweak::NoHaptics => return Err(UiRefusal::NotOnThisPlatform),

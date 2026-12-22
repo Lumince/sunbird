@@ -67,6 +67,7 @@ members  = [
   "no-profile-themes",
   "no-reply-mention",
   "notification-volume",
+  "one-ping-per-dm",
   "pause-invites-forever",
   "pin-dms",
   "preview-message",

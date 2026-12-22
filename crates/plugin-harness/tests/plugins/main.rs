@@ -70,6 +70,7 @@ mod no_telemetry;
 mod no_typing_animation;
 mod no_unblock_to_jump;
 mod notification_volume;
+mod one_ping_per_dm;
 mod pause_invites_forever;
 mod pin_dms;
 mod preview_message;
