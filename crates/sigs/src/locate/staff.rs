@@ -537,7 +537,9 @@ pub fn staff(ix: &Index<'_>) -> Found<Staff> {
          if tags.is_empty() {
             tags = shared_pairs(ix, &steps, &mut headers);
          }
-         for tag in tags {
+         // Linux 2.0.102043 kept one reader of a small struct in the old file,
+         // whose pair sits far short of the state's.
+         for tag in tags.into_iter().filter(|&tag| tag >= DEEP) {
             votes.entry(tag).or_default().push(func);
          }
       }
