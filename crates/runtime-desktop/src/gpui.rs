@@ -1258,6 +1258,13 @@ impl Style {
       (!ptr.is_null()).then(|| unsafe { Self::at(ptr, &layout.style) })
    }
 
+   /// Fills the node of an icon with `hsla`, which marks where it is painted,
+   /// and keeps the icon's size.
+   pub fn mark_icon(&self, hsla: [f32; 4]) {
+      self.solid_background(hsla);
+      self.float(self.at.flex_shrink, 0.0);
+   }
+
    /// A name loses a pixel as soon as it shrinks at all. Give its suffix
    /// almost all the negative space, leaving the name and icons intact.
    pub fn clip_name_suffix(&self) {
@@ -1548,6 +1555,11 @@ impl Builder {
          s.hsla(s.at.border_color, border);
       });
       d
+   }
+
+   fn push_decoration(&self, parent: RawDiv, mut child: RawDiv, owner: Option<u64>) -> RawDiv {
+      crate::double_click::listen_decoration(&mut child, owner);
+      self.push_div(parent, child)
    }
 
    fn push_div(&self, mut parent: RawDiv, mut child: RawDiv) -> RawDiv {
@@ -2337,6 +2349,8 @@ pub struct Line {
    pub text:   String,
    pub color:  Option<u32>,
    pub markup: Option<Arc<crate::markup::Prepared>>,
+   /// The decorator that drew it, told of a click on it.
+   pub owner:  Option<u64>,
 }
 
 /// Wraps a rendered message row `RawAnyElement` in place with native GPUI
@@ -2417,13 +2431,12 @@ pub fn wrap_with_accessories(
          text,
          color,
          markup,
+         owner,
       } in lines
       {
          if let Some(markup) = markup {
-            acc_box = b.push_div(
-               acc_box,
-               markup::draw(&b, markup, message, color.map(argb_to_hsla)),
-            );
+            let drawn = markup::draw(&b, markup, message, color.map(argb_to_hsla));
+            acc_box = b.push_decoration(acc_box, drawn, *owner);
             continue;
          }
          let hsla = color.map_or(muted, argb_to_hsla);
@@ -2432,7 +2445,7 @@ pub fn wrap_with_accessories(
                continue;
             }
             if let Some(line_div) = b.text_line(subline, hsla, 12.0) {
-               acc_box = b.push_div(acc_box, line_div);
+               acc_box = b.push_decoration(acc_box, line_div, *owner);
             }
          }
       }
@@ -2571,6 +2584,8 @@ pub struct Piece {
    pub text:  String,
    pub color: Option<u32>,
    pub icons: Vec<Icon>,
+   /// The decorator that drew it on a message, told of a click on it.
+   pub owner: Option<u64>,
 }
 
 /// An icon a plugin rendered: asset paths from [`crate::icons::register`], one
@@ -3091,7 +3106,7 @@ fn inline_row_weighted(
                b.push_any(&mut row, &mut tip);
             }
          } else {
-            row = b.push_div(row, icons);
+            row = b.push_decoration(row, icons, piece.owner);
          }
       } else if !piece.text.is_empty()
          && let Some(line) = b.text_line_sized(
@@ -3102,7 +3117,7 @@ fn inline_row_weighted(
             weight,
          )
       {
-         row = b.push_div(row, line);
+         row = b.push_decoration(row, line, piece.owner);
       }
    }
    row
@@ -3413,6 +3428,7 @@ mod tests {
                text:  "text".to_owned(),
                voice: None,
                color: None,
+               owner: None,
                icons: vec![
                   super::Icon {
                      frames:   std::sync::Arc::from([""]),

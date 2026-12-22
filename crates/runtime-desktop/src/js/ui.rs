@@ -254,6 +254,7 @@ fn parse_rendered(
          row: None,
          bare: false,
          gray: false,
+         owner: None,
       });
    }
    if let Some(obj) = value.as_object() {
@@ -290,7 +291,7 @@ fn parse_rendered(
          text,
          color,
          tint,
-         text_color,
+         text_color: text_color.map(|rgb| accessories::BodyColor::Mix(rgb, [None; 2])),
          icons,
          side: Side::Start,
          header: accessories::Header::No,
@@ -300,6 +301,7 @@ fn parse_rendered(
          row: None,
          bare: false,
          gray: false,
+         owner: None,
       });
    }
    None

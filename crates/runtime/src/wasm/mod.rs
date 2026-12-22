@@ -226,6 +226,8 @@ pub struct Guest {
    /// While `on-request` runs on a request that can be held: the token the
    /// plugin asked to hold it under, if it did.
    hold:     imports::HoldAsk,
+   /// While `message-clicked` runs: where the click landed.
+   clicked:  bindings::sunbird::plugin::ui::ClickSpot,
 }
 
 /// A plugin's state that outlives its store across restarts.
@@ -937,6 +939,7 @@ impl Host {
          refused:  None,
          voice_preview: None,
          hold:     imports::HoldAsk::Closed,
+         clicked:  bindings::sunbird::plugin::ui::ClickSpot::Message,
       };
       let mut store = session::store(&self.engine, guest);
       session::arm(&mut store, INSTANTIATE_BUDGET);

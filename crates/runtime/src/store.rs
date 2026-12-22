@@ -434,18 +434,31 @@ pub fn preloaded_for(files: &Path, owner: u64) -> Option<Vec<u8>> {
    bytes(row.get(1)?)
 }
 
+/// A role's primary RGB and optional gradient stops, in display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoleColor {
+   pub primary: u32,
+   pub stops:   [Option<u32>; 2],
+}
+
 /// The RGB of a role header or the top colored role of a server member.
 /// Run off the UI thread. DMs and uncolored roles have no result.
 #[cfg(feature = "sqlite")]
 #[must_use]
-pub fn role_color(database: &Path, guild: u64, id: u64, is_role: bool) -> Option<u32> {
+pub fn role_color(database: &Path, guild: u64, id: u64, is_role: bool) -> Option<RoleColor> {
    if guild == 0 || id == 0 {
       return None;
    }
    let member = if is_role { String::new() } else { format!("{guild:020}:{id:020}") };
    let rows = sqlite(database, ROLE_COLOR, &[format!("{guild:020}"), member, id.to_string()]).ok()?;
-   let Cell::Integer(rgb) = rows.first("rgb")? else { return None };
-   u32::try_from(*rgb).ok()
+   let rgb = |name| {
+      let Cell::Integer(value) = rows.first(name)? else { return None };
+      u32::try_from(*value).ok().filter(|&value| value <= 0xFF_FFFF)
+   };
+   Some(RoleColor {
+      primary: rgb("rgb")?,
+      stops:   [rgb("secondary"), rgb("tertiary")],
+   })
 }
 
 // json_each handles roles stored either as an array or an object keyed by id.
@@ -455,10 +468,12 @@ const ROLE_COLOR: &str = r"
    WITH roles AS (
       SELECT CAST(r.value ->> '$.id' AS TEXT) AS id,
              CAST(r.value ->> '$.position' AS INTEGER) AS position,
-             coalesce(nullif(r.value ->> '$.colors.primary_color', 0), r.value ->> '$.color') AS rgb
+             coalesce(nullif(r.value ->> '$.colors.primary_color', 0), r.value ->> '$.color') AS rgb,
+             r.value ->> '$.colors.secondary_color' AS secondary,
+             r.value ->> '$.colors.tertiary_color' AS tertiary
       FROM guilds g, json_each(CAST(g.v AS TEXT), '$.roles') r WHERE g.k = ?1
    )
-   SELECT rgb FROM roles
+   SELECT rgb, secondary, tertiary FROM roles
    WHERE rgb BETWEEN 1 AND 16777215 AND
       CASE WHEN ?2 = '' THEN id = ?3 ELSE id IN (
          SELECT CAST(m.value AS TEXT) FROM members u, json_each(CAST(u.v AS TEXT), '$.roles') m
@@ -673,17 +688,26 @@ mod tests {
          CREATE TABLE members (k TEXT PRIMARY KEY, v BLOB);
          INSERT INTO guilds VALUES ('00000000000000000001', '{"roles":[
             {"id":"10","position":2,"color":1},
-            {"id":"9","position":2,"color":2,"colors":{"primary_color":3}},
+            {"id":"9","position":2,"color":2,"colors":{"primary_color":3,"secondary_color":0,"tertiary_color":6}},
             {"id":11,"position":3,"color":0},
-            {"id":12,"position":4,"color":4}
+            {"id":12,"position":4,"color":4,"colors":{"secondary_color":7,"tertiary_color":16777216}}
          ]}'), ('00000000000000000002', '{"roles":{"9":{"id":9,"position":1,"color":5}}}');
          INSERT INTO members VALUES
             ('00000000000000000001:00000000000000000008','{"roles":["10","9","11"]}'),
             ('00000000000000000002:00000000000000000008','{"roles":[9]}');
       "#).unwrap();
-      assert_eq!(role_color(&db, 1, 8, false), Some(3));
-      assert_eq!(role_color(&db, 2, 8, false), Some(5));
-      assert_eq!(role_color(&db, 1, 12, true), Some(4));
+      assert_eq!(
+         role_color(&db, 1, 8, false),
+         Some(RoleColor { primary: 3, stops: [Some(0), Some(6)] })
+      );
+      assert_eq!(
+         role_color(&db, 2, 8, false),
+         Some(RoleColor { primary: 5, stops: [None, None] })
+      );
+      assert_eq!(
+         role_color(&db, 1, 12, true),
+         Some(RoleColor { primary: 4, stops: [Some(7), None] })
+      );
       assert_eq!(role_color(&db, 1, 11, true), None);
       assert_eq!(role_color(&db, 1, 9, false), None);
       assert_eq!(role_color(&db, 0, 8, false), None);
