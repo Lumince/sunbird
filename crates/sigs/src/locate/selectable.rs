@@ -534,9 +534,13 @@ fn zeroes(ix: &Index<'_>, step: &Step) -> impl Iterator<Item = (Reg, isize)> {
 /// `components/selectable.rs`. Linux builds move its borrow check, the only
 /// panic, into a function of its own, and 100825 builds the first `Rc` in a
 /// helper taking no arguments. Helpers count only when no function makes all
-/// three itself, since on Windows 2498 twelve reach three through one.
+/// three itself, since on Windows 2498 twelve reach three through one. 102043
+/// gives the second `Rc` a box as well, four in all, and still hands the
+/// three `Rc`s back through its return slot.
 fn handle_new<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    const ALLOCATIONS: usize = 3;
+   const BOXED: usize = ALLOCATIONS + 1;
+   const TRIPLE: usize = 24;
    const LONGEST: usize = 0x400;
    let source = ix.source(SOURCE);
    let mut near = source.callers().into_iter().collect::<Vec<Func<'ix>>>();
@@ -563,14 +567,20 @@ fn handle_new<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    let (own, rest): (Vec<Func<'ix>>, Vec<Func<'ix>>) = near
       .into_iter()
       .partition(|func| allocations(ix, func) == ALLOCATIONS);
-   let found = if own.is_empty() {
-      rest
-         .into_iter()
-         .filter(|func| with_helpers(func) == ALLOCATIONS)
-         .collect::<Vec<Func<'ix>>>()
-   } else {
-      own
-   };
+   if !own.is_empty() {
+      return crate::one("selection handle constructor", &own);
+   }
+   let (helped, rest): (Vec<Func<'ix>>, Vec<Func<'ix>>) = rest
+      .into_iter()
+      .partition(|func| with_helpers(func) == ALLOCATIONS);
+   if !helped.is_empty() {
+      return crate::one("selection handle constructor", &helped);
+   }
+   let out = arg(ix, 0)?;
+   let found = rest
+      .into_iter()
+      .filter(|func| allocations(ix, func) == BOXED && write_extent(ix, func, out) == TRIPLE)
+      .collect::<Vec<Func<'ix>>>();
    crate::one("selection handle constructor", &found)
 }
 
