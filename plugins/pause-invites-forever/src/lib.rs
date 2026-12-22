@@ -2,9 +2,15 @@
 //! PauseInvitesForever for Vencord. Discord's own Pause Invites lasts a day at
 //! most. Once it succeeds, this also turns on the server's `INVITES_DISABLED`
 //! feature, which has no end, and turns it off again when the invites are
-//! resumed there.
+//! resumed there before that day is over. After it, Discord's own pause is
+//! gone, and its reply looks the same for a resume as for a change to the
+//! server's DMs, so the feature then stays until invites are enabled again in
+//! the server's Invites settings.
 
-use std::cell::RefCell;
+use std::{
+   cell::RefCell,
+   collections::BTreeMap,
+};
 
 use sunbird::plugin::{
    discord::{
@@ -24,14 +30,65 @@ use sunbird::plugin::{
    },
    entities::Body,
    json::Value,
+   host::now,
    log::{
       Level,
       write,
    },
+   storage,
    ui::toast,
 };
 
 const FEATURE: &str = "INVITES_DISABLED";
+/// Where [`Pauses`] is kept.
+const PAUSES: &str = "pauses";
+const DAY_MS: u64 = 86_400_000;
+
+/// Discord's own pauses.
+#[derive(Default, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
+struct Pauses {
+   /// Server id to when its pause ends, in ms since the Unix epoch.
+   #[json(default)]
+   until: BTreeMap<String, u64>,
+}
+
+/// What a reply about a server's incident actions means for its invites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+   /// Paused until this time.
+   Paused(u64),
+   Resumed,
+   /// Something else changed, like the server's DMs.
+   Neither,
+}
+
+/// Reads the end Discord's reply gives the pause, `known` being the end of
+/// the last one. Without one, invites were resumed only if that pause was
+/// still running.
+fn change(until: Option<u64>, known: Option<u64>, now: u64) -> Change {
+   match until {
+      Some(until) if until > now => Change::Paused(until),
+      _ if known.is_some_and(|known| known > now) => Change::Resumed,
+      _ => Change::Neither,
+   }
+}
+
+/// `2026-12-21T12:34:56.789000+00:00` as ms since the Unix epoch. Discord
+/// always writes these in UTC, and anything after the seconds is dropped.
+fn parse_iso(text: &str) -> Option<u64> {
+   let number = |range: std::ops::Range<usize>| text.get(range)?.parse::<u64>().ok();
+   let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+   let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+   if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+      return None;
+   }
+   // Howard Hinnant's `days_from_civil`, for years past 1970.
+   let year = if month <= 2 { year - 1 } else { year };
+   let (era, yoe) = (year / 400, year % 400);
+   let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+   let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+   Some(days * DAY_MS + ((hour * 60 + minute) * 60 + second) * 1000)
+}
 
 thread_local! {
    static HOOK: RefCell<Option<Interceptor>> = const { RefCell::new(None) };
@@ -145,9 +202,57 @@ impl Plugin for PauseInvitesForever {
       let Some(reply) = body.json() else {
          return;
       };
-      let paused = reply
+      let at = now();
+      let until = reply
          .get("invites_disabled_until")
-         .is_some_and(|until| until.text().is_some());
-      follow(&guild, paused).await;
+         .and_then(|until| until.text())
+         .map(|until| parse_iso(&until).unwrap_or(at + DAY_MS));
+      let mut pauses = storage::get(PAUSES)
+         .and_then(|text| Pauses::parse(&text))
+         .unwrap_or_default();
+      let change = change(until, pauses.until.get(&guild).copied(), at);
+      match change {
+         Change::Paused(until) => {
+            pauses.until.insert(guild.clone(), until);
+         },
+         Change::Resumed => {
+            pauses.until.remove(&guild);
+         },
+         Change::Neither => return,
+      }
+      if let Err(err) = storage::set(PAUSES, &pauses.to_json()) {
+         write(Level::Warn, &format!("saving the pause: {}", err.name()));
+      }
+      follow(&guild, change != Change::Resumed).await;
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   const NOW: u64 = 1_000_000;
+
+   #[test]
+   fn pausing_and_resuming_are_followed() {
+      assert_eq!(change(Some(NOW + 1), None, NOW), Change::Paused(NOW + 1));
+      assert_eq!(change(None, Some(NOW + 1), NOW), Change::Resumed);
+   }
+
+   #[test]
+   fn pausing_dms_later_leaves_the_invites_paused() {
+      assert_eq!(change(None, Some(NOW - 1), NOW), Change::Neither);
+      assert_eq!(change(Some(NOW - 1), Some(NOW - 1), NOW), Change::Neither);
+      assert_eq!(change(None, None, NOW), Change::Neither);
+   }
+
+   #[test]
+   fn reads_discords_timestamps() {
+      assert_eq!(
+         parse_iso("2021-03-04T12:34:56.789000+00:00"),
+         Some(1_614_861_296_000)
+      );
+      assert_eq!(parse_iso("1970-01-01T00:00:00"), Some(0));
+      assert_eq!(parse_iso("2021-13-04T00:00:00"), None);
    }
 }
