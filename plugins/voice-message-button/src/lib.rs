@@ -39,7 +39,7 @@ struct VoiceMessageButton;
    description: "Puts Record Voice Message in the chat bar on Windows and Linux, where Discord keeps it in the + menu",
    version: "1.0.0",
    platform: ["windows-x86_64", "linux-x86_64"],
-   min_sunbird: "2026.12.22.0000",
+   min_sunbird: "2026.12.23.2200",
    author: "DarkPhilosophy",
 )]
 impl Plugin for VoiceMessageButton {
