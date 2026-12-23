@@ -107,7 +107,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`server-time-limit`](plugins/server-time-limit) | Sets daily time limits for servers, and blocks a server until midnight once its time is used up |
 | [`session-notifier`](plugins/session-notifier) | Notifies you when your account signs in on a new device |
 | [`shortcut-screenshare`](plugins/shortcut-screenshare) | Starts, stops and switches a screen share of a display, a camera or the window in front from global shortcuts (Windows x86-64) |
-| [`show-pronouns`](plugins/show-pronouns) | Shows pronouns from the Discord profiles your client already loads, without asking Discord for more |
+| [`show-pronouns`](plugins/show-pronouns) | Shows people's pronouns next to their name in chat |
 | [`show-timeout-duration`](plugins/show-timeout-duration) | Shows remaining timeout duration beside usernames |
 | [`view-icons`](plugins/view-icons) | Lets you copy and save avatars opened in the media viewer (Desktop) |
 | [`voice-indicator`](plugins/voice-indicator) | Shows a speaker icon next to the name of anyone in a voice channel you can see |

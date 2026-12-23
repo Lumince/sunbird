@@ -1,10 +1,15 @@
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{
+        HashMap,
+        HashSet,
+        VecDeque,
+    },
 };
 
 use sunbird::plugin::{
     discord::{
+        get,
         observe,
         Interceptor,
         Method,
@@ -20,7 +25,9 @@ use sunbird::plugin::{
     },
     host::{
         current_user,
+        defer,
         now,
+        sleep,
     },
     json::{
         Kind as JsonKind,
@@ -81,10 +88,18 @@ struct Options {
     #[setting(
         key = "fetchProfiles",
         title = "Observe profiles Discord loads",
-        description = "Cache pronouns from numeric-user profile responses Discord requests itself. Responses for /users/@me/profile are skipped because their originating account cannot be reliably identified after an account switch. This plugin never sends profile requests.",
+        description = "Cache pronouns from numeric-user profile responses Discord requests itself. Responses for /users/@me/profile are skipped because their originating account cannot be reliably identified after an account switch. This setting sends no requests of its own.",
         default = false
     )]
     fetch_profiles: bool,
+
+    #[setting(
+        key = "loadProfiles",
+        title = "Load pronouns in chat",
+        description = "Ask Discord for the pronouns of people whose messages you see, without opening their profiles. One person at a time, and each is remembered for days.",
+        default = true
+    )]
+    load_profiles: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
@@ -92,7 +107,18 @@ enum Hook {
     Ready,
     Profile,
     AuthorName,
+    /// Asks for the profiles that are waiting.
+    Load,
 }
+
+/// Between two profile requests.
+const PACE_MS: u32 = 1_500;
+/// People waiting to be asked about. Scrolling past more drops the oldest, who
+/// wait again when they are drawn again.
+const WAITING: usize = 40;
+/// How long to leave Discord alone after it says to slow down, unless it names
+/// a longer time.
+const REST_MS: u32 = 60_000;
 
 #[derive(Clone)]
 struct Entry {
@@ -113,6 +139,13 @@ struct StoredEntry {
 struct State {
     account_id: Option<u64>,
     cache: HashMap<u64, Entry>,
+
+    /// Who to ask about, the one drawn last at the end.
+    waiting: VecDeque<u64>,
+    /// Whether `load_waiting` runs.
+    loading: bool,
+    /// People whose profile did not load, until a restart.
+    failed: HashSet<u64>,
 
     decorator: Option<Decorator>,
     _subscriptions: Vec<Subscription>,
@@ -381,6 +414,94 @@ fn store_pronouns(user_id: u64, raw_text: &str) {
     save_cache();
 }
 
+/// Has `user_id`'s profile asked for, unless it is or failed already.
+fn want(user_id: u64) {
+    let start = STATE.with_borrow_mut(|state| {
+        if state.failed.contains(&user_id) {
+            return false;
+        }
+
+        state.waiting.retain(|waiting| *waiting != user_id);
+        state.waiting.push_back(user_id);
+
+        while state.waiting.len() > WAITING {
+            state.waiting.pop_front();
+        }
+
+        !state.loading
+    });
+
+    if start {
+        defer(Hook::Load.into(), user_id);
+    }
+}
+
+/// Asks for the waiting profiles one at a time, the person drawn last first.
+async fn load_waiting() {
+    if STATE.with_borrow_mut(|state| std::mem::replace(&mut state.loading, true)) {
+        return;
+    }
+
+    while Options::load().load_profiles {
+        let Some(user_id) = STATE.with_borrow_mut(|state| state.waiting.pop_back()) else {
+            break;
+        };
+
+        // Discord may have loaded the profile itself meanwhile.
+        if cached(user_id).is_some() {
+            continue;
+        }
+
+        let path = format!(
+            "/users/{user_id}/profile?with_mutual_guilds=false&with_mutual_friends=false"
+        );
+
+        let mut pause = PACE_MS;
+        match get(path).await {
+            Ok(response) if (200..300).contains(&response.status) => {
+                match Value::parse(&response.body)
+                    .and_then(|profile| pronouns_from_json(&profile))
+                {
+                    Some(pronouns) => store_pronouns(user_id, &pronouns),
+                    None => {
+                        STATE.with_borrow_mut(|state| state.failed.insert(user_id));
+                    },
+                }
+            },
+
+            Ok(response) if response.status == 429 => {
+                let asked = Value::parse(&response.body)
+                    .and_then(|body| body.get("retry_after")?.number())
+                    .unwrap_or(0.0);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "clamped to half an hour"
+                )]
+                let asked = (asked.clamp(0.0, 1_800.0) * 1_000.0) as u32;
+                pause = asked.max(REST_MS);
+                STATE.with_borrow_mut(|state| state.waiting.push_back(user_id));
+                log(Level::Warn, "Discord asked to slow down, waiting");
+            },
+
+            // Bots, and people Discord won't show a profile of.
+            Ok(response) if (400..500).contains(&response.status) => {
+                STATE.with_borrow_mut(|state| state.failed.insert(user_id));
+            },
+
+            // Offline or Discord's own trouble. The next draw asks again.
+            Ok(_) | Err(_) => {},
+        }
+
+        sleep(pause).await;
+    }
+
+    STATE.with_borrow_mut(|state| {
+        state.loading = false;
+        state.waiting.clear();
+    });
+}
+
 fn render_author(user_id: u64) -> Option<Rendered> {
     let options = Options::load();
 
@@ -391,7 +512,12 @@ fn render_author(user_id: u64) -> Option<Rendered> {
         return None;
     }
 
-    let entry = cached(user_id)?;
+    let Some(entry) = cached(user_id) else {
+        if options.load_profiles {
+            want(user_id);
+        }
+        return None;
+    };
 
     if entry.text.is_empty() {
         return None;
@@ -419,8 +545,8 @@ struct ShowPronouns;
     tags: Hook,
     settings: Options,
     grants: [gateway, discord_read],
-    description: "Shows pronouns from Discord profile responses without making profile requests",
-    version: "0.3.2",
+    description: "Shows people's pronouns next to their name in chat",
+    version: "0.4.0",
     author: "Toxin.Zero",
 )]
 impl Plugin for ShowPronouns {
@@ -495,6 +621,12 @@ impl Plugin for ShowPronouns {
         set_account(account_id);
     }
 
+    async fn deferred(tag: Hook, _id: u64) {
+        if tag == Hook::Load {
+            load_waiting().await;
+        }
+    }
+
     /// Desktop account switches do not send READY.
     ///
     /// The SDK's account-handler export supplies the account that has
@@ -515,7 +647,7 @@ impl Plugin for ShowPronouns {
         }
 
         // A 429 is not cached, but it must not prevent later successful
-        // responses from being stored. The plugin never sends requests.
+        // responses from being stored.
         if status == 429 {
             log(
                 Level::Debug,

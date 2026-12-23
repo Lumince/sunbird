@@ -94,6 +94,7 @@ mod server_list_indicators;
 mod session_notifier;
 mod shortcut_screenshare;
 mod show_me_your_name;
+mod show_pronouns;
 mod show_timeout_duration;
 mod silent_message_toggle;
 mod silent_typing;
