@@ -1952,7 +1952,8 @@ impl Platform for Desktop {
          phoenix_ui_desktop::notify(
             "Sunbird safe mode",
             Some(&format!(
-               "{why} Plugins are off for this start. Restart Discord to load them again."
+               "{why} Plugins are off for this start. To load them again, press Restart \
+                Normally in User Settings -> Sunbird."
             )),
          );
       } else {
