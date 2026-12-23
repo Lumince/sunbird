@@ -243,6 +243,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fakenitro"
+version = "0.7.9"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "favorite-anything"
 version = "0.4.2"
 dependencies = [
@@ -300,6 +307,13 @@ dependencies = [
 [[package]]
 name = "gif-paste"
 version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "gif-provider-switcher"
+version = "0.4.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -407,6 +421,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "keyword-notify"
+version = "1.0.1"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "leb128fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -461,6 +482,13 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "message-latency"
 version = "0.3.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "message-logger"
+version = "0.5.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -628,8 +656,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "permissions-viewer"
+version = "1.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "pin-dms"
 version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "platform-indicators"
+version = "1.0.5"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -705,6 +747,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relationship-notifier"
+version = "1.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "reply-timestamp"
 version = "1.0.0"
 dependencies = [
@@ -714,6 +763,13 @@ dependencies = [
 [[package]]
 name = "reverse-image-search"
 version = "1.0.1"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "reviewdb"
+version = "0.3.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -799,6 +855,13 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "server-details"
+version = "1.0.8"
+dependencies = [
+ "sunbird-sdk",
 ]
 
 [[package]]

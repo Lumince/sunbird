@@ -152,6 +152,15 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`no-unblock-to-jump`](plugins/no-unblock-to-jump) | Jumps to a blocked or ignored person's message without asking you to unblock them first (Windows and Linux) |
 | [`custom-sounds`](plugins/custom-sounds) | Silences or replaces individual Discord sounds (Desktop) |
 | [`notification-volume`](plugins/notification-volume) | Plays notification, call and other app sounds quieter (Desktop) |
+| [`fakenitro`](plugins/fakenitro) | Unlocks Nitro stream quality, themes and app icons, sends custom emojis and stickers as links, and renders fake emojis, stickers, and GIFs as real ones |
+| [`gif-provider-switcher`](plugins/gif-provider-switcher) | Searches GIFs on Tenor, Giphy, or Klipy |
+| [`keyword-notify`](plugins/keyword-notify) | Notifies you when someone says one of your keywords or regexes in the servers you pick |
+| [`message-logger`](plugins/message-logger) | Keeps deleted messages and edit history |
+| [`permissions-viewer`](plugins/permissions-viewer) | View the permissions a user or channel has, and the roles of a server |
+| [`platform-indicators`](plugins/platform-indicators) | Shows which devices people are online from: desktop, mobile, web or console |
+| [`relationship-notifier`](plugins/relationship-notifier) | Notifies you when you lose a friend, a friend request, a server or a group |
+| [`reviewdb`](plugins/reviewdb) | Adds a ReviewDB tab to user profiles |
+| [`server-details`](plugins/server-details) | Right-click a server for Server Info, friends, blocked and ignored users. Optionally show details on hover. |
 | [`one-ping-per-dm`](plugins/one-ping-per-dm) | Pings only for the first unread message of a DM, until you read it (Windows and Linux) |
 | [`who-reacted`](plugins/who-reacted) | Names the people who reacted under each message (Desktop) |
 | [`reply-timestamp`](plugins/reply-timestamp) | Shows when the message a reply answers was sent (Desktop) |
