@@ -1,10 +1,10 @@
-//! Names who reacted under a message, like Vencord's `WhoReacted`, which shows
-//! their avatars on the reactions.
+//! Puts the avatars of who reacted on each reaction, like Vencord's
+//! `WhoReacted`.
 //!
 //! A message Discord draws tells its reactions but not who added them, so those
 //! are asked for one reaction at a time, the message drawn last first. When a
-//! reaction comes or goes, only that one is asked for again, and what it said
-//! before shows until then.
+//! reaction comes or goes, only that one is asked for again, and who it showed
+//! before stays until then.
 
 use std::{
    cell::RefCell,
@@ -46,12 +46,12 @@ use sunbird_sdk::{
 #[derive(sunbird_sdk::Settings)]
 struct Options {
    #[setting(
-      key = "names",
-      title = "Names per reaction",
-      description = "How many people to name for each reaction, from 1 to 20. The rest are counted",
+      key = "avatars",
+      title = "Avatars per reaction",
+      description = "How many people to show on each reaction, from 1 to 10. The rest are counted",
       default = 5.0
    )]
-   names:          f64,
+   avatars:        f64,
    #[setting(
       key = "reactionLimit",
       title = "Most reactions",
@@ -66,28 +66,20 @@ struct Options {
       default = 0.0
    )]
    reactor_limit:  f64,
-   #[setting(
-      key = "clickable",
-      title = "Clickable names",
-      description = "Show people as mentions, which open their profile. Someone Discord hasn't \
-                     loaded shows as unknown",
-      default = false
-   )]
-   clickable:      bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
 enum Hook {
-   Line,
+   Draw,
    Changed,
    Cleared,
-   /// Asks for the names that are missing.
+   /// Asks for the people who are missing.
    Fetch,
 }
 
 /// Messages whose reactions are kept, the oldest dropped first.
 const KEPT: usize = 512;
-/// Messages waiting for names. Scrolling past more drops the oldest, which ask
+/// Messages waiting for people. Scrolling past more drops the oldest, which ask
 /// again when they are drawn again.
 const WAITING: usize = 30;
 /// Between two requests, as Vencord waits.
@@ -100,11 +92,11 @@ const RATE_LIMITED: u16 = 429;
 struct Reaction {
    /// The emoji as the reaction route takes it.
    key:    String,
-   /// The emoji as Discord markup.
-   label:  String,
-   /// How many people added it, and how many of those as a super reaction.
+   /// A custom emoji's id or a unicode emoji, as the client tells reactions
+   /// apart.
+   emoji:  String,
+   /// How many people added it, those of the super reaction beside it apart.
    total:  u64,
-   supers: u64,
    people: Vec<Person>,
    /// Whether `people` is current.
    known:  bool,
@@ -112,8 +104,9 @@ struct Reaction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Person {
-   id:   u64,
-   name: String,
+   id:     u64,
+   /// Their avatar's hash, empty for a default one.
+   avatar: String,
 }
 
 struct Reacted {
@@ -127,7 +120,7 @@ struct State {
    order:          VecDeque<u64>,
    waiting:        VecDeque<u64>,
    fetching:       bool,
-   line:           Option<Decorator>,
+   drawn:          Option<Decorator>,
    _subscriptions: Vec<Subscription>,
 }
 
@@ -159,26 +152,14 @@ fn escaped(text: &str) -> String {
       .collect()
 }
 
-/// `text` drawn as it is, not as markup.
-fn plain(text: &str) -> String {
-   text
-      .chars()
-      .flat_map(|c| [c.is_ascii_punctuation().then_some('\\'), Some(c)])
-      .flatten()
-      .filter(|c| !c.is_control())
-      .collect()
-}
-
-/// An emoji as the reaction route takes it and as markup, `None` for a deleted
-/// one.
+/// An emoji as the reaction route takes it and as [`Reaction::emoji`], `None`
+/// for a deleted one.
 fn emoji(value: &Value) -> Option<(String, String)> {
    let name = value.get("name").and_then(|name| name.text()).filter(|name| !name.is_empty())?;
-   let Some(id) = value.get("id").and_then(|id| id.unsigned()) else {
-      return Some((escaped(&name), name));
-   };
-   let animated = value.get("animated").and_then(|on| on.boolean()).unwrap_or(false);
-   let mark = if animated { "a" } else { "" };
-   Some((format!("{}:{id}", escaped(&name)), format!("<{mark}:{name}:{id}>")))
+   Some(match value.get("id").and_then(|id| id.unsigned()) {
+      Some(id) => (format!("{}:{id}", escaped(&name)), id.to_string()),
+      None => (escaped(&name), name),
+   })
 }
 
 /// The reactions message `id` was last drawn with and its channel, nothing
@@ -193,18 +174,18 @@ fn drawn(id: u64) -> Option<Reacted> {
       .items()
       .iter()
       .filter_map(|reaction| {
-         let (key, label) = emoji(&reaction.get("emoji")?)?;
-         let total = reaction.get("count")?.unsigned()?;
+         let (key, emoji) = emoji(&reaction.get("emoji")?)?;
+         let all = reaction.get("count")?.unsigned()?;
          let supers = reaction
             .get("count_details")
             .and_then(|details| details.get("burst"))
             .and_then(|burst| burst.unsigned())
             .unwrap_or(0);
+         let total = all.saturating_sub(supers);
          (total > 0).then_some(Reaction {
             key,
-            label,
+            emoji,
             total,
-            supers: supers.min(total),
             people: Vec::new(),
             known: false,
          })
@@ -233,8 +214,7 @@ fn read(id: u64) -> bool {
       if let Some(before) = state.messages.remove(&id) {
          for reaction in &mut now.reactions {
             if let Some(old) = before.reactions.iter().find(|old| old.key == reaction.key) {
-               reaction.known = old.known
-                  && (old.total, old.supers) == (reaction.total, reaction.supers);
+               reaction.known = old.known && old.total == reaction.total;
                reaction.people.clone_from(&old.people);
             }
          }
@@ -267,8 +247,8 @@ fn read(id: u64) -> bool {
 
 fn redraw(id: Option<u64>) {
    STATE.with_borrow(|state| {
-      if let Some(line) = &state.line {
-         line.invalidate(id);
+      if let Some(drawn) = &state.drawn {
+         drawn.invalidate(id);
       }
    });
 }
@@ -294,39 +274,29 @@ async fn ask(path: String) -> Option<Response> {
 /// Up to `most` people who added `reaction` to message `id`, `None` when
 /// Discord won't say.
 async fn people(channel: u64, id: u64, reaction: &Reaction, most: usize) -> Option<Vec<Person>> {
-   let mut people = Vec::<Person>::new();
-   for (kind, count) in [(0, reaction.total - reaction.supers), (1, reaction.supers)] {
-      if count == 0 || people.len() >= most {
-         continue;
-      }
-      let path = format!(
-         "/channels/{channel}/messages/{id}/reactions/{}?limit={}&type={kind}",
-         reaction.key,
-         most - people.len(),
-      );
-      let answer = ask(path).await?;
-      if answer.status != 200 {
-         return None;
-      }
-      for user in Value::parse(&answer.body)?.items() {
-         let Some(user_id) = user.get("id").and_then(|id| id.unsigned()) else {
-            continue;
-         };
-         let name = ["global_name", "username"]
-            .into_iter()
-            .find_map(|key| user.get(key)?.text().filter(|name| !name.is_empty()));
-         if let Some(name) = name
-            && people.iter().all(|person| person.id != user_id)
-         {
-            people.push(Person { id: user_id, name });
-         }
-      }
-      sleep(PACE_MS).await;
+   let answer = ask(format!(
+      "/channels/{channel}/messages/{id}/reactions/{}?limit={most}&type=0",
+      reaction.key,
+   ))
+   .await?;
+   if answer.status != 200 {
+      return None;
    }
+   let people = Value::parse(&answer.body)?
+      .items()
+      .iter()
+      .filter_map(|user| {
+         Some(Person {
+            id:     user.get("id")?.unsigned()?,
+            avatar: user.get("avatar").and_then(|hash| hash.text()).unwrap_or_default(),
+         })
+      })
+      .collect();
+   sleep(PACE_MS).await;
    Some(people)
 }
 
-/// Asks for every missing name, the message drawn last first.
+/// Asks for everyone missing, the message drawn last first.
 async fn fetch() {
    if STATE.with_borrow_mut(|state| std::mem::replace(&mut state.fetching, true)) {
       return;
@@ -346,7 +316,7 @@ async fn fetch() {
       let Some((channel, missing)) = missing else {
          continue;
       };
-      let most = whole(Options::load().names, 1.0, 20.0);
+      let most = whole(Options::load().avatars, 1.0, 10.0);
       for reaction in missing {
          let found = people(channel, id, &reaction, most).await;
          STATE.with_borrow_mut(|state| {
@@ -355,7 +325,7 @@ async fn fetch() {
             });
             // One that changed meanwhile is asked for again.
             if let Some(kept) = kept
-               && (kept.total, kept.supers) == (reaction.total, reaction.supers)
+               && kept.total == reaction.total
             {
                kept.known = true;
                kept.people = found.unwrap_or_default();
@@ -367,31 +337,25 @@ async fn fetch() {
    STATE.with_borrow_mut(|state| state.fetching = false);
 }
 
-fn line(message: &Reacted, options: &Options) -> Option<String> {
-   let most = whole(options.names, 1.0, 20.0);
-   let parts = message
-      .reactions
-      .iter()
-      .filter(|reaction| !reaction.people.is_empty())
-      .map(|reaction| {
-         let names = reaction
-            .people
-            .iter()
-            .take(most)
-            .map(|person| {
-               if options.clickable {
-                  format!("<@{}>", person.id)
-               } else {
-                  plain(&person.name)
-               }
-            })
-            .collect::<Vec<_>>();
-         let more = reaction.total.saturating_sub(names.len() as u64);
-         let more = if more > 0 { format!(" +{more}") } else { String::new() };
-         format!("{} {}{more}", reaction.label, names.join(", "))
-      })
-      .collect::<Vec<_>>();
-   (!parts.is_empty()).then(|| format!("-# {}", parts.join("  •  ")))
+/// `reaction` as `message-reactions` takes it, `None` while nobody is known.
+fn piece(reaction: &Reaction, most: usize) -> Option<Piece> {
+   if reaction.people.is_empty() {
+      return None;
+   }
+   let mut text = reaction.emoji.clone();
+   for person in reaction.people.iter().take(most) {
+      text.push_str(&format!(" {}:{}", person.id, person.avatar));
+   }
+   let shown = reaction.people.len().min(most) as u64;
+   let more = reaction.total.saturating_sub(shown);
+   if more > 0 {
+      text.push_str(&format!(" +{more}"));
+   }
+   Some(Piece {
+      text,
+      color: None,
+      icons: Vec::new(),
+   })
 }
 
 struct WhoReacted;
@@ -400,8 +364,8 @@ struct WhoReacted;
    platform: "desktop",
    settings: Options,
    grants: [gateway, discord_read],
-   description: "Names the people who reacted under each message",
-   version: "1.0.0",
+   description: "Shows the avatars of who reacted on each reaction",
+   version: "2.0.0",
    author: "Lumince",
    tags: Hook,
    enabled: false,
@@ -423,10 +387,10 @@ impl Plugin for WhoReacted {
       .into_iter()
       .map(|(hook, event)| subscribe(hook.into(), event.name(), any()))
       .collect::<Result<Vec<_>, _>>()?;
-      let line = decorate(Hook::Line.into(), Decoration::MessageContentMarkup.name(), 0)?;
+      let drawn = decorate(Hook::Draw.into(), Decoration::MessageReactions.name(), 0)?;
       STATE.with_borrow_mut(|state| {
          state._subscriptions = subscriptions;
-         state.line = Some(line);
+         state.drawn = Some(drawn);
       });
       Ok(())
    }
@@ -477,14 +441,17 @@ impl Plugin for WhoReacted {
       if !STATE.with_borrow(|state| state.messages.contains_key(&id)) {
          read(id);
       }
-      let text = STATE.with_borrow(|state| line(state.messages.get(&id)?, &Options::load()))?;
-      Some(Rendered {
-         pieces: vec![Piece {
-            text,
-            color: None,
-            icons: Vec::new(),
-         }],
-         tint:   None,
-      })
+      let most = whole(Options::load().avatars, 1.0, 10.0);
+      let pieces = STATE.with_borrow(|state| {
+         let message = state.messages.get(&id)?;
+         Some(
+            message
+               .reactions
+               .iter()
+               .filter_map(|reaction| piece(reaction, most))
+               .collect::<Vec<_>>(),
+         )
+      })?;
+      (!pieces.is_empty()).then_some(Rendered { pieces, tint: None })
    }
 }
