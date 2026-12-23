@@ -69,6 +69,7 @@ use sunbird::plugin::{
       MenuTarget,
       Mounted,
       Node,
+      Scroll,
       Select,
       SelectEntry,
       Space,
@@ -104,6 +105,8 @@ const OPTIONS: &str = "options";
 const PRESETS: [u64; 4] = [15, 30, 60, 120];
 /// Seconds counted between saves.
 const SAVE_EVERY: u32 = 15;
+/// What the button for the server to add says before one is picked.
+const PICK: &str = "Pick a server";
 /// How long a dismissed block notice stays away while the server is still
 /// open, so there is time to leave it.
 const GRACE_MS: u64 = 5000;
@@ -111,7 +114,7 @@ const GRACE_MS: u64 = 5000;
 const LONGEST_TICK_MS: u64 = 5000;
 
 /// Node tags. Each server row of the options takes `ROWS + 4 * index` and the
-/// three after it.
+/// three after it, and each server to add takes `FOUND + index`.
 mod tag {
    pub const TIMER: u32 = 1;
    pub const MENU: u32 = 2;
@@ -135,6 +138,7 @@ mod tag {
    pub const ADD_MINUTES: u32 = 31;
    pub const FIND_SERVER: u32 = 32;
    pub const ROWS: u32 = 100;
+   pub const FOUND: u32 = 100_000;
 }
 
 #[derive(Clone, Default, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
@@ -234,9 +238,126 @@ struct Edit {
    /// The server picked to add a limit to, and its minutes a day.
    adding:     Option<u64>,
    add_limit:  String,
-   /// The dropdown of servers to add, and every server it can list.
-   servers:    Option<Node>,
-   others:     Vec<(u64, String)>,
+   /// Where a server to add is picked, when there is one left to add.
+   picker:     Option<Picker>,
+}
+
+/// The "Pick a server" button, which turns into a search box over a list of
+/// servers while one is being picked.
+struct Picker {
+   holder: Node,
+   button: Node,
+   search: Node,
+   scroll: Node,
+   /// What the list says when the search finds nothing.
+   none:   Node,
+   /// Every server it can list, with its row, and whether the row is shown.
+   others: Vec<(u64, String, Node, bool)>,
+   open:   bool,
+}
+
+impl Picker {
+   fn new(others: &[(u64, String)]) -> Result<Self, UiError> {
+      let others = others
+         .iter()
+         .zip(tag::FOUND..)
+         .map(|((guild, name), tag)| {
+            let line = Node::create(
+               tag::OPTIONS,
+               &Component::Row(Stack {
+                  gap:   Space::Xs,
+                  align: Align::Center,
+                  wrap:  false,
+               }),
+            )?;
+            // Phones have no server icon to draw.
+            if let Ok(icon) = Node::create_server_icon(tag::OPTIONS, *guild, 24) {
+               line.insert(&icon, None);
+            }
+            line.insert(&Node::create(tag, &button(name, ButtonStyle::Ghost))?, None);
+            Ok((*guild, name.clone(), line, false))
+         })
+         .collect::<Result<_, UiError>>()?;
+      let picker = Self {
+         holder: Node::create(tag::OPTIONS, &column())?,
+         button: Node::create(tag::ADD_SERVER, &button(PICK, ButtonStyle::Secondary))?,
+         search: Node::create(
+            tag::FIND_SERVER,
+            &Component::Input(Input {
+               initial:     String::new(),
+               placeholder: "Search servers".to_owned(),
+               style:       InputStyle::Search,
+               multiline:   false,
+            }),
+         )?,
+         scroll: Node::create(
+            tag::OPTIONS,
+            &Component::Scroll(Scroll {
+               max_height: Some(200),
+               columns:    1,
+            }),
+         )?,
+         none: Node::create(
+            tag::OPTIONS,
+            &text("No servers found".to_owned(), TextStyle::Muted),
+         )?,
+         others,
+         open: false,
+      };
+      picker.holder.insert(&picker.button, None);
+      Ok(picker)
+   }
+
+   /// Puts the search box and the list where the button was.
+   fn open(&mut self) {
+      if !self.open {
+         self.open = true;
+         self.search.set_input("");
+         self.find("");
+         self.holder.remove(&self.button);
+         self.holder.insert(&self.search, None);
+         self.holder.insert(&self.scroll, None);
+      }
+   }
+
+   /// Puts the button back, named after the server at `index`, and returns the
+   /// server.
+   fn pick(&mut self, index: usize) -> Option<u64> {
+      let (guild, name, ..) = self.others.get(index)?;
+      let _ = self.button.update(&button(name, ButtonStyle::Secondary));
+      if self.open {
+         self.open = false;
+         self.holder.remove(&self.search);
+         self.holder.remove(&self.scroll);
+         self.holder.insert(&self.button, None);
+      }
+      Some(*guild)
+   }
+
+   /// Lists the servers whose name has `search` in it, in any case.
+   fn find(&mut self, search: &str) {
+      let search = search.trim().to_lowercase();
+      self.scroll.remove(&self.none);
+      for (_, _, line, shown) in &mut self.others {
+         if std::mem::take(shown) {
+            self.scroll.remove(line);
+         }
+      }
+      for (_, name, line, shown) in &mut self.others {
+         if named(name, &search) {
+            *shown = true;
+            self.scroll.insert(line, None);
+         }
+      }
+      if !self.others.iter().any(|&(.., shown)| shown) {
+         self.scroll.insert(&self.none, None);
+      }
+   }
+}
+
+/// Whether `name` has the lowercase `search` in it, in any case.
+fn named(name: &str, search: &str) -> bool {
+   name.to_lowercase().contains(search)
 }
 
 #[derive(Default)]
@@ -984,37 +1105,6 @@ fn toggle(tag: u32, label: &str, on: bool) -> Result<Node, UiError> {
    )
 }
 
-/// The servers whose name has `search` in it, in any case. A picked one stays
-/// listed, so a search never drops the pick.
-fn server_list(others: &[(u64, String)], search: &str, picked: Option<u64>) -> Select {
-   let search = search.trim().to_lowercase();
-   let found: Vec<_> = others
-      .iter()
-      .filter(|(guild, name)| {
-         Some(*guild) == picked || name.to_lowercase().contains(&search)
-      })
-      .collect();
-   let label = if found.is_empty() {
-      "No servers found"
-   } else {
-      "Pick a server"
-   };
-   let mut entries = vec![SelectEntry {
-      value: String::new(),
-      label: label.to_owned(),
-   }];
-   entries.extend(found.into_iter().map(|(guild, name)| {
-      SelectEntry {
-         value: guild.to_string(),
-         label: name.clone(),
-      }
-   }));
-   Select {
-      entries,
-      selected: Some(picked.map(|guild| guild.to_string()).unwrap_or_default()),
-   }
-}
-
 #[expect(clippy::too_many_lines, reason = "one dialog laid out top to bottom")]
 fn build_options(
    guilds: &[u64],
@@ -1085,16 +1175,12 @@ fn build_options(
          None,
       );
    }
-   let mut servers = None;
+   let mut picker = None;
    if !others.is_empty() {
       heading(&root, "Add a server")?;
-      root.insert(
-         &Node::create(tag::FIND_SERVER, &input("", "Search servers"))?,
-         None,
-      );
-      let node = Node::create_select(tag::ADD_SERVER, &server_list(others, "", None))?;
-      root.insert(&node, None);
-      servers = Some(node);
+      let made = Picker::new(others)?;
+      root.insert(&made.holder, None);
+      picker = Some(made);
       labeled(
          &root,
          "Minutes a day",
@@ -1220,8 +1306,7 @@ fn build_options(
          confirm: String::new(),
          adding: None,
          add_limit: String::new(),
-         servers,
-         others: others.to_vec(),
+         picker,
       });
    });
    Ok(())
@@ -1385,7 +1470,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.1.0",
+   version: "1.2.0",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1587,12 +1672,22 @@ impl Plugin for ServerTimeLimit {
                   (tag::DIFFICULTY, Event::Input(value)) => edit.difficulty = value,
                   (tag::PASSCODE, Event::Input(text)) => edit.passcode = text,
                   (tag::CONFIRM, Event::Input(text)) => edit.confirm = text,
-                  (tag::ADD_SERVER, Event::Input(value)) => edit.adding = value.parse().ok(),
+                  (tag::ADD_SERVER, Event::Press) => {
+                     if let Some(picker) = &mut edit.picker {
+                        picker.open();
+                     }
+                  },
+                  (tag::FOUND.., Event::Press) => {
+                     if let Some(picker) = &mut edit.picker
+                        && let Ok(index) = usize::try_from(tag - tag::FOUND)
+                     {
+                        edit.adding = picker.pick(index).or(edit.adding);
+                     }
+                  },
                   (tag::ADD_MINUTES, Event::Input(text)) => edit.add_limit = text,
                   (tag::FIND_SERVER, Event::Input(text)) => {
-                     if let Some(servers) = &edit.servers {
-                        let list = server_list(&edit.others, &text, edit.adding);
-                        let _ = servers.update_select(&list);
+                     if let Some(picker) = &mut edit.picker {
+                        picker.find(&text);
                      }
                   },
                   (tag, event) => {
