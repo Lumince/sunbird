@@ -212,7 +212,32 @@ static HIDDEN_ROWS: AtomicU8 = AtomicU8::new(0);
 pub fn hide_rows(rows: impl Iterator<Item = Row>) {
    let bits = rows.fold(0, |bits, row| bits | row.bit());
    if HIDDEN_ROWS.swap(bits, Ordering::AcqRel) != bits {
+      hide_chevrons(bits);
       crate::accessories::invalidate_discord_windows();
+   }
+}
+
+/// The element rules' layer that hides the device menus' chevrons.
+const CHEVRONS_LAYER: u64 = u64::from_be_bytes(*b"chevrons");
+
+/// Hides the device menus in `bits` where Discord builds the account row from
+/// `Node`s, which pass no `Div::id`: each is a chevron beside
+/// its button there, which an element rule leaves out.
+fn hide_chevrons(bits: u8) {
+   let css: String = [
+      (Row::InputMenu, "#account-input-pair #mute-chevron"),
+      (Row::OutputMenu, "#account-output-pair #deafen-chevron"),
+   ]
+   .into_iter()
+   .filter(|(row, _)| bits & row.bit() != 0)
+   .map(|(_, chevron)| format!("{chevron} {{ display: none; }}\n"))
+   .collect();
+   crate::elements::drop_layer(CHEVRONS_LAYER);
+   if css.is_empty() || !crate::elements::supported() {
+      return;
+   }
+   if let Err(err) = crate::elements::add_layer(CHEVRONS_LAYER, &css) {
+      log::warn!("account menus: {err:?}, the chevrons stay");
    }
 }
 
@@ -733,9 +758,10 @@ pub mod buttons {
    /// The account row's microphone button and its menu chevron, which the
    /// account buttons go ahead of.
    const ACCOUNT_ANCHOR: &[u8] = b"account-input-pair";
-   /// The account row's buttons are 2rem boxes around 1.25rem icons.
-   const ACCOUNT_PAD_REMS: f32 = 0.375;
-   const ACCOUNT_GAP_REMS: f32 = 0.5;
+   /// The account row's buttons are 32px boxes around 20px icons, 8px apart.
+   const ACCOUNT_ICON: f32 = 20.0;
+   const ACCOUNT_PAD: f32 = 6.0;
+   const ACCOUNT_GAP: f32 = 8.0;
    /// The chat bar's icons sit 2.5rem apart, so they follow Discord's zoom:
    /// 1.25rem boxes with 1.25rem between ours, and less before the emoji
    /// button, whose element is wider than its icon.
@@ -846,7 +872,7 @@ pub mod buttons {
          s.length(s.at.padding[3], gpui_rems(LEAD_REMS));
       });
       for button in buttons.iter() {
-         if let Some(cell) = icon_button(button, 0.0) {
+         if let Some(cell) = icon_button(button, gpui_rems(ICON_REMS), None) {
             ours = push_cell(ours, cell, button, "sunbird-composer");
          }
       }
@@ -855,6 +881,12 @@ pub mod buttons {
       // SAFETY: as above.
       unsafe { ptr::write(wrapper, div) };
       crate::health::slot_drawn(phoenix_runtime::MountSlot::ComposerActions);
+   }
+
+   /// `px` at 100% zoom as the account row's own buttons are sized: with
+   /// Discord's zoom and without its chat font size, which rems carry too.
+   fn account_length(px: f32) -> u64 {
+      crate::headers::chrome_scaled(px).map_or_else(|| gpui_rems(px / 16.0), gpui_px)
    }
 
    /// Builds the row of account buttons, with right padding when nested inside
@@ -867,14 +899,18 @@ pub mod buttons {
       }
       let mut ours = h_row(0.0, false)?;
       style_div(&mut ours, |s| {
-         s.lengths(&s.at.gap, gpui_rems(ACCOUNT_GAP_REMS));
+         s.lengths(&s.at.gap, account_length(ACCOUNT_GAP));
          s.set(s.at.align_items, ALIGN_CENTER);
          if pad_right {
-            s.length(s.at.padding[1], gpui_rems(ACCOUNT_GAP_REMS));
+            s.length(s.at.padding[1], account_length(ACCOUNT_GAP));
          }
       });
       for button in buttons.iter() {
-         if let Some(cell) = icon_button(button, ACCOUNT_PAD_REMS) {
+         if let Some(cell) = icon_button(
+            button,
+            account_length(ACCOUNT_ICON),
+            Some(account_length(ACCOUNT_PAD)),
+         ) {
             ours = push_cell(ours, cell, button, "sunbird-account");
          }
       }
@@ -1015,7 +1051,7 @@ pub mod buttons {
    /// `button` drawn like the chat bar's own, with its label as a tooltip
    /// where Mana's `Clickable` was found.
    pub fn element(button: &Button) -> Option<RawAnyElement> {
-      let cell = icon_button(button, 0.0)?;
+      let cell = icon_button(button, gpui_rems(ICON_REMS), None)?;
       match CLICKABLE.get() {
          Some(found) => {
             let id = format!("sunbird-gif-{}", button.id);
@@ -1037,7 +1073,7 @@ pub mod buttons {
    /// A button drawn like the chat bar's own: its icon in Discord's
    /// interactive icon color, or the plugin's tint while it has one, with
    /// `pad_rems` around it.
-   fn icon_button(button: &Button, pad_rems: f32) -> Option<RawDiv> {
+   fn icon_button(button: &Button, size: u64, pad: Option<u64>) -> Option<RawDiv> {
       let color = button.tint.map_or_else(
          || crate::mana_theme::color_to_hsla(crate::mana_theme::sunbird_palette().icon, None),
          gpui::argb_to_hsla,
@@ -1045,8 +1081,8 @@ pub mod buttons {
       let mut cell = h_row(0.0, false)?;
       style_div(&mut cell, |s| {
          s.set(s.at.mouse_cursor, CURSOR_POINTING_HAND);
-         if pad_rems > 0.0 {
-            s.lengths(&s.at.padding, gpui_rems(pad_rems));
+         if let Some(pad) = pad {
+            s.lengths(&s.at.padding, pad);
          }
          if let Some(background) = button.background {
             s.solid_background(gpui::argb_to_hsla(background));
@@ -1055,7 +1091,7 @@ pub mod buttons {
       });
       if let Some(mut icon) = button
          .icon
-         .and_then(|path| svg_any(path, gpui_rems(ICON_REMS), color))
+         .and_then(|path| svg_any(path, size, color))
       {
          push_any(&mut cell, &mut icon);
       } else {
