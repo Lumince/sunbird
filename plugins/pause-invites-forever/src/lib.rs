@@ -133,6 +133,16 @@ fn json_list(list: &[String]) -> String {
    format!("{{\"features\":[{}]}}", items.join(","))
 }
 
+/// What to tell the user when Discord turned the change down, with its own
+/// reason when it gave one.
+fn refused(status: u16, reason: Option<&str>) -> String {
+   let reason = reason.map_or_else(String::new, |reason| format!("{reason}, "));
+   format!(
+      "Discord wouldn't keep the invites paused ({reason}HTTP {status}), so they resume when the \
+       pause ends"
+   )
+}
+
 /// Matches the server's feature to whether its invites are paused now.
 async fn follow(guild: &str, paused: bool) {
    let res = match get(format!("/guilds/{guild}")).await {
@@ -164,7 +174,8 @@ async fn follow(guild: &str, paused: bool) {
       Ok(res) => {
          write(Level::Warn, &format!("feature change: HTTP {}", res.status));
          if paused {
-            toast("Discord wouldn't keep the invites paused, so they resume when the pause ends");
+            let reason = Value::parse(&res.body).and_then(|reply| reply.get("message")?.text());
+            toast(&refused(res.status, reason.as_deref()));
          }
       },
       Err(err) => write(Level::Warn, &format!("feature change: {}", err.name())),
@@ -176,7 +187,7 @@ struct PauseInvitesForever;
 #[sunbird_sdk::plugin(
    grants: [discord_read, discord_write],
    description: "Keeps a server's invites paused until you resume them, instead of for a day at most",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "Lumince",
 )]
 impl Plugin for PauseInvitesForever {
@@ -244,6 +255,12 @@ mod tests {
       assert_eq!(change(None, Some(NOW - 1), NOW), Change::Neither);
       assert_eq!(change(Some(NOW - 1), Some(NOW - 1), NOW), Change::Neither);
       assert_eq!(change(None, None, NOW), Change::Neither);
+   }
+
+   #[test]
+   fn a_refusal_says_why() {
+      assert!(refused(403, Some("Missing Permissions")).contains("(Missing Permissions, HTTP 403)"));
+      assert!(refused(500, None).contains("(HTTP 500)"));
    }
 
    #[test]
