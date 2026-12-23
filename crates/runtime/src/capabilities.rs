@@ -142,6 +142,8 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::StreamDiscordAudio
          | Tweak::YoutubeEmbedAds
          | Tweak::WindowFit
+         | Tweak::LinksIn(_)
+         | Tweak::SaveFiles
          | Tweak::YoutubeEmbedUnblock => Err(UiRefusal::NotOnThisPlatform),
       }
    }
@@ -170,7 +172,12 @@ impl Tweak {
          // on Windows, and the engine's macOS encoders don't read the list.
          // Only Windows' engine runs Go Live's sound in a process of its own.
          // Window sizing watches Win32 window events.
-         Self::DenyEncoders(_) | Self::StreamDiscordAudio | Self::WindowFit
+         // Links are caught on their way to a Win32 call.
+         Self::DenyEncoders(_)
+         | Self::StreamDiscordAudio
+         | Self::WindowFit
+         | Self::LinksIn(_)
+         | Self::SaveFiles
             if os != "windows" =>
          {
             Err(UiRefusal::NotOnThisPlatform)

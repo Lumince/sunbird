@@ -326,6 +326,11 @@ pub enum Tweak {
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.
    WindowFit,
+   /// Links to this app's site open in the app.
+   LinksIn(LinkApp),
+   /// A file sent in a chat is saved to the Downloads folder, where Discord
+   /// would open it in the browser.
+   SaveFiles,
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
 }
@@ -389,6 +394,16 @@ impl FromStr for RowLook {
 
 /// The name of [`Tweak::HorizontalServers`] before its [`RowLook`].
 const HORIZONTAL_SERVERS: &str = "horizontal-servers";
+/// An app [`Tweak::LinksIn`] opens links in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LinkApp {
+   Spotify,
+   Steam,
+   Epic,
+   Tidal,
+   AppleMusic,
+}
+
 /// Where [`Tweak::RoleColors`] colors names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RoleColorPlace {
@@ -470,6 +485,12 @@ impl FromStr for Tweak {
          "stream-discord-audio" => Self::StreamDiscordAudio,
          "youtube-embed-ads" => Self::YoutubeEmbedAds,
          "window-fit" => Self::WindowFit,
+         "links-in-spotify" => Self::LinksIn(LinkApp::Spotify),
+         "links-in-steam" => Self::LinksIn(LinkApp::Steam),
+         "links-in-epic" => Self::LinksIn(LinkApp::Epic),
+         "links-in-tidal" => Self::LinksIn(LinkApp::Tidal),
+         "links-in-apple-music" => Self::LinksIn(LinkApp::AppleMusic),
+         "save-files" => Self::SaveFiles,
          "youtube-embed-unblock" => Self::YoutubeEmbedUnblock,
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,

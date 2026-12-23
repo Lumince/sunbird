@@ -190,6 +190,16 @@ names! {
       /// A Discord window that opens maximized with a black background, or reaches under the
       /// taskbar, is sized again once, as dragging it off and back does. Windows only.
       WindowFit = "window-fit",
+      /// Links to Spotify open in its app, where it is installed. Windows only, as for the
+      /// others.
+      LinksInSpotify = "links-in-spotify",
+      LinksInSteam = "links-in-steam",
+      LinksInEpic = "links-in-epic",
+      LinksInTidal = "links-in-tidal",
+      LinksInAppleMusic = "links-in-apple-music",
+      /// A file sent in a chat is saved to the Downloads folder, where Discord would open it in
+      /// the browser. Windows only.
+      SaveFiles = "save-files",
       /// A `YouTube` embed the video's owner keeps off other sites, like many
       /// label music videos, reopens on `youtube-nocookie.com`, which plays
       /// it. Reaches the next embed that opens. x86-64 Windows and Linux only.

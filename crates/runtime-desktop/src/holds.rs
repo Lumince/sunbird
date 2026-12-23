@@ -12,6 +12,7 @@ use std::sync::{
 
 use phoenix_runtime::{
    FolderAct,
+   LinkApp,
    RoleColorPlace,
    RowLook,
    encoders::Encoders,
@@ -103,6 +104,10 @@ pub enum Hold {
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
+   /// Links open in this app ([`crate::links`]).
+   LinksIn(LinkApp),
+   /// Sent files are saved, not opened ([`crate::links`]).
+   SaveFiles,
 }
 
 struct Held {
@@ -165,6 +170,8 @@ impl Hold {
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
          Self::WindowFit => "window sizing",
+         Self::LinksIn(_) => "links in apps",
+         Self::SaveFiles => "file downloads",
       }
    }
 }
@@ -304,6 +311,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       #[cfg(not(x86_desktop))]
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
       Hold::WindowFit => cfg!(windows),
+      Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
    note(owner, &hold, taken);
    if !taken {
@@ -408,6 +416,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::StreamDiscordAudio
          | Hold::YoutubeEmbedAds
          | Hold::WindowFit
+         | Hold::LinksIn(_)
+         | Hold::SaveFiles
          | Hold::YoutubeEmbedUnblock => {},
       }
       false
@@ -580,6 +590,12 @@ fn apply(held: &[Held]) {
    #[cfg(windows)]
    crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
+   crate::links::set(
+      held.iter().filter_map(|entry| {
+         if let Hold::LinksIn(app) = entry.hold { Some(app) } else { None }
+      }),
+      held.iter().any(|entry| entry.hold == Hold::SaveFiles),
+   );
    #[cfg(x86_desktop)]
    crate::embed_script::set(
       held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),

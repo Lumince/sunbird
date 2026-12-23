@@ -181,6 +181,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "direct-file-download"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "disable-call-idle"
 version = "0.2.0"
 dependencies = [
@@ -601,6 +608,13 @@ dependencies = [
 
 [[package]]
 name = "one-ping-per-dm"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "open-in-app"
 version = "1.0.0"
 dependencies = [
  "sunbird-sdk",

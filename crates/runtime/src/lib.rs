@@ -130,6 +130,7 @@ pub use platform::{
    Platform,
    ProgressSpec,
    Rendered,
+   LinkApp,
    RoleColorPlace,
    RowAlign,
    RowLook,

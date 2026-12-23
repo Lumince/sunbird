@@ -153,6 +153,8 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`custom-sounds`](plugins/custom-sounds) | Silences or replaces individual Discord sounds (Desktop) |
 | [`notification-volume`](plugins/notification-volume) | Plays notification, call and other app sounds quieter (Desktop) |
 | [`one-ping-per-dm`](plugins/one-ping-per-dm) | Pings only for the first unread message of a DM, until you read it (Windows and Linux) |
+| [`open-in-app`](plugins/open-in-app) | Opens Spotify, Steam, Epic Games, Tidal and Apple Music links in their apps instead of your browser (Windows) |
+| [`direct-file-download`](plugins/direct-file-download) | Saves files from chat straight to your Downloads folder instead of opening your browser (Windows) |
 | [`no-system-badge`](plugins/no-system-badge) | Hides the unread badge on the system tray icon and the taskbar or Dock (Desktop) |
 | [`pause-invites-forever`](plugins/pause-invites-forever) | Keeps a server's invites paused until you resume them, instead of for a day at most |
 | [`pin-dms`](plugins/pin-dms) | Pins private channels and group DMs into collapsible colored categories, from the DM header or right-click menus (Desktop) |
