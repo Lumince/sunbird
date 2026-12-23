@@ -1,6 +1,7 @@
 //! Deleting messages without Discord's confirmation, for the
 //! `no-delete-confirm` tweak: its own Delete runs as if Shift were held
-//! ([`phoenix_sigs::locate::chat::delete_command`]).
+//! ([`phoenix_sigs::locate::chat::delete_command`]). The `reply-ping-off` tweak
+//! runs its Reply the same way, whose ping Shift turns off.
 
 use std::sync::{
    OnceLock,
@@ -11,6 +12,7 @@ use std::sync::{
 };
 
 use phoenix_hook::image::Image;
+use phoenix_sigs::locate::chat::REPLY;
 
 /// `run(pane, command, message id, skip, window, app)`.
 type RunFn = unsafe extern "C" fn(usize, u8, u64, bool, usize, usize);
@@ -24,6 +26,7 @@ struct Runner {
 
 static RUNNER: OnceLock<Runner> = OnceLock::new();
 static SKIP: AtomicBool = AtomicBool::new(false);
+static NO_PING: AtomicBool = AtomicBool::new(false);
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let found = match crate::located::DELETE_COMMAND.get(ix) {
@@ -58,6 +61,11 @@ pub fn skip(on: bool) {
    SKIP.store(on, Ordering::Relaxed);
 }
 
+/// Starts replies with their ping off, which the reply bar can turn on.
+pub fn no_ping(on: bool) {
+   NO_PING.store(on, Ordering::Relaxed);
+}
+
 unsafe extern "C" fn run_detour(
    pane: usize,
    command: u8,
@@ -67,7 +75,9 @@ unsafe extern "C" fn run_detour(
    app: usize,
 ) {
    let Runner { run, delete } = RUNNER.wait();
-   let skip = skip || command == *delete && SKIP.load(Ordering::Relaxed);
+   let skip = skip
+      || command == *delete && SKIP.load(Ordering::Relaxed)
+      || command == REPLY && NO_PING.load(Ordering::Relaxed);
    // SAFETY: forwards the runner's own arguments, `skip` as Shift sets it.
    unsafe { run(pane, command, message, skip, window, app) };
 }

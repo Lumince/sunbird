@@ -30,7 +30,7 @@ pub struct PaneCommands {
 }
 
 /// `MessageCommand` numbers, as `chat/message_command.rs` matches them.
-const REPLY: u64 = 0;
+pub const REPLY: u8 = 0;
 const EDIT: u64 = 1;
 const DELETE: u64 = 12;
 
@@ -60,7 +60,7 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
    };
    let both = |via: usize| {
       Ok::<_, String>((
-         command_callback(ix, via, REPLY, b"reply")?,
+         command_callback(ix, via, u64::from(REPLY), b"reply")?,
          command_callback(ix, via, EDIT, b"edit")?,
       ))
    };
@@ -72,7 +72,7 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
    let (reply, edit, on_the_menu) = match menu {
       Ok((reply, edit)) => (reply, edit, true),
       Err(err) => {
-         let (reply, edit) = copies(ix, &candidates(runner.start, REPLY)?, &candidates(
+         let (reply, edit) = copies(ix, &candidates(runner.start, u64::from(REPLY))?, &candidates(
             runner.start,
             EDIT,
          )?)

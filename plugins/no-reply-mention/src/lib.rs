@@ -1,3 +1,7 @@
+//! Keeps replies from pinging. Desktop starts them with the reply bar's ping
+//! off, where a click turns it on for one that should ping. Phones, and builds
+//! where that isn't found, have it taken off every reply as it is sent.
+
 use std::cell::RefCell;
 
 use exports::sunbird::plugin::discord_write_handler;
@@ -10,18 +14,30 @@ use sunbird::plugin::{
    },
    discord_write::intercept_requests,
    entities::Body,
+   tweaks::{
+      Held,
+      take,
+   },
 };
-use sunbird_sdk::Api;
+use sunbird_sdk::{
+   Api,
+   Tweak,
+};
 
 thread_local! {
+   static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
    static HOOK: RefCell<Option<Interceptor>> = const { RefCell::new(None) };
 }
 
 struct NoReplyMention;
 
-#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.2.0", author: "amaanq")]
+#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.3.0", author: "amaanq")]
 impl Plugin for NoReplyMention {
    async fn init() -> Result<(), String> {
+      if let Ok(held) = take(Tweak::ReplyPingOff.name()) {
+         HELD.set(Some(held));
+         return Ok(());
+      }
       let hook = intercept_requests(0, &Route {
          method:   Some(Method::Post),
          endpoint: Api::Messages.into(),

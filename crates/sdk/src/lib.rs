@@ -219,6 +219,9 @@ names! {
       /// The compositor draws the window's titlebar and frame, and Discord drops its own window
       /// buttons. Applies to windows opened after it is taken, so from the next start. Linux only.
       NativeTitlebar = "native-titlebar",
+      /// Replies start with "@ OFF" in the reply bar, as with Shift held, where a click still
+      /// turns the ping on. Desktop only.
+      ReplyPingOff = "reply-ping-off",
       /// New and deleted messages appear and disappear without fading.
       /// x86-64 only.
       NoAnimationMessageFade = "no-animation-message-fade",

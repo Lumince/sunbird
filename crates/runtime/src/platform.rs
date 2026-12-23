@@ -278,6 +278,8 @@ pub enum Tweak {
    MiddleClickAutoscroll,
    /// New and deleted messages appear and disappear without fading.
    NoAnimationMessageFade,
+   /// Replies start with their ping off, and the reply bar turns it on.
+   ReplyPingOff,
    /// The typing indicator's dots stay still. x86-64 Windows and Linux only.
    NoAnimationTypingDots,
    /// Jump goes straight to a blocked or ignored person's message without
@@ -495,6 +497,7 @@ impl FromStr for Tweak {
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
+         "reply-ping-off" => Self::ReplyPingOff,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
          "no-unblock-to-jump" => Self::NoUnblockToJump,
          "role-color-mentions" => Self::RoleColors(RoleColorPlace::Mentions),

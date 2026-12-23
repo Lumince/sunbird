@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "no-reply-mention"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "platform-indicators"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sunbird-sdk",
 ]

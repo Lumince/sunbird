@@ -106,6 +106,7 @@ impl TryFrom<Tweak> for MobileTweak {
          Tweak::HideFriendRequestCount
          | Tweak::HideMessageRequestCount
          | Tweak::HideSystemBadge
+         | Tweak::ReplyPingOff
          | Tweak::KeepDmCalls
          | Tweak::NoAfkMove
          | Tweak::SaveAvatars

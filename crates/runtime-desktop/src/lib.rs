@@ -1523,6 +1523,7 @@ impl Platform for Desktop {
          Tweak::NativeTitlebar => Hold::NativeTitlebar,
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
+         Tweak::ReplyPingOff => Hold::NoReplyPing,
          Tweak::NoAnimationTypingDots => Hold::NoTypingDots,
          Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::RoleColors(place) => Hold::RoleColors(place),
