@@ -403,7 +403,7 @@ unsafe fn lay_out(leave: &mut Leave, window: usize, div: *mut u8) {
             let index = crate::views::holding(children, div)?;
             Some(place(index, children.len(), parent.added))
          });
-         if child == Some(None) {
+         if matches!(child, Some(None)) {
             leave.adding = ADDING.try_with(|cell| cell.set(cell.get() + 1)).is_ok();
             return None;
          }
