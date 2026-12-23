@@ -133,6 +133,7 @@ mod tag {
    pub const CONFIRM: u32 = 29;
    pub const ADD_SERVER: u32 = 30;
    pub const ADD_MINUTES: u32 = 31;
+   pub const FIND_SERVER: u32 = 32;
    pub const ROWS: u32 = 100;
 }
 
@@ -233,6 +234,9 @@ struct Edit {
    /// The server picked to add a limit to, and its minutes a day.
    adding:     Option<u64>,
    add_limit:  String,
+   /// The dropdown of servers to add, and every server it can list.
+   servers:    Option<Node>,
+   others:     Vec<(u64, String)>,
 }
 
 #[derive(Default)]
@@ -980,6 +984,37 @@ fn toggle(tag: u32, label: &str, on: bool) -> Result<Node, UiError> {
    )
 }
 
+/// The servers whose name has `search` in it, in any case. A picked one stays
+/// listed, so a search never drops the pick.
+fn server_list(others: &[(u64, String)], search: &str, picked: Option<u64>) -> Select {
+   let search = search.trim().to_lowercase();
+   let found: Vec<_> = others
+      .iter()
+      .filter(|(guild, name)| {
+         Some(*guild) == picked || name.to_lowercase().contains(&search)
+      })
+      .collect();
+   let label = if found.is_empty() {
+      "No servers found"
+   } else {
+      "Pick a server"
+   };
+   let mut entries = vec![SelectEntry {
+      value: String::new(),
+      label: label.to_owned(),
+   }];
+   entries.extend(found.into_iter().map(|(guild, name)| {
+      SelectEntry {
+         value: guild.to_string(),
+         label: name.clone(),
+      }
+   }));
+   Select {
+      entries,
+      selected: Some(picked.map(|guild| guild.to_string()).unwrap_or_default()),
+   }
+}
+
 #[expect(clippy::too_many_lines, reason = "one dialog laid out top to bottom")]
 fn build_options(
    guilds: &[u64],
@@ -1050,25 +1085,16 @@ fn build_options(
          None,
       );
    }
+   let mut servers = None;
    if !others.is_empty() {
       heading(&root, "Add a server")?;
-      let mut entries = vec![SelectEntry {
-         value: String::new(),
-         label: "Pick a server".to_owned(),
-      }];
-      entries.extend(others.iter().map(|(guild, name)| {
-         SelectEntry {
-            value: guild.to_string(),
-            label: name.clone(),
-         }
-      }));
       root.insert(
-         &Node::create_select(tag::ADD_SERVER, &Select {
-            entries,
-            selected: Some(String::new()),
-         })?,
+         &Node::create(tag::FIND_SERVER, &input("", "Search servers"))?,
          None,
       );
+      let node = Node::create_select(tag::ADD_SERVER, &server_list(others, "", None))?;
+      root.insert(&node, None);
+      servers = Some(node);
       labeled(
          &root,
          "Minutes a day",
@@ -1194,6 +1220,8 @@ fn build_options(
          confirm: String::new(),
          adding: None,
          add_limit: String::new(),
+         servers,
+         others: others.to_vec(),
       });
    });
    Ok(())
@@ -1357,7 +1385,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.0.0",
+   version: "1.1.0",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1561,6 +1589,12 @@ impl Plugin for ServerTimeLimit {
                   (tag::CONFIRM, Event::Input(text)) => edit.confirm = text,
                   (tag::ADD_SERVER, Event::Input(value)) => edit.adding = value.parse().ok(),
                   (tag::ADD_MINUTES, Event::Input(text)) => edit.add_limit = text,
+                  (tag::FIND_SERVER, Event::Input(text)) => {
+                     if let Some(servers) = &edit.servers {
+                        let list = server_list(&edit.others, &text, edit.adding);
+                        let _ = servers.update_select(&list);
+                     }
+                  },
                   (tag, event) => {
                      let Some((index, field)) = row_field(tag) else {
                         return;
