@@ -46,12 +46,14 @@ use crate::{
    voice_preview,
 };
 
-/// As tall as the emoji, at 100% zoom like the rest.
-const SIZE: f32 = 20.0;
+/// As in Vencord's `WhoReacted`, at 100% zoom like the rest.
+const SIZE: f32 = 22.0;
 /// Asked for at twice the size, for zoom and sharp screens. GPUI draws a
 /// larger one grainy.
-const PIXELS: u32 = 40;
-const OVERLAP: f32 = 5.0;
+const PIXELS: u32 = 44;
+/// Tells overlapping avatars apart.
+const RIM: f32 = 1.0;
+const OVERLAP: f32 = 6.0;
 const GAP: f32 = 4.0;
 /// Avatars one button holds at most.
 const MOST: usize = 10;
@@ -321,23 +323,52 @@ fn reactors(found: &ReactionPill, count: *const u64) -> Option<Reactors> {
    accessories::reactors(message, &emoji)
 }
 
+/// What shows through an avatar with a transparent background, which would not
+/// read as a circle without: between the theme's surface and its dim text, so
+/// it stands out from the button on any theme.
+fn backing() -> [f32; 4] {
+   let palette = sunbird_palette();
+   let (under, over) = (palette.bg_surface, palette.text_muted);
+   let mix = |under: u8, over: u8| ((u16::from(under) * 3 + u16::from(over) * 2) / 5) as u8;
+   let color = phoenix_themes::Color::rgb(
+      mix(under.r, over.r),
+      mix(under.g, over.g),
+      mix(under.b, over.b),
+   );
+   color_to_hsla(color, None)
+}
+
+fn disc(div: &mut gpui::RawDiv, side: f32, color: [f32; 4]) {
+   gpui::style_div(div, |s| {
+      s.lengths(&s.at.size, zoomed(side));
+      s.lengths(&s.at.corner_radii, zoomed(side / 2.0));
+      s.solid_background(color);
+      s.float(s.at.flex_shrink, 0.0);
+   });
+}
+
 /// The avatars, each over the edge of the one before, and how many are left.
 fn faces(row: &mut gpui::RawDiv, people: &Reactors) {
+   let backing = backing();
+   let ring = color_to_hsla(sunbird_palette().bg_surface, None);
    for (index, url) in people.faces.iter().enumerate() {
-      let (Some(mut image), Some(mut face)) =
-         (gpui::image_zoomed(url, SIZE, SIZE / 2.0), gpui::h_row(0.0, false))
-      else {
+      let (Some(mut image), Some(mut face), Some(mut rim)) = (
+         gpui::image_zoomed(url, SIZE, SIZE / 2.0),
+         gpui::h_row(0.0, false),
+         gpui::h_row(0.0, false),
+      ) else {
          return;
       };
-      let left = if index == 0 { GAP } else { -OVERLAP };
-      gpui::style_div(&mut face, |s| {
-         s.lengths(&s.at.size, zoomed(SIZE));
-         s.length(s.at.margin[3], zoomed(left));
-         s.float(s.at.flex_shrink, 0.0);
-      });
+      disc(&mut face, SIZE, backing);
       gpui::push_any(&mut face, &mut image);
-      if let Some(mut face) = gpui::div_any(face) {
-         gpui::push_any(row, &mut face);
+      disc(&mut rim, SIZE + 2.0 * RIM, ring);
+      let left = if index == 0 { GAP } else { -OVERLAP };
+      gpui::style_div(&mut rim, |s| {
+         s.lengths(&s.at.padding, zoomed(RIM));
+         s.length(s.at.margin[3], zoomed(left));
+      });
+      if let Some(mut rim) = gpui::div_any(gpui::push_div(rim, face)) {
+         gpui::push_any(row, &mut rim);
       }
    }
    if people.more > 0
@@ -400,7 +431,7 @@ mod tests {
          .unwrap();
       assert_eq!(read.emoji, Emoji::Unicode("🔥".to_owned()));
       assert_eq!(read.faces, [
-         format!("https://cdn.discordapp.com/avatars/80351110224678912/{HASH}.png?size=40"),
+         format!("https://cdn.discordapp.com/avatars/80351110224678912/{HASH}.png?size=44"),
          voice_preview::avatar_sized(80351110224678913, None, PIXELS),
       ]);
       assert_eq!(read.more, 3);
