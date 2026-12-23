@@ -195,7 +195,8 @@ impl Platform {
 
    fn bounds(self) -> (f64, f64, f64, f64) {
       match self {
-         Self::Mobile => (-250.0, 0.0, 1500.0, 1500.0),
+         // Its path fills its height, where the others leave a margin.
+         Self::Mobile => (-400.0, -150.0, 1800.0, 1800.0),
          _ => (0.0, 0.0, 24.0, 24.0),
       }
    }
@@ -633,7 +634,7 @@ struct PlatformIndicators;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, http],
    description: "Shows which devices people are online from: desktop, mobile, web or console",
-   version: "1.0.5",
+   version: "1.0.6",
    author: "yuax",
    enabled: false,
    tags: Hook,
