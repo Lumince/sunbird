@@ -109,6 +109,7 @@ mod taptap;
 mod text_replace;
 mod translate;
 mod typing_indicator;
+mod unindent;
 mod unlocked_avatar_zoom;
 mod unsuppress_embeds;
 mod valid_user;

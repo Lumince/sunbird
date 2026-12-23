@@ -116,6 +116,7 @@ members  = [
   "text-replace",
   "translate",
   "typing-indicator",
+  "unindent",
   "unlocked-avatar-zoom",
   "unsuppress-embeds",
   "valid-user",
