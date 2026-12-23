@@ -767,6 +767,8 @@ pub enum Event {
    MessageCreate,
    MessageUpdate,
    MessageDelete,
+   MessageReactionAdd,
+   MessageReactionRemoveAll,
    GuildMemberUpdate,
 }
 
@@ -779,6 +781,8 @@ impl Event {
          Self::MessageCreate => "MESSAGE_CREATE",
          Self::MessageUpdate => "MESSAGE_UPDATE",
          Self::MessageDelete => "MESSAGE_DELETE",
+         Self::MessageReactionAdd => "MESSAGE_REACTION_ADD",
+         Self::MessageReactionRemoveAll => "MESSAGE_REACTION_REMOVE_ALL",
          Self::GuildMemberUpdate => "GUILD_MEMBER_UPDATE",
       }
    }
@@ -1171,6 +1175,28 @@ pub struct Message {
    kind:       Option<u8>,
    #[serde(skip_serializing_if = "Option::is_none")]
    message_reference: Option<Reference>,
+   #[serde(skip_serializing_if = "Vec::is_empty")]
+   reactions:  Vec<Reaction>,
+}
+
+/// An emoji on a message and how many people added it.
+#[derive(Serialize)]
+struct Reaction {
+   emoji: ReactionEmoji,
+   count: u64,
+   count_details: ReactionCounts,
+}
+
+#[derive(Serialize)]
+struct ReactionEmoji {
+   id:   Option<String>,
+   name: String,
+}
+
+#[derive(Serialize)]
+struct ReactionCounts {
+   normal: u64,
+   burst:  u64,
 }
 
 impl Message {
@@ -1201,6 +1227,7 @@ impl Message {
          mention_everyone: false,
          kind:       None,
          message_reference: None,
+         reactions:  Vec::new(),
       }
    }
 
@@ -1210,6 +1237,21 @@ impl Message {
       self.kind = Some(19);
       self.message_reference = Some(Reference {
          message_id: message.to_string(),
+      });
+      self
+   }
+
+   /// With `normal` reactions and `burst` super reactions of `emoji`, a custom
+   /// one when it has an id.
+   #[must_use]
+   pub fn reacted(mut self, name: &str, id: Option<u64>, normal: u64, burst: u64) -> Self {
+      self.reactions.push(Reaction {
+         emoji: ReactionEmoji {
+            id:   id.map(|id| id.to_string()),
+            name: name.to_owned(),
+         },
+         count: normal + burst,
+         count_details: ReactionCounts { normal, burst },
       });
       self
    }
