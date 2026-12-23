@@ -1167,6 +1167,10 @@ pub struct Message {
    mentions:   Vec<Mentioned>,
    #[serde(skip_serializing_if = "std::ops::Not::not")]
    mention_everyone: bool,
+   #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+   kind:       Option<u8>,
+   #[serde(skip_serializing_if = "Option::is_none")]
+   message_reference: Option<Reference>,
 }
 
 impl Message {
@@ -1195,7 +1199,19 @@ impl Message {
          channel_type: None,
          mentions:   Vec::new(),
          mention_everyone: false,
+         kind:       None,
+         message_reference: None,
       }
+   }
+
+   /// A reply to `message`.
+   #[must_use]
+   pub fn replying_to(mut self, message: u64) -> Self {
+      self.kind = Some(19);
+      self.message_reference = Some(Reference {
+         message_id: message.to_string(),
+      });
+      self
    }
 
    #[must_use]

@@ -80,6 +80,7 @@ members  = [
   "quick-mention",
   "quick-reply",
   "read-all",
+  "reply-timestamp",
   "reverse-image-search",
   "role-color-everywhere",
   "scroll-speed-fix",
