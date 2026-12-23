@@ -348,7 +348,7 @@ pub fn ready() -> bool {
    ORIGINAL.get().is_some()
       && (ANIMATED.get().is_some() || EXTENSION.get().is_some())
       && ACCESSORY.get().is_some()
-      && RENDER.get().is_some()
+      && (RENDER.get().is_some() || RENDER_WIDE.get().is_some())
       && (CLICK.get().is_some() || CLICK_POINTER.get().is_some())
       && gpui::allocator().is_some()
 }
