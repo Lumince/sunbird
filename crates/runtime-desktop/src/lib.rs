@@ -581,6 +581,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    let ix = located::LazyIndex::new(&image);
    located::prefetch(&ix);
    discord_version::read_date(&ix);
+   #[cfg(windows)]
+   encoders::prepare(home);
    critical("access_gate", open_access_gate(&image, &ix));
    open_gate_extras(&image, &ix);
    match config::read(home) {

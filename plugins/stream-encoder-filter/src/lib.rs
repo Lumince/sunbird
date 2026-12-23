@@ -39,7 +39,9 @@ impl Options {
    fn backends(&self) -> Vec<&'static str> {
       let mut backends = Vec::new();
       if self.intel {
-         backends.extend(["intel-dx11", "intel-cpu"]);
+         // Windows' own encoders run on the iGPU too, like for AV1 next to a
+         // card that can't encode it. NVIDIA and AMD cards have theirs above.
+         backends.extend(["intel-dx11", "intel-cpu", "wmf-gpu", "wmf-dx11"]);
       }
       if self.amd {
          backends.push("amd-dx11");
@@ -72,7 +74,7 @@ struct StreamEncoderFilter;
    description: "Keeps Go Live and camera encoding off the GPUs you pick, so a stream doesn't \
                  stutter while Discord copies frames to an iGPU. Changes apply when Discord \
                  next starts",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "Lumince",
    enabled: false,
 )]
