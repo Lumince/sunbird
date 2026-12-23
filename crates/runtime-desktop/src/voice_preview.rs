@@ -846,9 +846,14 @@ fn valid_hash(hash: &str) -> bool {
    hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-pub fn avatar(user: u64, hash: Option<&str>) -> String {
+fn avatar(user: u64, hash: Option<&str>) -> String {
+   avatar_sized(user, hash, 64)
+}
+
+/// `user`'s avatar at `size` pixels, one of those Discord's CDN takes.
+pub fn avatar_sized(user: u64, hash: Option<&str>, size: u32) -> String {
    if let Some(hash) = hash.filter(|hash| valid_hash(hash)) {
-      return format!("https://cdn.discordapp.com/avatars/{user}/{hash}.png?size=64");
+      return format!("https://cdn.discordapp.com/avatars/{user}/{hash}.png?size={size}");
    }
    format!(
       "https://cdn.discordapp.com/embed/avatars/{}.png",

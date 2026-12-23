@@ -726,6 +726,28 @@ pub fn reactors(
       .cloned()
 }
 
+/// Has plugins draw `message_id` again if they are done with it, showing what
+/// they drew until then.
+#[cfg(x86_desktop)]
+pub fn ask_again(message_id: u64) {
+   let done = |map: &BoundedCache<CacheEntry>| {
+      match map.get(message_id) {
+         Some(CacheEntry::Ready(items)) => Some(items.clone()),
+         _ => None,
+      }
+   };
+   let queued = CACHE.write().is_ok_and(|mut map| {
+      let Some(shown) = done(&map) else {
+         return false;
+      };
+      map.insert(message_id, CacheEntry::Pending(shown));
+      true
+   });
+   if queued {
+      let _ = ensure_worker().send(message_id);
+   }
+}
+
 /// A hash of who plugins draw on `message_id`'s reactions, 0 for nobody.
 #[cfg(x86_desktop)]
 pub fn reactors_hash(message_id: u64) -> u64 {

@@ -8,7 +8,9 @@
 //! it is.
 //!
 //! Discord draws a button anew only when a hash it keeps for it changes, so a
-//! detour of what compares them mixes the avatars into one.
+//! detour of what compares them mixes the avatars into one. When Discord's own
+//! change, a reaction did, and only now does the message plugins read tell it,
+//! so they are asked again.
 
 use std::{
    cell::RefCell,
@@ -35,7 +37,7 @@ use crate::{
    gpui::{
       self,
       RawAnyElement,
-      gpui_px,
+      zoomed,
    },
    mana_theme::{
       color_to_hsla,
@@ -44,8 +46,12 @@ use crate::{
    voice_preview,
 };
 
-const SIZE: f32 = 16.0;
-const OVERLAP: f32 = 4.0;
+/// As tall as the emoji, at 100% zoom like the rest.
+const SIZE: f32 = 20.0;
+/// Asked for at twice the size, for zoom and sharp screens. GPUI draws a
+/// larger one grainy.
+const PIXELS: u32 = 40;
+const OVERLAP: f32 = 5.0;
 const GAP: f32 = 4.0;
 /// Avatars one button holds at most.
 const MOST: usize = 10;
@@ -110,7 +116,7 @@ impl Reactors {
             && let Some((user, hash)) = word.split_once(':')
             && let Ok(user) = user.parse()
          {
-            faces.push(voice_preview::avatar(user, Some(hash)));
+            faces.push(voice_preview::avatar_sized(user, Some(hash), PIXELS));
          }
       }
       (!faces.is_empty()).then_some(Self { emoji, faces, more })
@@ -128,6 +134,8 @@ impl Reactors {
 thread_local! {
    /// The message and emoji behind each count's id.
    static BUTTONS: RefCell<BoundedCache<(u64, Emoji)>> = RefCell::new(BoundedCache::new(KEPT));
+   /// The hashes Discord last gave for a message's reaction, and ours.
+   static DRAWN: RefCell<BoundedCache<([u64; 2], u64)>> = RefCell::new(BoundedCache::new(KEPT));
 }
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
@@ -240,6 +248,41 @@ unsafe extern "C" fn draw_detour(
    unsafe { (hooked.draw)(out, captured, window, cx) }
 }
 
+/// Has plugins look again at a message whose reaction changed or is new, and
+/// Discord draw another frame where the avatars did: a button is told apart
+/// while a frame is drawn, and drawn anew in the next.
+///
+/// # Safety
+/// `key` is a message's id and an emoji's `String`.
+unsafe fn noticed(key: *const u64, hashes: [u64; 2], ours: u64) {
+   use std::hash::{
+      DefaultHasher,
+      Hash as _,
+      Hasher as _,
+   };
+   if !phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::MessageReactions) {
+      return;
+   }
+   // SAFETY: the caller's key, whose string follows the id as its capacity,
+   // address and length.
+   let [message, _, at, len] = unsafe { key.cast::<[u64; 4]>().read() };
+   let Some(len) = usize::try_from(len).ok().filter(|&len| at != 0 && len <= LONGEST_EMOJI) else {
+      return;
+   };
+   // SAFETY: as above.
+   let emoji = unsafe { std::slice::from_raw_parts(at as *const u8, len) };
+   let mut hasher = DefaultHasher::new();
+   (message, emoji).hash(&mut hasher);
+   let id = hasher.finish();
+   let last = DRAWN.with_borrow_mut(|drawn| drawn.insert(id, (hashes, ours)));
+   if last.is_none_or(|(last, _)| last != hashes) {
+      accessories::ask_again(message);
+   }
+   if last.is_some_and(|(_, last)| last != ours) {
+      accessories::redraw();
+   }
+}
+
 unsafe extern "C" fn keep_detour(
    out: usize,
    window: usize,
@@ -254,7 +297,13 @@ unsafe extern "C" fn keep_detour(
    } else {
       // SAFETY: the key starts with the message's id.
       let message = unsafe { *key };
-      panic::catch_unwind(|| accessories::reactors_hash(message)).unwrap_or_default()
+      panic::catch_unwind(|| {
+         let ours = accessories::reactors_hash(message);
+         // SAFETY: the locator found a key of the message and the emoji.
+         unsafe { noticed(key, [hash, other], ours) };
+         ours
+      })
+      .unwrap_or_default()
    };
    // SAFETY: Discord's own arguments. It only compares the hashes.
    unsafe { KEEP.wait()(out, window, key, hash ^ ours, other, content, cx) }
@@ -276,14 +325,14 @@ fn reactors(found: &ReactionPill, count: *const u64) -> Option<Reactors> {
 fn faces(row: &mut gpui::RawDiv, people: &Reactors) {
    for (index, url) in people.faces.iter().enumerate() {
       let (Some(mut image), Some(mut face)) =
-         (gpui::image_any(url, SIZE, SIZE, SIZE / 2.0), gpui::h_row(0.0, false))
+         (gpui::image_zoomed(url, SIZE, SIZE / 2.0), gpui::h_row(0.0, false))
       else {
          return;
       };
       let left = if index == 0 { GAP } else { -OVERLAP };
       gpui::style_div(&mut face, |s| {
-         s.lengths(&s.at.size, gpui_px(SIZE));
-         s.length(s.at.margin[3], gpui_px(left));
+         s.lengths(&s.at.size, zoomed(SIZE));
+         s.length(s.at.margin[3], zoomed(left));
          s.float(s.at.flex_shrink, 0.0);
       });
       gpui::push_any(&mut face, &mut image);
@@ -292,14 +341,14 @@ fn faces(row: &mut gpui::RawDiv, people: &Reactors) {
       }
    }
    if people.more > 0
-      && let Some(mut left) = gpui::text_line(
+      && let Some(mut left) = gpui::text_line_zoomed(
          &format!("+{}", people.more),
          color_to_hsla(sunbird_palette().text_muted, None),
          12.0,
          Some(600.0),
       )
    {
-      gpui::style_div(&mut left, |s| s.length(s.at.margin[3], gpui_px(GAP)));
+      gpui::style_div(&mut left, |s| s.length(s.at.margin[3], zoomed(GAP)));
       if let Some(mut left) = gpui::div_any(left) {
          gpui::push_any(row, &mut left);
       }
@@ -351,8 +400,8 @@ mod tests {
          .unwrap();
       assert_eq!(read.emoji, Emoji::Unicode("🔥".to_owned()));
       assert_eq!(read.faces, [
-         format!("https://cdn.discordapp.com/avatars/80351110224678912/{HASH}.png?size=64"),
-         voice_preview::avatar(80351110224678913, None),
+         format!("https://cdn.discordapp.com/avatars/80351110224678912/{HASH}.png?size=40"),
+         voice_preview::avatar_sized(80351110224678913, None, PIXELS),
       ]);
       assert_eq!(read.more, 3);
       let custom = Reactors::parse("1585138118086885376 80351110224678912:").unwrap();

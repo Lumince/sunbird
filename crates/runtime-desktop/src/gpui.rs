@@ -2204,6 +2204,18 @@ pub fn text_block(title: &str, subtitle: &str) -> Option<RawDiv> {
 
 /// One line of styled text, as tall as its own line height. `weight` is a
 /// font weight like 600 for semibold, where the build's style has the field.
+/// [`text_line`] that follows Discord's zoom.
+pub fn text_line_zoomed(
+   text: &str,
+   color_hsla: [f32; 4],
+   font_px: f32,
+   weight: Option<f32>,
+) -> Option<RawDiv> {
+   Builder::new(SYMBOLS.get()?)
+      .zoomed()
+      .text_line_weighted(text, color_hsla, font_px, weight)
+}
+
 pub fn text_line(
    text: &str,
    color_hsla: [f32; 4],
@@ -2920,6 +2932,11 @@ pub fn locate_img(ix: &crate::located::LazyIndex<'_>) {
 /// GPUI's HTTP client, anything else is read through Discord's asset loader.
 pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<RawAnyElement> {
    image_sized(source, gpui_px(width), gpui_px(height), gpui_px(radius))
+}
+
+/// [`image_any`] of a square that follows Discord's zoom.
+pub fn image_zoomed(source: &str, side: f32, radius: f32) -> Option<RawAnyElement> {
+   image_sized(source, zoomed(side), zoomed(side), zoomed(radius))
 }
 
 /// [`image_any`] taking encoded [`gpui_px`] or [`gpui_rems`] lengths.
