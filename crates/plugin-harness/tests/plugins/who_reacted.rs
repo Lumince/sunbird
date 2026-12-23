@@ -92,3 +92,28 @@ scenario!(a_message_without_reactions_asks_nothing, |app| {
    assert_eq!(drawn(app), [""; 0]);
    assert_eq!(app.requests(), []);
 });
+
+scenario!(a_reaction_discord_draws_late_still_shows, |app| {
+   reactors(app, "%F0%9F%91%8D", &[Some("aa")]);
+   app.draw_message(&Message::new(MESSAGE));
+   app.gateway_json(
+      Event::MessageReactionAdd,
+      &json!({
+         "user_id": "50", "message_id": MESSAGE.to_string(), "channel_id": "1",
+         "emoji": { "id": null, "name": "👍" }, "burst": false, "type": 0
+      })
+      .to_string(),
+   );
+   wait_for(app, &[]);
+   app.draw_message(&Message::new(MESSAGE).reacted("👍", None, 1, 0));
+   wait_for(app, &["👍 50:aa"]);
+});
+
+scenario!(asks_again_after_a_failure, |app| {
+   let path = format!("/channels/1/messages/{MESSAGE}/reactions/%F0%9F%91%8D?limit=5&type=0");
+   app.reply_with(Api::Other { method: Method::Get, path }, 500, &json!({}));
+   app.draw_message(&Message::new(MESSAGE).reacted("👍", None, 1, 0));
+   wait_for(app, &[]);
+   reactors(app, "%F0%9F%91%8D", &[Some("aa")]);
+   wait_for(app, &["👍 50:aa"]);
+});

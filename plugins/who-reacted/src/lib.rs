@@ -4,7 +4,8 @@
 //! A message Discord draws tells its reactions but not who added them, so those
 //! are asked for one reaction at a time, the message drawn last first. When a
 //! reaction comes or goes, only that one is asked for again, and who it showed
-//! before stays until then.
+//! before stays until then. Discord can draw the change much later, like once
+//! its window is back, and has this asked again when it does.
 
 use std::{
    cell::RefCell,
@@ -79,14 +80,15 @@ enum Hook {
 
 /// Messages whose reactions are kept, the oldest dropped first.
 const KEPT: usize = 512;
-/// Messages waiting for people. Scrolling past more drops the oldest, which ask
-/// again when they are drawn again.
-const WAITING: usize = 30;
 /// Between two requests, as Vencord waits.
 const PACE_MS: u32 = 250;
 /// How long Discord gets to draw a changed reaction.
 const DRAW_MS: u32 = 500;
+/// Before asking again after a failure.
+const RETRY_MS: u32 = 2000;
 const RATE_LIMITED: u16 = 429;
+/// How often one reaction is asked for before it is left alone.
+const TRIES: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Reaction {
@@ -100,6 +102,8 @@ struct Reaction {
    people: Vec<Person>,
    /// Whether `people` is current.
    known:  bool,
+   /// Requests that failed since `people` was current.
+   failed: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +192,7 @@ fn drawn(id: u64) -> Option<Reacted> {
             total,
             people: Vec::new(),
             known: false,
+            failed: 0,
          })
       })
       .collect::<Vec<_>>();
@@ -208,13 +213,16 @@ fn read(id: u64) -> bool {
    let now = drawn(id);
    let ready = STATE.with_borrow_mut(|state| {
       let Some(mut now) = now else {
-         state.messages.remove(&id);
+         if state.messages.remove(&id).is_some() {
+            state.order.retain(|kept| *kept != id);
+         }
          return true;
       };
       if let Some(before) = state.messages.remove(&id) {
          for reaction in &mut now.reactions {
             if let Some(old) = before.reactions.iter().find(|old| old.key == reaction.key) {
                reaction.known = old.known && old.total == reaction.total;
+               reaction.failed = old.failed;
                reaction.people.clone_from(&old.people);
             }
          }
@@ -231,11 +239,6 @@ fn read(id: u64) -> bool {
       if !ready {
          state.waiting.retain(|waiting| *waiting != id);
          state.waiting.push_back(id);
-         while state.waiting.len() > WAITING {
-            if let Some(old) = state.waiting.pop_front() {
-               state.messages.remove(&old);
-            }
-         }
       }
       ready
    });
@@ -253,32 +256,38 @@ fn redraw(id: Option<u64>) {
    });
 }
 
-/// One GET, again after the wait Discord asks for.
+/// One GET, again after each wait Discord asks for.
 async fn ask(path: String) -> Option<Response> {
-   let answer = get(path.clone()).await.ok()?;
-   if answer.status != RATE_LIMITED {
-      return Some(answer);
+   for _ in 0..TRIES {
+      let answer = get(path.clone()).await.ok()?;
+      if answer.status != RATE_LIMITED {
+         return Some(answer);
+      }
+      let secs = Value::parse(&answer.body)
+         .and_then(|body| body.get("retry_after")?.number())
+         .unwrap_or(1.0);
+      #[expect(
+         clippy::cast_possible_truncation,
+         clippy::cast_sign_loss,
+         reason = "clamped to a minute"
+      )]
+      sleep((secs.clamp(0.0, 60.0) * 1000.0) as u32 + PACE_MS).await;
    }
-   let secs = Value::parse(&answer.body)
-      .and_then(|body| body.get("retry_after")?.number())
-      .unwrap_or(1.0);
-   #[expect(
-      clippy::cast_possible_truncation,
-      clippy::cast_sign_loss,
-      reason = "clamped to a minute"
-   )]
-   sleep((secs.clamp(0.0, 60.0) * 1000.0) as u32 + PACE_MS).await;
-   get(path).await.ok()
+   None
 }
 
-/// Up to `most` people who added `reaction` to message `id`, `None` when
-/// Discord won't say.
+/// Up to `most` people who added `reaction` to message `id`, `None` when it is
+/// worth asking again.
 async fn people(channel: u64, id: u64, reaction: &Reaction, most: usize) -> Option<Vec<Person>> {
    let answer = ask(format!(
       "/channels/{channel}/messages/{id}/reactions/{}?limit={most}&type=0",
       reaction.key,
    ))
    .await?;
+   // A deleted message or a channel out of reach stays that way.
+   if (400..500).contains(&answer.status) {
+      return Some(Vec::new());
+   }
    if answer.status != 200 {
       return None;
    }
@@ -313,10 +322,11 @@ async fn fetch() {
             (message.channel, missing)
          })
       });
-      let Some((channel, missing)) = missing else {
+      let Some((channel, missing)) = missing.filter(|(_, missing)| !missing.is_empty()) else {
          continue;
       };
       let most = whole(Options::load().avatars, 1.0, 10.0);
+      let mut again = false;
       for reaction in missing {
          let found = people(channel, id, &reaction, most).await;
          STATE.with_borrow_mut(|state| {
@@ -327,8 +337,23 @@ async fn fetch() {
             if let Some(kept) = kept
                && kept.total == reaction.total
             {
-               kept.known = true;
-               kept.people = found.unwrap_or_default();
+               if let Some(found) = found {
+                  kept.people = found;
+                  kept.known = true;
+                  kept.failed = 0;
+               } else {
+                  kept.failed += 1;
+                  kept.known = kept.failed >= TRIES;
+                  again |= !kept.known;
+               }
+            }
+         });
+      }
+      if again {
+         sleep(RETRY_MS).await;
+         STATE.with_borrow_mut(|state| {
+            if !state.waiting.contains(&id) {
+               state.waiting.push_front(id);
             }
          });
       }
@@ -365,7 +390,7 @@ struct WhoReacted;
    settings: Options,
    grants: [gateway, discord_read],
    description: "Shows the avatars of who reacted on each reaction",
-   version: "2.0.0",
+   version: "2.0.1",
    author: "Lumince",
    tags: Hook,
    enabled: false,
@@ -420,6 +445,7 @@ impl Plugin for WhoReacted {
             // leaves the count as it was.
             if changed.as_ref().is_none_or(|(key, _)| *key == reaction.key) {
                reaction.known = false;
+               reaction.failed = 0;
             }
          }
          true
@@ -438,9 +464,7 @@ impl Plugin for WhoReacted {
    }
 
    fn render(_tag: Hook, id: u64) -> Option<Rendered> {
-      if !STATE.with_borrow(|state| state.messages.contains_key(&id)) {
-         read(id);
-      }
+      read(id);
       let most = whole(Options::load().avatars, 1.0, 10.0);
       let pieces = STATE.with_borrow(|state| {
          let message = state.messages.get(&id)?;
