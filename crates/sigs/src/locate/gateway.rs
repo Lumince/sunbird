@@ -449,7 +449,7 @@ fn ok_tag(ix: &Index<'_>, steps: &[Step]) -> Option<u64> {
 }
 
 /// The words of a Rust vtable at `vtable`: drop, size, align, then methods.
-fn vtable_words<const N: usize>(ix: &Index<'_>, vtable: usize) -> Option<[usize; N]> {
+pub(super) fn vtable_words<const N: usize>(ix: &Index<'_>, vtable: usize) -> Option<[usize; N]> {
    if !vtable.is_multiple_of(8) {
       return None;
    }

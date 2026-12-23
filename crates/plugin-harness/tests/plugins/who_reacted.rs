@@ -11,61 +11,57 @@ use serde_json::json;
 
 const MESSAGE: u64 = 900;
 
-fn reactors(app: &App, emoji: &str, kind: u8, limit: usize, names: &[&str]) {
-   let users = names
+fn reactors(app: &App, emoji: &str, avatars: &[Option<&str>]) {
+   let users = avatars
       .iter()
       .enumerate()
-      .map(|(index, name)| json!({ "id": (index + 50).to_string(), "username": "x", "global_name": name }))
+      .map(|(index, avatar)| json!({ "id": (index + 50).to_string(), "username": "x", "avatar": avatar }))
       .collect::<Vec<_>>();
    app.reply_with(
       Api::Other {
          method: Method::Get,
-         path:   format!("/channels/1/messages/{MESSAGE}/reactions/{emoji}?limit={limit}&type={kind}"),
+         path:   format!("/channels/1/messages/{MESSAGE}/reactions/{emoji}?limit=5&type=0"),
       },
       200,
       &users,
    );
 }
 
-fn line(app: &App) -> Option<String> {
-   app.decorations(Decoration::MessageContentMarkup, MESSAGE)
-      .first()
-      .map(phoenix_runtime::Rendered::text)
+fn drawn(app: &App) -> Vec<String> {
+   app.decorations(Decoration::MessageReactions, MESSAGE)
+      .iter()
+      .flat_map(|rendered| &rendered.pieces)
+      .map(|piece| piece.text.clone())
+      .collect()
 }
 
-fn wait_for(app: &App, text: &str) {
-   app.wait_until(text, |app| line(app).as_deref() == Some(text));
+fn wait_for(app: &App, pieces: &[&str]) {
+   app.wait_until("the avatars", |app| drawn(app) == pieces);
 }
 
-scenario!(names_who_reacted, |app| {
-   reactors(app, "%F0%9F%91%8D", 0, 5, &["Ann", "Bo_b"]);
-   reactors(app, "blob:7", 0, 5, &["Cy"]);
+scenario!(shows_who_reacted, |app| {
+   reactors(app, "%F0%9F%91%8D", &[Some("aa"), None]);
+   reactors(app, "blob:7", &[Some("bb")]);
    app.draw_message(
       &Message::new(MESSAGE).reacted("👍", None, 9, 0).reacted("blob", Some(7), 1, 0),
    );
-   wait_for(app, r"-# 👍 Ann, Bo\_b +7  •  <:blob:7> Cy");
+   wait_for(app, &["👍 50:aa 51: +7", "7 50:bb"]);
 });
 
-scenario!(names_super_reactions_after_the_others, |app| {
-   reactors(app, "%F0%9F%91%8D", 0, 5, &["Ann"]);
-   app.reply_with(
-      Api::Other {
-         method: Method::Get,
-         path:   format!("/channels/1/messages/{MESSAGE}/reactions/%F0%9F%91%8D?limit=4&type=1"),
-      },
-      200,
-      &[json!({ "id": "80", "username": "dee", "global_name": null })],
+scenario!(leaves_super_reactions_out, |app| {
+   reactors(app, "%F0%9F%91%8D", &[Some("aa")]);
+   app.draw_message(
+      &Message::new(MESSAGE).reacted("👍", None, 1, 1).reacted("🔥", None, 0, 2),
    );
-   app.draw_message(&Message::new(MESSAGE).reacted("👍", None, 1, 1));
-   wait_for(app, "-# 👍 Ann, dee");
+   wait_for(app, &["👍 50:aa"]);
 });
 
 scenario!(asks_again_when_a_reaction_changes, |app| {
-   reactors(app, "%F0%9F%91%8D", 0, 5, &["Ann"]);
+   reactors(app, "%F0%9F%91%8D", &[Some("aa")]);
    app.draw_message(&Message::new(MESSAGE).reacted("👍", None, 1, 0));
-   wait_for(app, "-# 👍 Ann");
+   wait_for(app, &["👍 50:aa"]);
 
-   reactors(app, "%F0%9F%91%8D", 0, 5, &["Ann", "Bob"]);
+   reactors(app, "%F0%9F%91%8D", &[Some("aa"), Some("bb")]);
    app.draw_message(&Message::new(MESSAGE).reacted("👍", None, 2, 0));
    app.gateway_json(
       Event::MessageReactionAdd,
@@ -75,24 +71,24 @@ scenario!(asks_again_when_a_reaction_changes, |app| {
       })
       .to_string(),
    );
-   wait_for(app, "-# 👍 Ann, Bob");
+   wait_for(app, &["👍 50:aa 51:bb"]);
 });
 
-scenario!(the_last_reaction_takes_the_line_with_it, |app| {
-   reactors(app, "%F0%9F%91%8D", 0, 5, &["Ann"]);
+scenario!(the_last_reaction_takes_the_avatars_with_it, |app| {
+   reactors(app, "%F0%9F%91%8D", &[Some("aa")]);
    app.draw_message(&Message::new(MESSAGE).reacted("👍", None, 1, 0));
-   wait_for(app, "-# 👍 Ann");
+   wait_for(app, &["👍 50:aa"]);
 
    app.draw_message(&Message::new(MESSAGE));
    app.gateway_json(
       Event::MessageReactionRemoveAll,
       &json!({ "message_id": MESSAGE.to_string(), "channel_id": "1" }).to_string(),
    );
-   app.wait_until("nothing", |app| line(app).is_none());
+   wait_for(app, &[]);
 });
 
 scenario!(a_message_without_reactions_asks_nothing, |app| {
    app.draw_message(&Message::new(MESSAGE));
-   assert_eq!(line(app), None);
+   assert_eq!(drawn(app), [""; 0]);
    assert_eq!(app.requests(), []);
 });

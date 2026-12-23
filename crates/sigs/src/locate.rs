@@ -104,6 +104,8 @@ pub mod profiles;
 #[cfg(desktop_locators)]
 pub mod rail;
 #[cfg(desktop_locators)]
+pub mod reaction_pill;
+#[cfg(desktop_locators)]
 pub mod reactions;
 #[cfg(desktop_locators)]
 pub mod ready;
@@ -2249,6 +2251,21 @@ pub const LOCATORS: &[Locator] = &[
       name:     "system badge",
       families: DESKTOP,
       run:      |ix| counts::system_badge(ix).and_then(|func| hookable(ix, func)),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "reaction button",
+      families: DESKTOP,
+      run:      |ix| {
+         if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
+            return Ok("x86-64 only".to_owned());
+         }
+         let found = reaction_pill::reaction_pill(ix)?;
+         hookable(ix, found.draw)?;
+         hookable(ix, found.count)?;
+         hookable(ix, found.keep)?;
+         Ok(format!("{found:x?}"))
+      },
    },
    #[cfg(desktop_locators)]
    Locator {

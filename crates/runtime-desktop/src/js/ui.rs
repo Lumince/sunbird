@@ -254,6 +254,8 @@ fn parse_rendered(
          row: None,
          bare: false,
          gray: false,
+         #[cfg(x86_desktop)]
+         reactors: Vec::new(),
          owner: None,
       });
    }
@@ -301,6 +303,8 @@ fn parse_rendered(
          row: None,
          bare: false,
          gray: false,
+         #[cfg(x86_desktop)]
+         reactors: Vec::new(),
          owner: None,
       });
    }

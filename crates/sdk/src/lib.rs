@@ -507,6 +507,12 @@ names! {
       /// Pieces are not drawn: answering at all draws them in gray, each in color while the
       /// pointer is on it. Hosts from before it refuse it as `not-found-in-this-build`.
       MessageMedia = "message-media",
+      /// The buttons of a message's reactions, on Desktop x86-64. The id is the message's. Each
+      /// piece's text is one reaction, its parts split by spaces: the emoji, or the id of a
+      /// custom one, then `user:avatar` for each person whose avatar goes after the count (the
+      /// avatar's hash, nothing for the default one), then `+n` for people left out. Super
+      /// reactions draw none. Hosts from before it refuse it as `not-found-in-this-build`.
+      MessageReactions = "message-reactions",
       /// The character count under the message box, on Desktop x86-64. The id is
       /// `limit << 32 | length`, in characters. While a plugin decorates it, the count shows
       /// for any text within the limit, and the first piece's text (up to 19 bytes) stands in

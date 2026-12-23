@@ -104,6 +104,7 @@ mod members;
 mod message;
 #[cfg(x86_desktop)] mod message_alerts;
 #[cfg(x86_desktop)] mod message_fade;
+#[cfg(x86_desktop)] mod reaction_avatars;
 #[cfg(x86_desktop)] mod message_toolbar;
 mod modal;
 mod notices;
@@ -693,6 +694,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("delete_confirm", || delete_confirm::install(&image, &ix));
    feature("user_link", || user_link::install(&ix));
    feature("reactions", || reactions::install(&ix));
+   #[cfg(x86_desktop)]
+   feature("reaction_avatars", || reaction_avatars::install(&image, &ix));
    feature("super_reactions", || super_reactions::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("titlebar", || titlebar::install(&image, &ix));
@@ -2333,6 +2336,7 @@ impl Platform for Desktop {
          || decoration == Decoration::MessageToolbar
             && !context_menu::supports(MenuTarget::MessageToolbar)
          || decoration == Decoration::MessageMedia && !elements::grays()
+         || decoration == Decoration::MessageReactions && !draws_reactors()
       {
          // All of these are for x86-64 Windows and Linux alone.
          return Err(if cfg!(x86_desktop) {
@@ -2444,6 +2448,14 @@ impl Platform for Desktop {
    }
 }
 
+/// Whether reaction buttons can take avatars.
+fn draws_reactors() -> bool {
+   #[cfg(x86_desktop)]
+   return reaction_avatars::ready();
+   #[cfg(not(x86_desktop))]
+   false
+}
+
 /// Forgets what was drawn at `decoration` for `id`, or for every item.
 fn redecorate(decoration: Decoration, id: Option<u64>) {
    match decoration {
@@ -2456,7 +2468,8 @@ fn redecorate(decoration: Decoration, id: Option<u64>) {
       | Decoration::MessageEdits
       | Decoration::MessageRow
       | Decoration::MessageToolbar
-      | Decoration::MessageMedia => accessories::redecorate(id),
+      | Decoration::MessageMedia
+      | Decoration::MessageReactions => accessories::redecorate(id),
       Decoration::ServerTooltip => server_tooltip::redecorate(id),
       Decoration::ProfileSection => {},
       #[cfg(x86_desktop)]

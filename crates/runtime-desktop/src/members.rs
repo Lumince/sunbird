@@ -126,6 +126,7 @@ impl Place {
          | Decoration::MessageRow
          | Decoration::MessageToolbar
          | Decoration::MessageMedia
+         | Decoration::MessageReactions
          | Decoration::ProfileSection
          | Decoration::ComposerCount => None,
       }

@@ -142,6 +142,9 @@ pub struct RenderedAccessory {
    pub bare:       bool,
    /// Draws the message's pictures in gray.
    pub gray:       bool,
+   /// Who to draw on the message's reactions.
+   #[cfg(x86_desktop)]
+   pub reactors:   Vec<crate::reaction_avatars::Reactors>,
    /// The wasm decorator that drew it on a message, whose plugin alone
    /// hears a click on it.
    pub owner:      Option<u64>,
@@ -179,6 +182,8 @@ impl RenderedAccessory {
          row: None,
          bare: false,
          gray: false,
+         #[cfg(x86_desktop)]
+         reactors: Vec::new(),
          owner: None,
       }
    }
@@ -238,6 +243,14 @@ impl RenderedAccessory {
             Self {
                priority: rendered.priority,
                gray: true,
+               ..Self::default()
+            }
+         },
+         Decoration::MessageReactions => {
+            Self {
+               priority: rendered.priority,
+               #[cfg(x86_desktop)]
+               reactors: crate::reaction_avatars::Reactors::of(rendered),
                ..Self::default()
             }
          },
@@ -354,7 +367,7 @@ pub fn active() -> bool {
 }
 
 /// The places wasm decorators draw on a message.
-const MESSAGE_PLACES: [Decoration; 10] = [
+const MESSAGE_PLACES: [Decoration; 11] = [
    Decoration::MessageContent,
    Decoration::MessageHeader,
    Decoration::TimeoutTooltip,
@@ -365,6 +378,7 @@ const MESSAGE_PLACES: [Decoration; 10] = [
    Decoration::MessageRow,
    Decoration::MessageToolbar,
    Decoration::MessageMedia,
+   Decoration::MessageReactions,
 ];
 
 fn wasm_active() -> bool {
@@ -693,6 +707,48 @@ pub fn bare_toolbar(message_id: u64) -> bool {
          .get(message_id)
          .is_some_and(|entry| entry.shown().iter().any(|item| item.bare))
    })
+}
+
+/// Who a plugin draws on `message_id`'s reaction with `emoji`.
+#[cfg(x86_desktop)]
+pub fn reactors(
+   message_id: u64,
+   emoji: &crate::reaction_avatars::Emoji,
+) -> Option<crate::reaction_avatars::Reactors> {
+   CACHE
+      .read()
+      .ok()?
+      .get(message_id)?
+      .shown()
+      .iter()
+      .flat_map(|item| &item.reactors)
+      .find(|reactors| reactors.emoji == *emoji)
+      .cloned()
+}
+
+/// A hash of who plugins draw on `message_id`'s reactions, 0 for nobody.
+#[cfg(x86_desktop)]
+pub fn reactors_hash(message_id: u64) -> u64 {
+   use std::hash::{
+      DefaultHasher,
+      Hash as _,
+      Hasher as _,
+   };
+   let Ok(cache) = CACHE.read() else {
+      return 0;
+   };
+   let drawn = cache
+      .get(message_id)
+      .into_iter()
+      .flat_map(CacheEntry::shown)
+      .flat_map(|item| &item.reactors)
+      .collect::<Vec<_>>();
+   if drawn.is_empty() {
+      return 0;
+   }
+   let mut hasher = DefaultHasher::new();
+   drawn.hash(&mut hasher);
+   hasher.finish()
 }
 
 /// Whether a plugin draws the pictures of a message among `ids` in gray. Those

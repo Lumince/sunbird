@@ -600,6 +600,9 @@ pub enum Decoration {
    MessageToolbar,
    /// A message's pictures, which a drawing turns gray, by message id.
    MessageMedia,
+   /// The buttons of a message's reactions, by message id: each piece the
+   /// emoji and the people whose avatars go after its count.
+   MessageReactions,
    /// The character count under the message box, by `limit << 32 | length`.
    ComposerCount,
 }
