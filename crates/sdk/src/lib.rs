@@ -132,6 +132,8 @@ names! {
    Tweak {
       HideFriendRequestCount = "hide-friend-request-count",
       HideMessageRequestCount = "hide-message-request-count",
+      /// Hides the unread badge on the system tray icon and the OS taskbar or Dock.
+      HideSystemBadge = "hide-system-badge",
       /// The solo DM call disconnect after 3 minutes.
       KeepDmCalls = "keep-dm-calls",
       /// The guild AFK move and disconnect.

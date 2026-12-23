@@ -239,6 +239,8 @@ pub enum UiRefusal {
 pub enum Tweak {
    HideFriendRequestCount,
    HideMessageRequestCount,
+   /// Clears the system tray and taskbar or Dock unread badge.
+   HideSystemBadge,
    KeepDmCalls,
    NoAfkMove,
    SaveAvatars,
@@ -446,6 +448,7 @@ impl FromStr for Tweak {
       Ok(match name {
          "hide-friend-request-count" => Self::HideFriendRequestCount,
          "hide-message-request-count" => Self::HideMessageRequestCount,
+         "hide-system-badge" => Self::HideSystemBadge,
          "keep-dm-calls" => Self::KeepDmCalls,
          "no-afk-move" => Self::NoAfkMove,
          "save-avatars" => Self::SaveAvatars,

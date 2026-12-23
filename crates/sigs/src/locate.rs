@@ -2246,6 +2246,12 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "system badge",
+      families: DESKTOP,
+      run:      |ix| counts::system_badge(ix).and_then(|func| hookable(ix, func)),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "favorite media",
       families: DESKTOP,
       run:      |ix| {

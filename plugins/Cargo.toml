@@ -62,6 +62,7 @@ members  = [
   "no-f1",
   "no-haptics",
   "no-pending-count",
+  "no-system-badge",
   "no-telemetry",
   "no-typing-animation",
   "no-unblock-to-jump",

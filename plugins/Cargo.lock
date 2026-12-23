@@ -565,6 +565,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "no-system-badge"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "no-telemetry"
 version = "0.1.0"
 dependencies = [

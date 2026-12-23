@@ -115,7 +115,8 @@ impl Hold {
    /// What the hold patches, for a plugin whose hold this build lacks.
    const fn what(&self) -> &'static str {
       match self {
-         Self::HiddenCount(_) => "request counts",
+         Self::HiddenCount(Count::SystemBadge) => "system badge",
+         Self::HiddenCount(Count::FriendRequests | Count::MessageRequests) => "request counts",
          Self::CallIdleOff(_) => "call idle timers",
          Self::AvatarViewer => "avatar viewer",
          Self::FavoriteMedia => "favorite media",
@@ -292,6 +293,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::SuperReactions => super_reactions::ready(),
       Hold::HiddenCalls => call_buttons::ready(),
       Hold::HiddenRow(_) => composer::buttons::ids_hooked(),
+      Hold::HiddenCount(Count::SystemBadge) => counts::system_badge_ready(),
       Hold::HiddenCount(_) | Hold::CallIdleOff(_) | Hold::NoF1 | Hold::DenyEncoders(_) => true,
       #[cfg(windows)]
       Hold::StreamDiscordAudio => true,

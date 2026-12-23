@@ -105,6 +105,7 @@ impl TryFrom<Tweak> for MobileTweak {
          Tweak::FavoriteMedia => Ok(Self::FavoriteMedia),
          Tweak::HideFriendRequestCount
          | Tweak::HideMessageRequestCount
+         | Tweak::HideSystemBadge
          | Tweak::KeepDmCalls
          | Tweak::NoAfkMove
          | Tweak::SaveAvatars

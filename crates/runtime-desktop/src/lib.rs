@@ -1498,6 +1498,7 @@ impl Platform for Desktop {
       let hold = match tweak {
          Tweak::HideFriendRequestCount => Hold::HiddenCount(Count::FriendRequests),
          Tweak::HideMessageRequestCount => Hold::HiddenCount(Count::MessageRequests),
+         Tweak::HideSystemBadge => Hold::HiddenCount(Count::SystemBadge),
          Tweak::KeepDmCalls => Hold::CallIdleOff(Timer::DmCall),
          Tweak::NoAfkMove => Hold::CallIdleOff(Timer::GuildAfk),
          Tweak::SaveAvatars => Hold::AvatarViewer,

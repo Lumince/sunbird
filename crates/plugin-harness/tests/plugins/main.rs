@@ -67,6 +67,7 @@ mod no_haptics;
 mod no_pending_count;
 mod no_profile_themes;
 mod no_reply_mention;
+mod no_system_badge;
 mod no_telemetry;
 mod no_typing_animation;
 mod no_unblock_to_jump;
