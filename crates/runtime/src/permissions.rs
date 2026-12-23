@@ -31,7 +31,8 @@ use crate::banner;
 pub enum PermissionError {
    #[error(
       "@permissions: {0} is not one of gateway, rewrite, gateway-send, discord, discord-read, \
-       discord-write, http, files, messages, global-shortcuts, hooks, native, spotify"
+       discord-write, http, database, files, messages, global-shortcuts, hooks, native, \
+       spotify"
    )]
    Unknown(String),
 }
@@ -53,6 +54,8 @@ pub enum Permission {
    DiscordWrite,
    /// `phoenix.fetch` to any host, and images and links from any host.
    Http,
+   /// A private SQLite database managed by the host.
+   Database,
    /// Create files in a new export folder, without read access.
    Files,
    /// Reading and rewriting message and composer text.
@@ -80,6 +83,7 @@ impl Permission {
          Self::DiscordRead => "Discord API reads",
          Self::DiscordWrite => "Discord API writes",
          Self::Http => "Web requests",
+         Self::Database => "Plugin database",
          Self::Files => "Save files",
          Self::Messages => "Messages",
          Self::GlobalShortcuts => "Global shortcuts",
@@ -98,6 +102,7 @@ impl Permission {
          Self::DiscordRead => "read anything as you",
          Self::DiscordWrite => "change anything as you",
          Self::Http => "any host",
+         Self::Database => "read and write its own SQLite database",
          Self::Files => "write new files in Sunbird's exports folder",
          Self::Messages => "read and rewrite",
          Self::GlobalShortcuts => "keys pressed in any app",
@@ -117,6 +122,7 @@ impl fmt::Display for Permission {
          Self::DiscordRead => "discord-read",
          Self::DiscordWrite => "discord-write",
          Self::Http => "http",
+         Self::Database => "database",
          Self::Files => "files",
          Self::Messages => "messages",
          Self::GlobalShortcuts => "global-shortcuts",
@@ -138,6 +144,7 @@ impl FromStr for Permission {
          "discord-read" => Ok(Self::DiscordRead),
          "discord-write" => Ok(Self::DiscordWrite),
          "http" => Ok(Self::Http),
+         "database" => Ok(Self::Database),
          "files" => Ok(Self::Files),
          "messages" => Ok(Self::Messages),
          "global-shortcuts" => Ok(Self::GlobalShortcuts),
@@ -483,7 +490,10 @@ impl Permissions {
             declared.contains(&permission)
                || (!matches!(
                   permission,
-                  Permission::Native | Permission::GlobalShortcuts | Permission::Files
+                  Permission::Native
+                     | Permission::GlobalShortcuts
+                     | Permission::Files
+                     | Permission::Database
                ) && declared.contains(&Permission::Hooks))
          },
       }
@@ -666,6 +676,7 @@ mod tests {
       assert!(hooks.allows(Permission::Http));
       for grant in [
          Permission::Files,
+         Permission::Database,
          Permission::GlobalShortcuts,
          Permission::Native,
       ] {

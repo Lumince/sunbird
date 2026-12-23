@@ -22,6 +22,7 @@ pub mod commands;
 pub mod decorations;
 pub mod endpoint;
 pub mod entities;
+mod database;
 mod files;
 pub mod imports;
 pub mod json;
@@ -168,7 +169,7 @@ impl Manifest {
 }
 
 /// One interface a plugin may import, and the grant that allows it.
-const GRANTED: [(&str, Option<Permission>); 27] = [
+const GRANTED: [(&str, Option<Permission>); 28] = [
    ("types", None),
    ("entities", None),
    ("host", None),
@@ -188,6 +189,7 @@ const GRANTED: [(&str, Option<Permission>); 27] = [
    ("discord", Some(Permission::DiscordRead)),
    ("discord-write", Some(Permission::DiscordWrite)),
    ("http", Some(Permission::Http)),
+   ("database", Some(Permission::Database)),
    ("files", Some(Permission::Files)),
    ("messages", Some(Permission::Messages)),
    ("native", Some(Permission::Native)),
@@ -240,6 +242,7 @@ pub struct Shared {
    storage:     PathBuf,
    io:          Mutex<Io>,
    stored:      Arc<Mutex<imports::Stored>>,
+   database:    Mutex<Option<rusqlite::Connection>>,
 }
 
 impl Shared {
@@ -884,6 +887,7 @@ impl Host {
             specs:       Mutex::new(Vec::new()),
             shortcuts:   Mutex::new(Vec::new()),
             chosen:      Mutex::new(chosen),
+            database:    Mutex::default(),
             stored:      imports::stored(&storage),
             storage,
             io:          Mutex::default(),

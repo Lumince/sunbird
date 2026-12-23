@@ -251,7 +251,9 @@ fn render_one_with(decorator: u64, id: u64, wait: bool) -> Result<Option<Rendere
       let preview = accessor.with(|mut access| access.get().voice_preview.take());
       Ok((result, preview))
    };
-   let Some((Some(rendered), preview)) = session.blocking_or_busy(wait, call)? else {
+   let Some((Some(rendered), preview)) =
+      session.blocking_or_busy(wait, format_args!("render {decoration:?}"), call)?
+   else {
       return Ok(None);
    };
    let pieces = rendered
