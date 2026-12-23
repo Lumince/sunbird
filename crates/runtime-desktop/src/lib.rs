@@ -1944,17 +1944,7 @@ impl Platform for Desktop {
          show_icon:        config::load().tray_icon,
       });
       if let Some(reason) = safe_mode::reason() {
-         let why = match reason {
-            safe_mode::Reason::Asked => "You restarted without plugins.",
-            safe_mode::Reason::Unclean => "Discord crashed or froze twice in a row.",
-         };
-         phoenix_ui_desktop::notify(
-            "Sunbird safe mode",
-            Some(&format!(
-               "{why} Plugins are off for this start. To load them again, press Restart \
-                Normally in User Settings -> Sunbird."
-            )),
-         );
+         std::thread::spawn(move || safe_mode_notice(reason));
       } else {
          let ready_body = format!(
             "Open User Settings -> Sunbird, or press {} for DevTools",
@@ -2837,6 +2827,37 @@ fn update_is_staged(update: &phoenix_runtime::update::Update) -> bool {
       .unwrap_or_else(PoisonError::into_inner)
       .as_ref()
       .is_some_and(|installed| installed.ready_for(update))
+}
+
+/// Says that plugins are off for this start, with a button that restarts with
+/// them. It stays until it is closed.
+fn safe_mode_notice(reason: safe_mode::Reason) {
+   const TITLE: &str = "Sunbird safe mode";
+   /// How long the banner waits for Discord's window.
+   const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+   let why = match reason {
+      safe_mode::Reason::Asked => "You restarted without plugins.",
+      safe_mode::Reason::Unclean => "Discord crashed or froze twice in a row.",
+   };
+   let body = format!("{why} Plugins are off for this start.");
+   let notice = notices::Notice {
+      duration: None,
+      actions: vec![notices::NoticeAction::new(
+         "Restart Normally",
+         true,
+         restart_after_update,
+      )],
+      ..notices::Notice::plain("Sunbird", TITLE, Some(&body))
+   };
+   if notices::show_when_ready(notice, WAIT).is_none() {
+      phoenix_ui_desktop::notify(
+         TITLE,
+         Some(&format!(
+            "{body} To load them again, press Restart Normally in User Settings -> Sunbird."
+         )),
+      );
+   }
 }
 
 fn restart_after_update() {

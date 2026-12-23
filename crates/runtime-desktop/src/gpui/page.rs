@@ -179,17 +179,6 @@ fn notices(b: &Builder, mut column: RawDiv, tab: Tab) -> RawDiv {
    if crate::safe_mode::reason().is_some() {
       let notice = b.notice("Safe mode: plugins off", b.theme.danger);
       column = b.push_div(column, notice);
-      // General has the button in its Safe Mode row.
-      if tab != Tab::General {
-         column = b.push_button(
-            column,
-            "sunbird-leave-safe-mode",
-            "Restart Normally",
-            BtnVariant::Secondary,
-            BtnSize::Small,
-            Action::RestartSunbird,
-         );
-      }
    }
    // The Updater's own row says so.
    if tab != Tab::Updater
