@@ -1,26 +1,25 @@
-//! The check that stops Jump on a blocked or ignored person's message, which
-//! `no-unblock-to-jump` lets through.
+//! The checks that stop a jump to a blocked or ignored person's message, which
+//! `no-unblock-to-jump` turns off.
 //!
-//! Before a jump, a predicate in `nav\chat_jump.rs` decodes why the jump might
-//! need a prompt: none, the author is blocked, the author is ignored, or spam.
-//! The first three are niche values with bit 63 set, and only the first is
-//! exactly `1 << 63`. The predicate tells them apart with `mov rax, r15`,
-//! `neg rax`, `jno`: only `1 << 63` overflows, and it falls through to the
-//! path that shows no prompt and makes the predicate answer yes, so the caller
-//! jumps. Every other value branches to the path that shows a prompt, and the
-//! predicate answers no. At its end the answer comes from `neg r15`,
-//! `seto al`, so it is yes for `1 << 63` alone.
+//! Before any jump, whether from a Jump button or a reply's preview, Discord
+//! asks one function why the message might need a prompt first: its author is
+//! blocked, ignored or a likely spammer, or nothing at all. It asks for the
+//! first two with a call each, and skips to the next question when the answer
+//! is no:
 //!
-//! Linux decides the same way with the reason in `rbp`, and answers with `cmp
-//! rbp, r13`, `sete al`, where `r13` was set to `1 << 63` right before the
-//! decision.
+//! ```text
+//!    call is_blocked ; test al, al ; je next
+//!    …
+//! next:
+//!    call is_ignored ; test al, al ; je spam
+//! ```
 //!
-//! Found by a byte pattern from 2.0.101686 for Windows and one from 2.0.102043
-//! for Linux. It must match once, its function's answer must come from `neg
-//! r15`, `seto al`, or Linux's compare, past the predicate's jump table, and no
-//! short or near jump nearby may land inside the 8 bytes
-//! that the tweak rewrites. A build that moved any of that reports the miss
-//! instead of patching something else.
+//! Making both `je` a `jmp` answers no to both, so the jump goes ahead the way
+//! it does for anyone else, and the spam prompt stays.
+//!
+//! The function is found by its spam test, a bit of the author's flags and then
+//! the kind of the message: `and r32, 1 << 20`, `je`, `cmp byte [message + n],
+//! 0x18`, `je`.
 
 use phoenix_hook::{
    image::Format,
@@ -32,7 +31,10 @@ use crate::{
    index::{
       Index,
       Isa,
+      Op,
+      Step,
    },
+   locate::CodePatch,
 };
 
 /// Why a macOS build reports no gate: no pattern was taken from its code.
@@ -40,130 +42,85 @@ pub const NOT_ON_MAC: &str = "Windows and Linux only";
 /// Why an arm64 build reports none.
 pub const X86_ONLY: &str = "arm64 not supported yet";
 
-/// `mov rax, r15`, `neg rax`, `jno +0x17`.
-const DECIDE: Pattern = Pattern::new("4C 89 F8 48 F7 D8 71 17");
-/// `movabs r13, 1 << 63`, `mov rbp, [rsi]`, then `mov rax, rbp`, `neg rax`,
-/// `jno +0x17`.
-const DECIDE_LINUX: Pattern =
-   Pattern::new("49 BD 00 00 00 00 00 00 00 80 48 8B 2E 48 89 E8 48 F7 D8 71 17");
-/// Where the decision starts in [`DECIDE_LINUX`].
-const DECIDE_LINUX_AT: usize = 13;
-/// How many bytes [`DECIDE`] covers, all of which the tweak rewrites.
-pub const DECIDE_LEN: usize = 8;
-/// `lea rax, [table]`, `movsxd rcx, [rax + rdx*4]`: the predicate's jump table
-/// over the four reasons.
-const TABLE: Pattern = Pattern::new("48 8D 05 ?? ?? ?? ?? 48 63 0C 90");
-/// How far past the decision the table may be.
-const TABLE_WITHIN: usize = 0x200;
-/// `neg r15`, `seto al`: the predicate's answer.
-const ANSWER: [u8; 6] = [0x49, 0xF7, 0xDF, 0x0F, 0x90, 0xC0];
-/// Where the answer sits past the table on 2.0.101686.
-const ANSWER_PAST_TABLE: usize = 0x164;
+/// The spam test, with either length of the first `je` and with the message in
+/// a low or a high register.
+const SPAM: [Pattern; 4] = [
+   Pattern::new("81 ?? 00 00 10 00 0F 84 ?? ?? ?? ?? 80 ?? ?? ?? 00 00 18"),
+   Pattern::new("81 ?? 00 00 10 00 0F 84 ?? ?? ?? ?? 41 80 ?? ?? ?? 00 00 18"),
+   Pattern::new("81 ?? 00 00 10 00 74 ?? 80 ?? ?? ?? 00 00 18"),
+   Pattern::new("81 ?? 00 00 10 00 74 ?? 41 80 ?? ?? ?? 00 00 18"),
+];
+/// The most steps from where a question starts to its `je`: its arguments, the
+/// call and the test.
+const ASKS: usize = 8;
 
-/// `cmp rbp, r13`, `sete al`: the predicate's answer on Linux.
-const ANSWER_LINUX: [u8; 6] = [0x4C, 0x39, 0xED, 0x0F, 0x94, 0xC0];
-/// Where that answer sits past the table on 2.0.102043.
-const ANSWER_PAST_TABLE_LINUX: usize = 0x10A;
-
-/// The register that holds why the jump might need a prompt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Reason {
-   R15,
-   Rbp,
-}
-
-/// The decision and where its two paths go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Gate {
-   /// The `mov rax, reason` that starts the decision.
-   pub at:     usize,
-   /// Which register `reason` is.
-   pub reason: Reason,
-   /// Where `1 << 63` goes: no prompt, and the caller jumps.
-   pub allow:  usize,
-   /// Where every other reason goes: a prompt, and no jump.
-   pub prompt: usize,
-}
-
-/// The predicate's decision between jumping and prompting.
-pub fn gate(ix: &Index<'_>) -> Found<Gate> {
-   let (decide, skip, reason, answer, past_table) = match ix.image.format {
-      Format::Pe => (DECIDE, 0, Reason::R15, ANSWER, ANSWER_PAST_TABLE),
-      Format::Elf => (
-         DECIDE_LINUX,
-         DECIDE_LINUX_AT,
-         Reason::Rbp,
-         ANSWER_LINUX,
-         ANSWER_PAST_TABLE_LINUX,
-      ),
-      Format::MachO => return Err(NOT_ON_MAC.to_owned()),
-   };
+/// The patches answering no to "is the author blocked" and "is the author
+/// ignored".
+pub fn prompts(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
+   if ix.image.format == Format::MachO {
+      return Err(NOT_ON_MAC.to_owned());
+   }
    if ix.isa == Isa::Aarch64 {
       return Err(X86_ONLY.to_owned());
    }
-   let at = crate::only(ix.image.scan(decide), "jump prompt decision")? + skip;
-   let allow = at + DECIDE_LEN;
-   let prompt = allow + 0x17;
-
-   let after = ix
-      .image
-      .read(at, TABLE_WITHIN)
-      .ok_or_else(|| format!("jump gate: {at:#x} is unmapped"))?;
-   let table = match TABLE.find_in(after).as_slice() {
-      [offset] => at + offset,
-      [] => return Err(format!("jump gate: no reason table after {at:#x}")),
-      _ => return Err(format!("jump gate: more than one table after {at:#x}")),
-   };
-   let answered = table + past_table;
-   if ix.image.read(answered, answer.len()) != Some(&answer[..]) {
-      return Err(format!(
-         "jump gate: the answer is not made at {answered:#x}"
-      ));
+   let spam = SPAM
+      .into_iter()
+      .flat_map(|pattern| ix.image.scan(pattern))
+      .collect();
+   let spam = crate::only(spam, "jump prompt spam test")?;
+   let func = ix
+      .function(spam)
+      .ok_or_else(|| format!("{spam:#x} is in no function"))?;
+   let steps = func.steps();
+   let blocked = steps
+      .windows(3)
+      .position(asks)
+      .map(|at| at + 2)
+      .ok_or("jump prompt: no question at all")?;
+   let next = target(&steps[blocked])
+      .and_then(|next| steps.iter().position(|step| step.at == next))
+      .ok_or("jump prompt: the first question skips out of the function")?;
+   let ignored = steps[next..]
+      .windows(3)
+      .take(ASKS)
+      .position(asks)
+      .map(|at| next + at + 2)
+      .ok_or("jump prompt: no question after the first")?;
+   if steps[ignored].at > spam {
+      return Err("jump prompt: the questions come after the spam test".to_owned());
    }
-
-   if let Some(from) = lands_inside(ix, at) {
-      return Err(format!(
-         "jump gate: a jump at {from:#x} lands inside {at:#x}"
-      ));
-   }
-   Ok(Gate {
-      at,
-      reason,
-      allow,
-      prompt,
-   })
+   [blocked, ignored]
+      .into_iter()
+      .map(|at| always(ix, steps[at].at))
+      .collect()
 }
 
-/// A short or near jump within reach that lands past the first byte of the
-/// decision and inside it, which rewriting the decision would break. Every
-/// offset is tried, so a hit can be noise, and noise only turns the tweak off.
-fn lands_inside(ix: &Index<'_>, at: usize) -> Option<usize> {
-   /// How far a near jump is looked for on either side.
-   const NEAR: usize = 0x2000;
-   let inside = at + 1..at + DECIDE_LEN;
-   let start = at.saturating_sub(NEAR);
-   let bytes = ix.image.read(start, 2 * NEAR)?;
-   for (offset, window) in bytes.windows(6).enumerate() {
-      let from = start + offset;
-      if (at..at + DECIDE_LEN).contains(&from) {
-         continue;
-      }
-      let short = |len: usize, rel: u8| {
-         (from + len).checked_add_signed(isize::from(i8::from_le_bytes([rel])))
-      };
-      let near = |len: usize, rel: &[u8]| {
-         let rel = i32::from_le_bytes(rel.try_into().ok()?);
-         (from + len).checked_add_signed(rel as isize)
-      };
-      let target = match window {
-         [0x70..=0x7F | 0xEB, rel, ..] => short(2, *rel),
-         [0x0F, 0x80..=0x8F, rel @ ..] => near(6, &rel[..4]),
-         [0xE9, rel @ ..] => near(5, &rel[..4]),
-         _ => None,
-      };
-      if target.is_some_and(|target| inside.contains(&target)) {
-         return Some(from);
-      }
+/// Whether these three steps are a call, a test of its answer and a branch.
+fn asks(steps: &[Step]) -> bool {
+   matches!(steps, [call, test, branch]
+      if matches!(call.op, Op::Call(_))
+         && matches!(test.op, Op::Test { size: 1, .. })
+         && matches!(branch.op, Op::Branch(_)))
+}
+
+fn target(step: &Step) -> Option<usize> {
+   match step.op {
+      Op::Branch(target) => Some(target),
+      _ => None,
    }
-   None
+}
+
+/// The patch making the `je` at `site` always jump. Its two bytes must share an
+/// aligned word, since Discord may run it as it's written.
+fn always(ix: &Index<'_>, site: usize) -> Found<CodePatch> {
+   match ix.image.read(site, 2) {
+      Some([0x74, _]) => CodePatch::at(ix, site, &[0xEB]),
+      // `je rel32` becomes `nop` and `jmp rel32`.
+      Some([0x0F, 0x84]) if site % 8 != 7 => CodePatch::at(ix, site, &[0x90, 0xE9]),
+      _ => {
+         Err(format!(
+            "jump prompt: the branch at {site:#x} is no patchable je"
+         ))
+      },
+   }
 }

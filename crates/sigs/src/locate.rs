@@ -2138,7 +2138,7 @@ pub const LOCATORS: &[Locator] = &[
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(jump_gate::X86_ONLY.to_owned())
          } else {
-            jump_gate::gate(ix).map(|gate| format!("decision {:#x}", gate.at))
+            jump_gate::prompts(ix).map(|patches| format!("{patches:x?}"))
          }
       },
    },
