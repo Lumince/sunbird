@@ -1,5 +1,6 @@
 /// Plain text for hosts that cannot draw Discord markup themselves.
 mod markup;
+mod history;
 
 use std::{
    cell::{
@@ -203,7 +204,7 @@ struct Options {
    #[setting(
       key = "daysToKeep",
       title = "Days to keep saved history",
-      description = "0 keeps it until newer history pushes it out",
+      description = "0 keeps saved history until you clear it",
       default = 30.0
    )]
    days_to_keep:         f64,
@@ -234,6 +235,8 @@ enum Hook {
    EditedClick,
    Toolbar,
    Media,
+   Persist,
+   Prune,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, sunbird_sdk::Choice)]
@@ -259,8 +262,6 @@ const LIMIT: usize = 8192;
 const CHANGES_LIMIT: usize = 50;
 const RESTORE_DELAY_MS: u32 = 300;
 const SAVED: &str = "history:";
-const SAVED_LIMIT: usize = 512;
-const SAVED_CHARS: usize = 1_000_000;
 const DAY: u64 = 86_400_000;
 
 #[derive(Clone, Debug, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
@@ -283,23 +284,6 @@ struct Entry {
    #[json(default)]
    attachments: Vec<AttachmentData>,
    #[json(default)]
-   changes:     Vec<Change>,
-   deleted_at:  Option<u64>,
-   #[json(default)]
-   silent_at:   Option<u64>,
-   channel:     Option<u64>,
-   guild:       Option<u64>,
-   author:      Option<u64>,
-   #[json(default)]
-   bot:         Option<bool>,
-   message:     Option<String>,
-}
-
-#[derive(Clone, Debug, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
-struct SavedRow {
-   id:          u64,
-   content:     String,
-   attachments: Vec<AttachmentData>,
    changes:     Vec<Change>,
    deleted_at:  Option<u64>,
    #[json(default)]
@@ -403,6 +387,7 @@ struct IgnoredMeta {
 
 struct State {
    seen:    HashMap<u64, Entry>,
+   checked: HashSet<u64>,
    ignored: HashMap<u64, IgnoredMeta>,
    account: Option<u64>,
 }
@@ -450,6 +435,7 @@ impl State {
          .collect::<Vec<_>>();
       ids.sort_unstable();
       for (_, id) in ids.into_iter().take(LIMIT / 8) {
+         self.checked.remove(&id);
          self.seen.remove(&id);
       }
    }
@@ -457,6 +443,7 @@ impl State {
    fn new() -> State {
       State {
          seen:    HashMap::new(),
+         checked: HashSet::new(),
          ignored: HashMap::new(),
          account: None,
       }
@@ -726,78 +713,9 @@ fn mark_silent(id: u64, channel: Option<u64>) -> bool {
          });
       }
       refold();
-      save();
+      history::changed(id);
    }
    marked
-}
-
-fn save() {
-   read_account();
-   let Some(account) = STATE.with_borrow(|state| state.account) else {
-      return;
-   };
-   let options = Options::load();
-   if !options.keep_across_restarts {
-      return;
-   }
-   let oldest_kept = cutoff(&options);
-   let mut rows = STATE.with_borrow(|state| {
-      let mut rows = state
-         .seen
-         .iter()
-         .filter(|(_, entry)| {
-            has_history(entry) && last_at(entry) >= oldest_kept && !excluded_entry(&options, entry, state.account)
-         })
-         .map(|(id, entry)| {
-            SavedRow {
-               id:          id.to_owned(),
-               content:     entry.content.clone(),
-               attachments: entry.attachments.clone(),
-               changes:     entry.changes.clone(),
-               deleted_at:  entry.deleted_at,
-               silent_at:   entry.silent_at,
-               channel:     entry.channel,
-               guild:       entry.guild,
-               author:      entry.author,
-               bot:         entry.bot,
-               message:     entry.message.clone(),
-            }
-         })
-         .collect::<Vec<_>>();
-      rows.sort_by_key(last_at_row);
-      if rows.len() > SAVED_LIMIT {
-         rows = rows.split_off(rows.len() - SAVED_LIMIT);
-      }
-      rows
-   });
-   let key = format!("{SAVED}{account}");
-   while !rows.is_empty() {
-      let json = rows.to_json();
-      if json.len() <= SAVED_CHARS {
-         if let Err(err) = storage::set(&key, &json) {
-            write(Level::Warn, &format!("saving history: {err}"));
-         }
-         return;
-      }
-      rows.drain(..rows.len().div_ceil(8));
-   }
-   storage::delete(&key);
-}
-
-fn last_at_row(row: &SavedRow) -> u64 {
-   let mut at = row.deleted_at.unwrap_or(0);
-   for change in &row.changes {
-      at = at.max(change.at);
-   }
-   at
-}
-
-fn erase() {
-   for key in storage::keys() {
-      if key.starts_with(SAVED) {
-         storage::delete(&key);
-      }
-   }
 }
 
 fn cutoff(options: &Options) -> u64 {
@@ -807,86 +725,33 @@ fn cutoff(options: &Options) -> u64 {
       30
    };
    if days > 0 {
-      now().saturating_sub(days * DAY)
+      now().saturating_sub(days.saturating_mul(DAY))
    } else {
       0
    }
 }
 
-/// Follows the account in front and adds its saved history. What is kept
-/// stays through a switch: desktop keeps every signed-in account syncing, so
-/// their events all reach this plugin whichever one is in front, and a message
-/// has the same id for each of them.
 fn bind(id: Option<u64>) {
-   let Some(id) = id else {
-      return;
-   };
-   if STATE.with_borrow_mut(|state| state.account.replace(id)) == Some(id) {
-      return;
-   }
-   let options = Options::load();
-   if !options.keep_across_restarts {
+   let Some(id) = id else { return };
+   let old = STATE.with_borrow(|state| state.account);
+   if old == Some(id) {
       return;
    }
-   let key = format!("{SAVED}{id}");
-   let Some(text) = storage::get(&key) else {
-      return;
-   };
-   let Some(rows) = Vec::<SavedRow>::parse(&text) else {
-      return;
-   };
-   let oldest_kept = cutoff(&options);
-   STATE.with_borrow_mut(|state| {
-      for row in rows {
-         if state.seen.contains_key(&row.id) || last_at_row(&row) < oldest_kept {
-            continue;
-         }
-         if !row.changes.iter().all(|change| change.at > 0) {
-            continue;
-         }
-         let snapshot = row.message.as_deref().and_then(sunbird::plugin::json::Value::parse);
-         let bot = row.bot.or_else(|| {
-            let author = snapshot.as_ref()?.get("author")?;
-            author.get("id")?.unsigned()?;
-            Some(author.get("bot").and_then(|flag| flag.boolean()).unwrap_or(false))
-         });
-         if excluded(&options, row.author, row.channel, row.guild, bot) {
-            continue;
-         }
-         let message = row.message.filter(|_| {
-            snapshot.is_some_and(|value| {
-               value.get("id").and_then(|id| id.unsigned()) == Some(row.id)
-                  && value.get("timestamp").and_then(|value| value.text()).is_some()
-                  && value.get("author").and_then(|author| author.get("id"))
-                     .and_then(|id| id.unsigned()) == row.author
-                  && row.author.is_some()
-            })
-         });
-         state.seen.insert(row.id, Entry {
-            content: row.content,
-            attachments: row.attachments,
-            changes: row.changes,
-            deleted_at: row.deleted_at,
-            silent_at: row.silent_at,
-            channel: row.channel,
-            guild: row.guild,
-            author: row.author,
-            bot,
-            message,
-         });
-      }
-   });
-   refold();
+   if old.is_some() {
+      history::switch_account();
+      STATE.set(State::new());
+      PLAIN.with_borrow_mut(HashSet::clear);
+      PLACEHOLDERS.with_borrow_mut(HashSet::clear);
+      DMS.with_borrow_mut(HashMap::clear);
+      NAMES.set(Names::default());
+      FOLD.take();
+      DIALOG.take();
+   }
+   STATE.with_borrow_mut(|state| state.account = Some(id));
 }
 
 fn read_account() {
    bind(current_user());
-}
-
-fn ensure_account() {
-   if STATE.with_borrow(|state| state.account.is_none()) {
-      read_account();
-   }
 }
 
 /// `at` moved to the device's local time.
@@ -1168,6 +1033,7 @@ fn mark_deleted(id: u64, channel: Option<u64>, guild: Option<u64>) -> bool {
    if history {
       history_changed(id);
    }
+   history::changed(id);
    if !copy {
       defer(Hook::Fill.into(), id);
    }
@@ -1311,7 +1177,7 @@ async fn fill_deleted(id: u64) {
    } else {
       redraw(id);
    }
-   save();
+   history::changed(id);
 }
 
 /// Takes back a deleted mark when a delete this client started did not reach
@@ -1333,7 +1199,7 @@ fn unmark_deleted(id: u64) {
       return;
    }
    redraw(id);
-   save();
+   history::changed(id);
 }
 
 /// Asks again for the history drawn on `id`.
@@ -1435,6 +1301,7 @@ fn forget(id: u64) -> Forgotten {
       }
       let (channel, guild) = (entry.channel, entry.guild);
       state.seen.remove(&id);
+      state.checked.insert(id);
       Forgotten::Deleted { channel, guild }
    });
    match forgotten {
@@ -1453,7 +1320,7 @@ fn forget(id: u64) -> Forgotten {
 
 fn remove(id: u64) {
    if !matches!(forget(id), Forgotten::Nothing) {
-      save();
+      history::changed(id);
    }
 }
 
@@ -1469,22 +1336,7 @@ fn clear_saved() {
    for id in ids {
       forget(id);
    }
-   // Memory holds every account's history, so every account's saved copy goes.
-   let current = STATE
-      .with_borrow(|state| state.account)
-      .map(|account| format!("{SAVED}{account}"));
-   for key in storage::keys() {
-      if key.starts_with(SAVED) && current.as_ref() != Some(&key) {
-         storage::delete(&key);
-      }
-   }
-   // `storage::delete` reports no disk failure, and `set` does.
-   if let Some(key) = current
-      && let Err(err) = storage::set(&key, "[]")
-   {
-      write(Level::Warn, &format!("clearing history: {err}"));
-      toast("Couldn't clear the saved history");
-   }
+   history::clear();
 }
 
 fn conditional(label: &str, icon: Option<Icon>, danger: bool) -> MessageAction {
@@ -1510,7 +1362,7 @@ fn query_pairs(request: &DiscordRequest) -> Vec<(String, String)> {
    request.query.clone()
 }
 
-fn deleted_in(
+async fn deleted_in(
    channel_id: u64,
    page: &[sunbird::plugin::json::Value],
    query: &[(String, String)],
@@ -1558,6 +1410,7 @@ fn deleted_in(
       low = oldest;
       high = newest;
    }
+   history::deleted(channel_id, low, high).await;
    let shown = page
       .iter()
       .filter_map(|message| message.get("id").and_then(|id| id.unsigned()))
@@ -1601,21 +1454,19 @@ fn newest_first(
 struct MessageLogger;
 
 #[sunbird_sdk::plugin(
-   grants: [rewrite, discord_write],
+   grants: [rewrite, discord_write, database],
    description: "Keeps deleted messages and edit history",
-   version: "0.5.1",
-   min_sunbird: "2026.12.20.1653",
+   version: "0.6.0",
+   min_sunbird: "2026.12.23.1659",
    author: "amaanq",
-   enabled: false,
    tags: Hook,
    settings: Options,
 )]
 impl Plugin for MessageLogger {
    async fn init() -> Result<(), String> {
       let options = Options::load();
-      if !options.keep_across_restarts {
-         erase();
-      }
+      history::init(&options).await?;
+      defer(Hook::Prune.into(), 0);
 
       let all = Filter {
          channel: None,
@@ -1714,7 +1565,7 @@ impl Plugin for MessageLogger {
 
    fn rewrite(tag: Hook, payload: &Payload) -> exports::sunbird::plugin::rewrite_handler::Verdict {
       use exports::sunbird::plugin::rewrite_handler::Verdict;
-      ensure_account();
+      read_account();
       match tag {
          Hook::Create => {
             let Some(message) = payload.message() else {
@@ -1869,14 +1720,17 @@ impl Plugin for MessageLogger {
                   entry.bot = Some(entry.bot.unwrap_or(false) || author.bot());
                }
                entry.message = slim_json(&message, entry.message.as_deref());
-               entry.changes = changes.clone();
+               entry.changes = changes;
             });
             if old.is_some() {
                history_changed(id);
             }
             if changed {
                learn_dm(Some(channel), message.guild());
-               save();
+               history::changed(id);
+            } else if old.is_none() {
+               // The preceding version may only exist on disk after a restart.
+               history::request(id);
             }
             Verdict::Keep
          },
@@ -1892,7 +1746,6 @@ impl Plugin for MessageLogger {
             }
             if mark_deleted(id, payload.channel(), payload.guild()) {
                refold();
-               save();
                Verdict::Drop
             } else {
                Verdict::Keep
@@ -1923,7 +1776,6 @@ impl Plugin for MessageLogger {
             }
             if marked > 0 {
                refold();
-               save();
             }
             if remaining.is_empty() {
                return Verdict::Drop;
@@ -1947,6 +1799,7 @@ impl Plugin for MessageLogger {
 
    fn render(tag: Hook, id: Snowflake) -> Option<Rendered> {
       bind(current_user());
+      history::request(id);
       STATE.with_borrow(|state| {
          let entry = state.seen.get(&id)?;
          let edits = matches!(tag, Hook::History | Hook::Edits);
@@ -2093,7 +1946,7 @@ impl Plugin for MessageLogger {
       status: u16,
       body: &Body,
    ) -> Option<Response> {
-      ensure_account();
+      read_account();
       match tag {
          Hook::MessagesGet => {
             if !(200..300).contains(&status) {
@@ -2105,7 +1958,6 @@ impl Plugin for MessageLogger {
                return None;
             }
             let options = Options::load();
-            let mut refreshed = false;
             for message in body.messages() {
                if message
                   .id()
@@ -2115,12 +1967,9 @@ impl Plugin for MessageLogger {
                }
                if ignored(&options, &message) {
                   STATE.with_borrow_mut(|state| state.record_ignored(&message));
-               } else {
-                  refreshed |= remember(&message, &options);
+               } else if remember(&message, &options) && let Some(id) = message.id() {
+                  history::changed(id);
                }
-            }
-            if refreshed {
-               save();
             }
             let page = list.items();
             if page.iter().any(|item| {
@@ -2149,7 +1998,7 @@ impl Plugin for MessageLogger {
                   .and_then(|path| path.split('/').nth(2))
                   .and_then(|text| text.parse::<u64>().ok())
             })?;
-            let kept = deleted_in(channel_id, &page, &query_pairs(&request));
+            let kept = deleted_in(channel_id, &page, &query_pairs(&request)).await;
             if kept.is_empty() && !hidden {
                return None;
             }
@@ -2222,7 +2071,6 @@ impl Plugin for MessageLogger {
                return None;
             }
             refold();
-            save();
             if kept {
                return None;
             }
@@ -2236,6 +2084,16 @@ impl Plugin for MessageLogger {
    }
 
    async fn deferred(tag: Hook, id: u64) {
+      if tag == Hook::Persist {
+         history::flush().await;
+         return;
+      }
+      if tag == Hook::Prune {
+         sleep(3_600_000).await;
+         history::prune();
+         defer(Hook::Prune.into(), 0);
+         return;
+      }
       if tag == Hook::Dms {
          learn_dms().await;
          return;
@@ -2273,16 +2131,10 @@ impl Plugin for MessageLogger {
       }
    }
 
-   async fn setting_changed(key: OptionsKey, _settings: Options) {
+   async fn setting_changed(key: OptionsKey, settings: Options) {
       match key {
-         OptionsKey::KeepAcrossRestarts => {
-            if Options::load().keep_across_restarts {
-               save();
-            } else {
-               erase();
-            }
-         },
-         OptionsKey::DaysToKeep => save(),
+         OptionsKey::KeepAcrossRestarts => history::enabled(settings.keep_across_restarts),
+         OptionsKey::DaysToKeep => history::prune(),
          OptionsKey::CollapseDeleted => refold(),
          OptionsKey::DeleteStyle
          | OptionsKey::KeepEdits
@@ -2311,7 +2163,7 @@ impl Plugin for MessageLogger {
          Hook::ClearHistory => has_history,
          _ => return false,
       };
-      ensure_account();
+      read_account();
       let options = Options::load();
       STATE.with_borrow(|state| {
          state
@@ -2340,6 +2192,8 @@ impl Plugin for MessageLogger {
    }
 
    async fn edited_clicked(_tag: Hook, message: u64) {
+      read_account();
+      history::load_one(message).await;
       show_history(message);
    }
 
@@ -2360,12 +2214,11 @@ impl Plugin for MessageLogger {
       if tag != Hook::ClearChat {
          return;
       }
-      let mut forgot = false;
-      for id in logged_in(chat_of(target, id)) {
-         forgot |= !matches!(forget(id), Forgotten::Nothing);
-      }
-      if forgot {
-         save();
+      if let Some(channel) = chat_of(target, id) {
+         for id in logged_in(Some(channel)) {
+            forget(id);
+         }
+         history::clear_chat(channel);
       }
    }
 }
@@ -2764,7 +2617,7 @@ fn define_settings() {
       Spec {
          key:         "daysToKeep".to_owned(),
          title:       "Days to keep saved history".to_owned(),
-         description: Some("0 keeps it until newer history pushes it out".to_owned()),
+         description: Some("0 keeps saved history until you clear it".to_owned()),
          kind:        Kind::Number(30.0),
       },
       Spec {
