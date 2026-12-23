@@ -3,6 +3,8 @@
 
 use phoenix_hook::arm64::Insn;
 
+#[cfg(desktop_locators)]
+use crate::index::op::LogicOp;
 use crate::{
    Found,
    index::{
@@ -30,6 +32,8 @@ use crate::{
 };
 
 const TOAST: &[u8] = b"Message forwarded!";
+/// The overlay the dialog opens as, which its Send button closes by name.
+const OVERLAY: &[u8] = b"chat-forward";
 /// The longest arm64 outlined stub between the dialog and the switch, which
 /// moves three arguments and branches.
 const STUB: usize = 6;
@@ -38,6 +42,92 @@ const MOST: usize = 0x80;
 /// The most steps past an inlined switch's branch to its pointer read and
 /// dialog offset.
 const INLINED: usize = 32;
+/// The most steps from Send's test for one destination to the call that opens
+/// it, 12 on Linux and 16 on Windows 2.0.102043.
+const OPENS: usize = 24;
+
+/// Everything `stayAfterForward` patches: the channel opened as Send is
+/// clicked, on x86-64, and the one opened after the message went out.
+///
+/// Builds send in two ways, and only one of them waits for the message.
+pub fn stay_after_forward(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
+   let mut patches = vec![after_sending(ix)?];
+   #[cfg(desktop_locators)]
+   if matches!(ix.isa, Isa::X86_64 { .. }) {
+      patches.push(on_send(ix)?);
+   }
+   Ok(patches)
+}
+
+/// The call the Send button makes to open the one destination at once, before
+/// the message is sent, patched to be jumped over.
+///
+/// Send's handler loads the overlay's name to close the dialog, and near its
+/// end tests whether there is one destination: `test r, r`, `jne`, then a call
+/// through the workspace trait object's `Arc`, whose data is at the
+/// alignment-rounded offset `((align - 1) & !0xF) + 0x10`. Only the call goes,
+/// so what follows it still drops the handler's references.
+#[cfg(desktop_locators)]
+fn on_send(ix: &Index<'_>) -> Found<CodePatch> {
+   use iced_x86::Mnemonic;
+
+   let mut calls = Vec::new();
+   for func in ix.literal(OVERLAY).iter() {
+      let steps = func.steps();
+      for (at, pair) in steps.windows(3).enumerate() {
+         let [test, branch, load] = pair else {
+            continue;
+         };
+         let Op::Test {
+            lhs,
+            rhs: Value::Reg(rhs),
+            size: 8,
+         } = test.op
+         else {
+            continue;
+         };
+         let (Op::Branch(past), Native::X86(Mnemonic::Jne)) = (branch.op, branch.native) else {
+            continue;
+         };
+         let Op::Load {
+            base,
+            offset: 0x10,
+            size: 8,
+            ..
+         } = load.op
+         else {
+            continue;
+         };
+         let opens = steps[at + 2..]
+            .iter()
+            .take(OPENS)
+            .take_while(|step| step.at < past)
+            .collect::<Vec<_>>();
+         let rounds = opens.iter().any(|step| {
+            matches!(step.op, Op::Logic { op: LogicOp::And, src: Value::Imm(mask), .. }
+               if mask as u32 == 0xFFFF_FFF0)
+         });
+         let call = opens
+            .iter()
+            .find(|step| matches!(step.native, Native::X86(Mnemonic::Call)));
+         if lhs == rhs
+            && base != lhs
+            && rounds
+            && let Some(call) = call
+         {
+            calls.push((call.at, call.len));
+         }
+      }
+   }
+   calls.sort_unstable();
+   calls.dedup();
+   let (site, len) = crate::one("forward dialog's open on send", &calls)?;
+   // `jmp` past the call, whose two bytes must share an aligned word.
+   if site % 8 == 7 || len < 2 {
+      return Err(format!("the call at {site:#x} is not patchable in one write"));
+   }
+   CodePatch::at(ix, site, &[0xEB, len - 2])
+}
 
 /// The function the forward dialog calls after sending to open the one
 /// destination's channel, patched to return at its entry.
@@ -50,7 +140,7 @@ const INLINED: usize = 32;
 /// The dialog is the function loading the "Message forwarded!" toast, or on
 /// macOS calling the outlined helper that loads it. It calls the switch three
 /// times, through an outlined stub on macOS.
-pub fn stay_after_forward(ix: &Index<'_>) -> Found<CodePatch> {
+fn after_sending(ix: &Index<'_>) -> Found<CodePatch> {
    let dialog = ix.isa.arg(0).ok_or("no first argument register")?;
    let loaders = ix.literal(TOAST);
    let mut dialogs = loaders.iter().copied().collect::<Vec<_>>();

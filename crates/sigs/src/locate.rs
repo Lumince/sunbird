@@ -979,7 +979,7 @@ pub const LOCATORS: &[Locator] = &[
    Locator {
       name:     "stay after forward",
       families: DESKTOP,
-      run:      |ix| forward::stay_after_forward(ix).map(|patch| format!("{patch:x?}")),
+      run:      |ix| forward::stay_after_forward(ix).map(|patches| format!("{patches:x?}")),
    },
    #[cfg(desktop_locators)]
    Locator {
