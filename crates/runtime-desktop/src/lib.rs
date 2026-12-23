@@ -85,6 +85,7 @@ mod gpui_font;
 mod gpui_theme;
 mod headers;
 mod health;
+mod here_guild;
 mod holds;
 mod icon_packs;
 mod icons;
@@ -1633,12 +1634,10 @@ impl Platform for Desktop {
             .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
             .map(|selected| selected.channel_id)
       });
-      // The server is the open channel's, from the key Phoenix keeps the
-      // channel under. DMs have none.
       let guild = channel
          .as_deref()
-         .and_then(|channel| channel.parse().ok())
-         .and_then(|channel| store::channel_guild_in(&database, channel))
+         .and_then(|channel| channel.parse::<u64>().ok())
+         .and_then(|channel| here_guild::guild(&database, channel))
          .map(|guild| guild.to_string());
       Here {
          channel,
