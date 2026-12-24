@@ -2930,19 +2930,41 @@ fn install_update(
    })
 }
 
-// Windows may route discord:// to another client. Phoenix forwards a
+// The system may route discord:// to another client. Phoenix forwards a
 // link passed on its command line to the running window.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn open_in_phoenix(url: &str) -> Result<(), UiRefusal> {
-   std::env::current_exe()
-      .and_then(|exe| std::process::Command::new(exe).arg(url).spawn())
-      .map(drop)
-      .map_err(|_| UiRefusal::Failed)
+   let exe = std::env::current_exe().map_err(|_| UiRefusal::Failed)?;
+   let mut phoenix = std::process::Command::new(exe);
+   phoenix.arg(url);
+   // It only passes the link on, so it needs no Sunbird of its own.
+   #[cfg(target_os = "linux")]
+   phoenix.env_remove("LD_PRELOAD");
+   let mut phoenix = phoenix.spawn().map_err(|_| UiRefusal::Failed)?;
+   // Reaped once it's done, or it stays a zombie on Linux.
+   std::thread::spawn(move || phoenix.wait());
+   Ok(())
+}
+
+/// Whether `url` is a user's profile or a place in Discord, and nothing more.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn in_discord(url: &str) -> bool {
+   let id = |step: &str| step.parse::<u64>().is_ok();
+   let Some(path) = url.strip_prefix("discord://-/") else {
+      return false;
+   };
+   match path.split('/').collect::<Vec<_>>()[..] {
+      ["users", user] => id(user),
+      ["channels", server, ref rest @ ..] => {
+         (server == "@me" || id(server)) && rest.len() <= 2 && rest.iter().all(|step| id(step))
+      },
+      _ => false,
+   }
 }
 
 fn open_url(url: &str) -> Result<(), UiRefusal> {
-   #[cfg(windows)]
-   if url.strip_prefix("discord://-/users/").is_some_and(|id| id.parse::<u64>().is_ok()) {
+   #[cfg(any(windows, target_os = "linux"))]
+   if in_discord(url) {
       return open_in_phoenix(url);
    }
    phoenix_ui_desktop::open_url(url).map_err(|err| {
@@ -2955,4 +2977,30 @@ fn open_url(url: &str) -> Result<(), UiRefusal> {
 /// window messages.
 pub fn open_profile(id: u64) {
    std::thread::spawn(move || open_url(&format!("discord://-/users/{id}")));
+}
+
+#[cfg(test)]
+mod url_tests {
+   use super::in_discord;
+
+   #[test]
+   fn only_links_into_discord_are_handed_to_it() {
+      for url in [
+         "discord://-/users/1",
+         "discord://-/channels/@me",
+         "discord://-/channels/@me/2",
+         "discord://-/channels/1/2/3",
+      ] {
+         assert!(in_discord(url), "{url}");
+      }
+      for url in [
+         "discord://-/users/me",
+         "discord://-/channels",
+         "discord://-/channels/1/2/3/4",
+         "discord://-/channels/@me --flag",
+         "https://discord.com/channels/@me",
+      ] {
+         assert!(!in_discord(url), "{url}");
+      }
+   }
 }
