@@ -2616,6 +2616,28 @@ fn only_primary(root: &PageNode) -> Option<u32> {
    found
 }
 
+/// The first control under `root` a user can work, when it is a one-line text
+/// box: a dialog that opens on one is there to be typed in.
+fn first_control(root: &PageNode) -> Option<u32> {
+   fn first(node: &PageNode) -> Option<Option<u32>> {
+      match &node.kind {
+         PageKind::Input { multiline, .. } => return Some((!multiline).then_some(node.key)),
+         PageKind::Row { .. }
+         | PageKind::Column { .. }
+         | PageKind::Scroll { .. }
+         | PageKind::Text { .. }
+         | PageKind::Image { .. }
+         | PageKind::Icon(_)
+         | PageKind::Badge { .. }
+         | PageKind::Markup(_)
+         | PageKind::Divider => {},
+         _ => return Some(None),
+      }
+      node.children.iter().find_map(first)
+   }
+   first(root).flatten()
+}
+
 /// Whether `section` holds a multiline field.
 #[cfg_attr(
    not(any(x86_desktop, target_os = "macos")),
@@ -4592,6 +4614,7 @@ pub unsafe fn draw_page_nodes(
       compact: true,
       interactive: true,
       listing: Listing::Off,
+      focus: None,
    }
    .build(root)
 }
@@ -4614,6 +4637,10 @@ fn build_page_body(
    let mut body = gpui::v_stack(14.0)?;
    gpui::style_div(&mut body, |s| s.length(s.at.size[0], W_FULL));
    let mut settings_start = None;
+   let dialog = spec
+      .sections
+      .iter()
+      .any(|section| matches!(section, ModalSection::Dialog { .. }));
    for (sec_idx, section) in spec.sections.iter().enumerate() {
       if settings_start.is_some_and(|first| sec_idx > first) {
          let mut divider = gpui::raw_div()?;
@@ -4877,6 +4904,7 @@ fn build_page_body(
                initial,
                placeholder: "",
                multiline: *multiline,
+               focus: false,
                on_change,
             };
             let block = if settings_start.is_some() {
@@ -4909,6 +4937,7 @@ fn build_page_body(
                compact: false,
                interactive,
                listing: Listing::Off,
+               focus: dialog.then(|| first_control(root)).flatten(),
             };
             if let Some(div) = tree.build(root) {
                body = push_section(body, div, frame);
@@ -5232,6 +5261,8 @@ struct Tree<'a> {
    /// Which part of a dialog the node is in, when that is laid out as one of
    /// Vencord's.
    listing:  Listing,
+   /// The one-line text box to type in as soon as it shows.
+   focus:    Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -6219,6 +6250,7 @@ impl Tree<'_> {
          // A GPUI field keeps its placeholder as a static `SharedString`.
          placeholder: gpui::intern_str(placeholder),
          multiline,
+         focus: self.focus == Some(key),
          on_change: &on_change,
       };
       // SAFETY: called while the overlay renders on the GPUI main thread,
@@ -6276,6 +6308,8 @@ struct PageFieldSpec<'a> {
    initial:     &'a str,
    placeholder: &'static str,
    multiline:   bool,
+   /// Whether it takes the keyboard when it first shows.
+   focus:       bool,
    on_change:   &'a Arc<dyn Fn(String) + Send + Sync>,
 }
 
@@ -6609,14 +6643,16 @@ unsafe fn page_field(
       initial,
       placeholder,
       multiline,
+      focus,
       on_change,
    } = *spec;
    let tf = FIELD_SYM.get()?;
    ensure_page_field(app, window, id, multiline, placeholder)?;
 
-   let (entity, fill) = {
+   let (entity, fill, new) = {
       let mut fields = PAGE_FIELDS.lock().unwrap_or_else(PoisonError::into_inner);
       let field = fields.get_mut(id)?;
+      let new = field.refill;
       let fill = if field.refill {
          field.refill = false;
          field.write = None;
@@ -6632,11 +6668,18 @@ unsafe fn page_field(
       };
       let entity = field.entity;
       drop(fields);
-      (entity, fill)
+      (entity, fill, new)
    };
 
    // SAFETY: `app` is live and the field's entity is not leased mid-render.
    let state = unsafe { field_ptr(app, &entity) };
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   if focus && new {
+      // SAFETY: as above, with the render's live `window`.
+      unsafe { focus_field(window, app, tf, state) };
+   }
+   #[cfg(not(any(x86_desktop, target_os = "macos")))]
+   let _ = (focus, new);
    'sync: {
       if let Some(fill) = fill {
          // SAFETY: the render's live `app` and `window`, with `PAGE_FIELDS`
@@ -6693,6 +6736,47 @@ unsafe fn page_field(
    // SAFETY: `entity` is a live `Entity<FieldState>` mapped in this GPUI app,
    // and `multiline` matches the field's section shape.
    Some(unsafe { field_element(tf, entity, multiline.then_some(SETTING_ROWS), placeholder) })
+}
+
+/// Puts the caret in the one-line field at `field`.
+///
+/// # Safety
+///
+/// During a render, with its live `window` and `app`, and `field` a live
+/// `FieldState` or what [`field_ptr`] gives for none.
+#[cfg(any(x86_desktop, target_os = "macos"))]
+unsafe fn focus_field(
+   window: *mut c_void,
+   app: *mut c_void,
+   tf: &TextFieldSymbols,
+   field: *mut c_void,
+) {
+   let Some(at) = tf.layout.editor_id else {
+      return;
+   };
+   if field.is_null() || field as usize == 1 || window.is_null() {
+      return;
+   }
+   // SAFETY: the field holds its editor's id at `at`, both halves of it, and
+   // `EntityMap::get` finds the `RichTextState` behind it in the same map.
+   unsafe {
+      let [low, high] = field
+         .cast::<u8>()
+         .add(at)
+         .cast::<[u32; 2]>()
+         .read_unaligned();
+      let editor = (tf.entity_map_get)(
+         app.cast::<u8>()
+            .add(tf.layout.app_entities)
+            .cast::<c_void>(),
+         low,
+         high,
+      );
+      if !editor.is_null() && editor as usize != 1 {
+         crate::ctrl_enter::focus_state(window.cast(), editor.cast());
+         schedule_next_frame(window, app);
+      }
+   }
 }
 
 /// A hosted `TextArea` `rows` lines tall, or a `TextInput` without `rows`,

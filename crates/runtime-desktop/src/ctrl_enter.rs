@@ -144,6 +144,24 @@ pub unsafe fn focus(window: *mut u8, entity: u64) {
    }
 }
 
+/// [`focus`] for the editor whose `RichTextState` is at `state`, which has not
+/// to have been seen before.
+///
+/// # Safety
+///
+/// As [`focus`], with `state` live.
+pub unsafe fn focus_state(window: *mut u8, state: *const u8) {
+   let Some(layout) = FOCUS.get() else {
+      return;
+   };
+   // SAFETY: the state's `FocusHandle` opens with its id at `handle`, and the
+   // window keeps the focused one at `focused`.
+   unsafe {
+      let id = state.add(layout.handle).cast::<FocusId>().read_unaligned();
+      window.add(layout.focused).cast::<FocusId>().write_unaligned(id);
+   }
+}
+
 /// Whether Enter swaps with Ctrl+Enter in `window`: the tweak is held and a
 /// message box showing no suggestions has its focus.
 ///
