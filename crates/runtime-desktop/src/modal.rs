@@ -6697,13 +6697,15 @@ unsafe fn page_field(
 
 /// A hosted `TextArea` `rows` lines tall, or a `TextInput` without `rows`,
 /// for `entity`. Builds from 2383 keep `placeholder` in the element rather
-/// than the field.
+/// than the field, and the field goes on showing its last one for an empty one,
+/// so a blank stands in for it.
 unsafe fn field_element(
    tf: &TextFieldSymbols,
    entity: RawEntity,
    rows: Option<u8>,
    placeholder: &'static str,
 ) -> RawAnyElement {
+   let placeholder = if placeholder.is_empty() { " " } else { placeholder };
    let mut any = MaybeUninit::<RawAnyElement>::uninit();
    if let Some(lines) = rows {
       let mut ta = RawTextArea::zeroed();
