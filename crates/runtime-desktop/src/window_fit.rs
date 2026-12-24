@@ -27,6 +27,10 @@
 //! of its window. The window procedure hands GPUI that first `WM_SIZE` twice:
 //! it sizes both for the second.
 //!
+//! Discord also closes with a note of whether it was minimized, and minimizes
+//! itself again as it next opens. It is brought back then, unless it was
+//! started to be minimized.
+//!
 //! Pop-outs: with monitors at different scales, Discord can open a pop-out at
 //! its size times or divided by the ratio of the two. So the last pop-out's
 //! monitor, place in real pixels and whether it was maximized are kept in
@@ -1120,12 +1124,13 @@ mod win {
       let dragging = TRACKER.with_borrow(|tracker| tracker.dragging.is_some());
       if hidden || held || dragging {
          reveal(hwnd);
-         TRACKER.with_borrow_mut(|tracker| {
+         let shows = TRACKER.with_borrow_mut(|tracker| {
+            let main = tracker.mains.contains(&hwnd);
             if let Some(window) = tracker.windows.get_mut(&hwnd) {
                if hidden && step == Step::Look {
                   window.waits = true;
                   window.due = None;
-                  return;
+                  return main && window.first;
                }
                window.tries += 1;
                window.due = (!hidden && window.tries < TRIES).then(|| now + RETRY);
@@ -1134,7 +1139,11 @@ mod win {
                   window.opened = true;
                }
             }
+            false
          });
+         if shows && crate::taskbar_id::starts_shown() {
+            crate::taskbar_id::bring_back(hwnd);
+         }
          return;
       }
       match step {

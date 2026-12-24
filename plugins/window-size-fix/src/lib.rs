@@ -1,6 +1,7 @@
 //! Opens a popped-out window where the last one was left, keeps Discord's
-//! maximized windows above the taskbar, as regular Discord's do, and has a
-//! window that opens maximized take its size again. Off until turned on.
+//! maximized windows above the taskbar, as regular Discord's do, has a window
+//! that opens maximized take its size again, and has Discord open on screen
+//! after it was closed while minimized. Off until turned on.
 
 use std::cell::RefCell;
 
@@ -25,9 +26,10 @@ struct WindowSizeFix;
 #[sunbird_sdk::plugin(
    platform: "windows",
    grants: [],
-   description: "Opens a popped-out stream where you left the last one, and keeps maximized \
-                 windows above the taskbar (Windows)",
-   version: "0.1.0",
+   description: "Opens a popped-out stream where you left the last one, keeps maximized windows \
+                 above the taskbar, and doesn't open Discord minimized because it was closed \
+                 that way (Windows)",
+   version: "0.2.0",
    author: "Lumince",
    enabled: false,
 )]

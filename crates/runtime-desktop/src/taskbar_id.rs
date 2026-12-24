@@ -20,9 +20,16 @@ use std::{
       NonNull,
       null_mut,
    },
-   sync::atomic::{
-      AtomicPtr,
-      Ordering,
+   sync::{
+      OnceLock,
+      atomic::{
+         AtomicPtr,
+         Ordering,
+      },
+   },
+   time::{
+      Duration,
+      Instant,
    },
 };
 
@@ -35,6 +42,18 @@ pub const APP_ID: &str = "Sunbird.DiscordPhoenix";
 pub const RESTARTED: &str = "SUNBIRD_RESTARTED";
 
 static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
+/// When Sunbird was loaded, before Discord's own code ran.
+static LOADED: OnceLock<Instant> = OnceLock::new();
+
+/// Whether Discord only just started and nothing asked it to start minimized,
+/// as its own and Sunbird's startup settings do with `--start-minimized`. A
+/// window that is minimized then is one Discord put back the way it was closed.
+pub fn starts_shown() -> bool {
+   const STARTING: Duration = Duration::from_secs(20);
+   LOADED.get().is_some_and(|loaded| loaded.elapsed() < STARTING)
+      && !std::env::args_os().any(|arg| arg == "--start-minimized" || arg == "--start-inactive")
+}
 
 type SetId = unsafe extern "system" fn(id: *const u16) -> i32;
 
@@ -53,6 +72,7 @@ fn wide_id() -> Vec<u16> {
 /// Sets [`APP_ID`] and hooks `SetCurrentProcessExplicitAppUserModelID` so it
 /// stays, from [`crate::prepare`], before Discord's threads run.
 pub fn install() {
+   let _ = LOADED.set(Instant::now());
    let restarted = std::env::var_os(RESTARTED).is_some();
    if restarted {
       // SAFETY: runs before Discord's threads, so nothing reads the
@@ -122,6 +142,8 @@ unsafe extern "system" fn detour(theirs: *const u16) -> i32 {
    // SAFETY: the original export, handed a NUL-terminated wide string.
    unsafe { original(id.as_ptr()) }
 }
+
+pub use window::restore as bring_back;
 
 /// The ID and relaunch properties on each of Discord's top-level windows.
 mod window {
@@ -224,11 +246,11 @@ mod window {
       normal:  [i32; 4],
    }
 
-   /// Brings `hwnd` back when a restart left it minimized, true once it did.
+   /// Brings `hwnd` back when it opened minimized, true once it did.
    /// GPUI keeps drawing at the restored size when a window it made minimized
    /// is maximized again, so a maximized one passes through its normal size,
    /// which makes GPUI take each size, as a drag does.
-   fn restore(hwnd: isize) -> bool {
+   pub fn restore(hwnd: isize) -> bool {
       // SAFETY: a window handle EnumWindows passed.
       if unsafe { IsIconic(hwnd) } == 0 {
          return false;
@@ -248,7 +270,7 @@ mod window {
          }
          SetForegroundWindow(hwnd);
       }
-      log::info!("taskbar id: brought back the window a restart left minimized");
+      log::info!("taskbar id: brought back a window that opened minimized");
       true
    }
 
