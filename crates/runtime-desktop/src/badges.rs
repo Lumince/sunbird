@@ -78,6 +78,12 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    log::info!("desktop badges: hooked libdiscord_media::fetch @ {func:#x}");
 }
 
+/// Whether pictures' addresses pass through here.
+#[cfg(x86_desktop)]
+pub fn hooked() -> bool {
+   ORIG_MEDIA_FETCH.get().is_some()
+}
+
 fn decode_hex_url(hex: &str) -> Option<String> {
    if hex.is_empty() || !hex.len().is_multiple_of(2) {
       return None;
@@ -119,9 +125,12 @@ unsafe fn media_fetch_detour(
          // `libdiscord_media`.
          let bytes = unsafe { slice::from_raw_parts(url_ptr, url_len) };
          let url = str::from_utf8(bytes).ok()?;
-         let decoded = unwrap_badge_url(url)?;
+         let decoded = unwrap_badge_url(url);
+         #[cfg(x86_desktop)]
+         let decoded = decoded.or_else(|| crate::image_quality::rewrite(url));
+         let decoded = decoded?;
          // The returned future borrows `&str` across `.await` points, so intern
-         // it to `'static` lifetime (bounded by distinct badge URLs seen).
+         // it to `'static` lifetime (bounded by distinct URLs rewritten).
          Some(gpui::intern_str(&decoded))
       }))
       .ok()

@@ -74,6 +74,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`dearrow`](plugins/dearrow) | Replaces YouTube titles and thumbnails in embeds using DeArrow |
 | [`fakenitro`](https://github.com/sunbird-tools/plugins/tree/main/fakenitro) | Sends custom and animated emojis as links, and renders fake emojis, stickers, and GIFs as real ones |
 | [`fix-embeds`](plugins/fix-embeds) | Rewrites X/Twitter, Instagram, TikTok, and custom links for working embeds |
+| [`fix-images-quality`](plugins/fix-images-quality) | Loads photos in chat without the extra compression Discord gives them, so they look as sharp as the original at the size shown (Windows and Linux) |
 | [`fix-spotify-embeds`](plugins/fix-spotify-embeds) | Turns down the Spotify players in chat, which start very loud (Windows and Linux) |
 | [`keyword-notify`](https://github.com/sunbird-tools/plugins/tree/main/keyword-notify) | Notifies you when someone says one of your keywords or regexes in the servers you pick |
 | [`message-latency`](plugins/message-latency) | Marks messages that took long to send with a clock in their header |
@@ -145,7 +146,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`music-rich-presence`](plugins/music-rich-presence) | Shows the song you are playing on Last.fm or ListenBrainz as rich presence on your profile (Desktop) |
 | [`custom-rpc`](plugins/custom-rpc) | Shows a rich presence of your own making on your profile (Desktop) |
 | [`no-accidental-calls`](plugins/no-accidental-calls) | Hides the call buttons at the top of a DM, so a stray tap can't ring someone |
-| [`no-ads`](plugins/no-ads) | Hides Nitro, Shop and Quests in the DM list, the quest popup above your name and the Gift button in the message box |
+| [`no-ads`](plugins/no-ads) | Hides Nitro, Shop and Quests in the DM list and the Gift button in the message box |
 | [`no-animations`](plugins/no-animations) | Turns off various Discord animations (Desktop) |
 | [`no-blocked-messages`](plugins/no-blocked-messages) | Hides messages from blocked (and optionally ignored) users completely |
 | [`no-f1`](plugins/no-f1) | Stops F1 from opening Discord's help page (Desktop) |

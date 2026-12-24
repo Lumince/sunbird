@@ -299,6 +299,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fix-images-quality"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "fix-spotify-embeds"
 version = "1.0.0"
 dependencies = [

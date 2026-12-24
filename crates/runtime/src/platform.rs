@@ -338,6 +338,10 @@ pub enum Tweak {
    /// Avatars, server icons and banners that can move always do, not only under
    /// the pointer. x86-64 Windows and Linux only.
    AnimateImages,
+   /// Photos in chat load without the extra compression Discord's image proxy
+   /// gives them. Reaches the next one that loads. x86-64 Windows and Linux
+   /// only.
+   LosslessImages,
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.
    WindowFit,
@@ -503,6 +507,7 @@ impl FromStr for Tweak {
          "streamer-mode" => Self::StreamerMode,
          "media-pip" => Self::MediaPip,
          "animate-images" => Self::AnimateImages,
+         "lossless-images" => Self::LosslessImages,
          "window-fit" => Self::WindowFit,
          "links-in-spotify" => Self::LinksIn(LinkApp::Spotify),
          "links-in-steam" => Self::LinksIn(LinkApp::Steam),

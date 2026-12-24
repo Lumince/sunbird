@@ -93,6 +93,7 @@ mod holds;
 mod icon_packs;
 mod icons;
 mod idle_timeout;
+#[cfg(x86_desktop)] mod image_quality;
 mod js;
 #[cfg(x86_desktop)]
 mod jump_gate;
@@ -1571,6 +1572,7 @@ impl Platform for Desktop {
          Tweak::MediaPip => Hold::MediaPip,
          Tweak::SpotifyEmbedVolume(value) => Hold::SpotifyEmbedVolume(value),
          Tweak::AnimateImages => Hold::AnimateImages,
+         Tweak::LosslessImages => Hold::LosslessImages,
          Tweak::WindowFit => Hold::WindowFit,
          Tweak::LinksIn(app) => Hold::LinksIn(app),
          Tweak::SaveFiles => Hold::SaveFiles,

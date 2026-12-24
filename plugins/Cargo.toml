@@ -38,6 +38,7 @@ members  = [
   "favorite-anything",
   "favorite-emoji-first",
   "fix-embeds",
+  "fix-images-quality",
   "fix-spotify-embeds",
   "font-changer",
   "friends-since",

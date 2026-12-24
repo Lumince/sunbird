@@ -110,6 +110,8 @@ pub enum Hold {
    SpotifyEmbedVolume(u8),
    /// Avatars, icons and banners always move ([`crate::animated_images`]).
    AnimateImages,
+   /// Photos load without loss ([`crate::image_quality`]).
+   LosslessImages,
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
@@ -183,6 +185,7 @@ impl Hold {
          Self::MediaPip => "picture in picture",
          Self::SpotifyEmbedVolume(_) => "Spotify embed volume",
          Self::AnimateImages => "always animated images",
+         Self::LosslessImages => "lossless images",
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
@@ -340,6 +343,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::AnimateImages => crate::animated_images::ready(),
       #[cfg(not(x86_desktop))]
       Hold::AnimateImages => false,
+      #[cfg(x86_desktop)]
+      Hold::LosslessImages => crate::badges::hooked(),
+      #[cfg(not(x86_desktop))]
+      Hold::LosslessImages => false,
       Hold::WindowFit => cfg!(windows),
       Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
@@ -450,6 +457,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::MediaPip
          | Hold::SpotifyEmbedVolume(_)
          | Hold::AnimateImages
+         | Hold::LosslessImages
          | Hold::WindowFit
          | Hold::LinksIn(_)
          | Hold::SaveFiles
@@ -631,6 +639,8 @@ fn apply(held: &[Held]) {
    crate::media_pip::enable(held.iter().any(|entry| entry.hold == Hold::MediaPip));
    #[cfg(x86_desktop)]
    crate::animated_images::enable(held.iter().any(|entry| entry.hold == Hold::AnimateImages));
+   #[cfg(x86_desktop)]
+   crate::image_quality::enable(held.iter().any(|entry| entry.hold == Hold::LosslessImages));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
    crate::links::set(
       held.iter().filter_map(|entry| {
