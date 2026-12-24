@@ -1,7 +1,7 @@
 //! Daily time limits for servers, a port of Lumince's ServerTimeLimit for
 //! Vencord. Time counts while a limited server is open. Once its time is used
-//! up the server is blocked until local midnight: a notice comes back each time
-//! it is opened. Limits can be added or tightened from the server's menu, and
+//! up the server is blocked until local midnight: opening it goes to Direct
+//! Messages instead, with a notice. Limits can be added or tightened from the server's menu, and
 //! raising or removing them, extra time and the rest go through the options,
 //! which access control can guard with a passcode or a math problem.
 
@@ -83,6 +83,7 @@ use sunbird::plugin::{
       current_place,
       mount,
       open_dialog,
+      open_url,
       toast,
    },
 };
@@ -110,6 +111,8 @@ const PICK: &str = "Pick a server";
 /// How long a dismissed block notice stays away while the server is still
 /// open, so there is time to leave it.
 const GRACE_MS: u64 = 5000;
+/// How long Discord gets to leave a blocked server before it's asked again.
+const LEAVE_MS: u64 = 3000;
 /// A gap between ticks longer than this is sleep or a stall, and isn't counted.
 const LONGEST_TICK_MS: u64 = 5000;
 
@@ -377,6 +380,8 @@ struct State {
    no_timer:  bool,
    menu:      Option<Action>,
    hook:      Option<SendHook>,
+   /// When the plugin last left a blocked server.
+   left:      u64,
    /// A block notice is up, or was closed at this time.
    noticing:  bool,
    dismissed: u64,
@@ -705,9 +710,26 @@ fn tick(state: &mut State, place: &Place) -> Tick {
    }
 }
 
+/// Goes to Direct Messages, out of the server.
+fn leave() {
+   if let Err(err) = open_url("discord://-/channels/@me") {
+      write(Level::Info, &format!("can't leave the server: {}", err.name()));
+   }
+}
+
 /// The block notice, which comes back a few seconds after it is closed for as
 /// long as the server stays open.
 async fn notice(guild: u64) {
+   let due = STATE.with_borrow_mut(|state| {
+      let due = now().saturating_sub(state.left) >= LEAVE_MS;
+      if due {
+         state.left = now();
+      }
+      due
+   });
+   if due {
+      leave();
+   }
    let show = STATE.with_borrow_mut(|state| {
       let due = !state.noticing && now().saturating_sub(state.dismissed) >= GRACE_MS;
       state.noticing |= due;
@@ -1270,6 +1292,16 @@ fn build_options(
       )?,
       None,
    );
+   root.insert(
+      &Node::create(
+         tag::OPTIONS,
+         &text(
+            "Once a server is blocked, the options can't be opened at all until midnight.".to_owned(),
+            TextStyle::Muted,
+         ),
+      )?,
+      None,
+   );
 
    let error = Node::create(tag::OPTIONS, &text(String::new(), TextStyle::Muted))?;
    root.insert(&error, None);
@@ -1470,7 +1502,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.2.0",
+   version: "1.3.0",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
