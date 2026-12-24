@@ -5,19 +5,20 @@ scenario!(hides_every_ad_until_one_is_switched_off, |app| {
       "dm.nitro",
       "dm.shop",
       "dm.quests",
+      "account.quest",
       "composer.gift"
    ]);
 
    app.setting("shop").switch(false);
 
-   assert_eq!(app.hidden(), ["dm.nitro", "dm.quests", "composer.gift"]);
+   assert_eq!(app.hidden(), ["dm.nitro", "dm.quests", "account.quest", "composer.gift"]);
 });
 
 scenario!(hides_a_row_again_once_switched_back_on, |app| {
    app.setting("shop").switch(false);
    app.setting("gift").switch(false);
-   assert_eq!(app.hidden(), ["dm.nitro", "dm.quests"]);
+   assert_eq!(app.hidden(), ["dm.nitro", "dm.quests", "account.quest"]);
 
    app.setting("shop").switch(true);
-   assert_eq!(app.hidden(), ["dm.nitro", "dm.quests", "dm.shop"]);
+   assert_eq!(app.hidden(), ["dm.nitro", "dm.quests", "account.quest", "dm.shop"]);
 });

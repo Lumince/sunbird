@@ -157,7 +157,9 @@ pub fn hide_gift(hide: bool) -> bool {
    true
 }
 
-/// DM sidebar rows and account row menus `phoenix.ui.hide` takes by name.
+const QUEST_BAR: &[u8] = b"quest-bar";
+
+/// DM sidebar rows, account row menus and the quest `phoenix.ui.hide` takes by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
    Nitro,
@@ -167,15 +169,18 @@ pub enum Row {
    InputMenu,
    /// The device menu beside the account row's headphones button.
    OutputMenu,
+   /// The quest Discord promotes above the account row.
+   QuestBar,
 }
 
 impl Row {
-   const ALL: [Self; 5] = [
+   const ALL: [Self; 6] = [
       Self::Nitro,
       Self::Shop,
       Self::Quests,
       Self::InputMenu,
       Self::OutputMenu,
+      Self::QuestBar,
    ];
 
    pub fn named(name: &str) -> Option<Self> {
@@ -185,11 +190,13 @@ impl Row {
          "dm.quests" => Some(Self::Quests),
          "account.input-menu" => Some(Self::InputMenu),
          "account.output-menu" => Some(Self::OutputMenu),
+         "account.quest" => Some(Self::QuestBar),
          _ => None,
       }
    }
 
-   /// The `Div::id`s that draw the row.
+   /// The `Div::id`s that draw the row. The quest's parts have IDs that start
+   /// with its own.
    const fn ids(self) -> &'static [&'static [u8]] {
       match self {
          Self::Nitro => &[b"dm-nitro-row"],
@@ -197,6 +204,7 @@ impl Row {
          Self::Quests => &[b"dm-quests"],
          Self::InputMenu => &[b"account-input-menu"],
          Self::OutputMenu => &[b"account-output-menu"],
+         Self::QuestBar => &[QUEST_BAR],
       }
    }
 
@@ -212,41 +220,43 @@ static HIDDEN_ROWS: AtomicU8 = AtomicU8::new(0);
 pub fn hide_rows(rows: impl Iterator<Item = Row>) {
    let bits = rows.fold(0, |bits, row| bits | row.bit());
    if HIDDEN_ROWS.swap(bits, Ordering::AcqRel) != bits {
-      hide_chevrons(bits);
+      hide_nodes(bits);
       crate::accessories::invalidate_discord_windows();
    }
 }
 
-/// The element rules' layer that hides the device menus' chevrons.
-const CHEVRONS_LAYER: u64 = u64::from_be_bytes(*b"chevrons");
+/// The element rules' layer that hides what `Node`s draw.
+const NODES_LAYER: u64 = u64::from_be_bytes(*b"hidenode");
 
-/// Hides the device menus in `bits` where Discord builds the account row from
-/// `Node`s, which pass no `Div::id`: each is a chevron beside
-/// its button there, which an element rule leaves out.
-fn hide_chevrons(bits: u8) {
+/// Hides the device menus and the quest in `bits` where Discord builds them
+/// from `Node`s, which pass no `Div::id`, with element rules. Each device menu
+/// is a chevron beside its button there.
+fn hide_nodes(bits: u8) {
    let css: String = [
       (Row::InputMenu, "#account-input-pair #mute-chevron"),
       (Row::OutputMenu, "#account-output-pair #deafen-chevron"),
+      (Row::QuestBar, "#quest-bar, #quest-bar-*"),
    ]
    .into_iter()
    .filter(|(row, _)| bits & row.bit() != 0)
-   .map(|(_, chevron)| format!("{chevron} {{ display: none; }}\n"))
+   .map(|(_, nodes)| format!("{nodes} {{ display: none; }}\n"))
    .collect();
-   crate::elements::drop_layer(CHEVRONS_LAYER);
+   crate::elements::drop_layer(NODES_LAYER);
    if css.is_empty() || !crate::elements::supported() {
       return;
    }
-   if let Err(err) = crate::elements::add_layer(CHEVRONS_LAYER, &css) {
-      log::warn!("account menus: {err:?}, the chevrons stay");
+   if let Err(err) = crate::elements::add_layer(NODES_LAYER, &css) {
+      log::warn!("hidden rows: {err:?}, some stay");
    }
 }
 
 fn row_hidden(id: &[u8]) -> bool {
    let bits = HIDDEN_ROWS.load(Ordering::Acquire);
    bits != 0
-      && Row::ALL
-         .into_iter()
-         .any(|row| bits & row.bit() != 0 && row.ids().contains(&id))
+      && Row::ALL.into_iter().any(|row| {
+         bits & row.bit() != 0
+            && (row.ids().contains(&id) || row == Row::QuestBar && id.starts_with(QUEST_BAR))
+      })
 }
 
 pub mod buttons {

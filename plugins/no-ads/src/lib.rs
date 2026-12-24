@@ -1,5 +1,5 @@
-//! Hides the Nitro, Shop and Quests rows in the DM list and the Gift button in
-//! the message box.
+//! Hides the Nitro, Shop and Quests rows in the DM list, the quest above the
+//! account row and the Gift button in the message box.
 
 use std::cell::RefCell;
 
@@ -22,6 +22,8 @@ struct Options {
    shop:   bool,
    #[setting(key = "quests", title = "Hide the Quests row", default = true)]
    quests: bool,
+   #[setting(key = "quest_popup", title = "Hide the quest popup above your name", default = true)]
+   popup:  bool,
    #[setting(key = "gift", title = "Hide the Gift button", default = true)]
    gift:   bool,
 }
@@ -35,6 +37,7 @@ fn sync(options: &Options) {
       (options.nitro, "dm.nitro"),
       (options.shop, "dm.shop"),
       (options.quests, "dm.quests"),
+      (options.popup, "account.quest"),
       (options.gift, "composer.gift"),
    ]
    .into_iter()
@@ -60,7 +63,7 @@ struct NoAds;
 #[sunbird_sdk::plugin(
    settings: Options,
    grants: [],
-   description: "Hides Nitro, Shop and Quests in the DM list and the Gift button in the message box",
+   description: "Hides Nitro, Shop and Quests in the DM list, the quest popup above your name and the Gift button in the message box",
    version: "0.1.0",
    author: "Jack",
 )]
