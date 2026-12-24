@@ -41,3 +41,32 @@ scenario!(ignores_someone_else_joining, |app| {
 
    assert_eq!(app.voice_status(), None);
 });
+
+scenario!(goes_on_from_the_same_start_after_a_reload, |app| {
+   app.change(Change::SignedIn);
+   app.change(Change::Voice {
+      user:    app.me(),
+      channel: Some(500),
+   });
+   app.restart();
+
+   assert!(app.voice_status().is_some(), "the timer is drawn again");
+
+   app.change(Change::Voice {
+      user:    app.me(),
+      channel: None,
+   });
+   assert_eq!(app.voice_status(), None);
+});
+
+scenario!(drops_a_call_from_before_discord_started, |app| {
+   app.change(Change::SignedIn);
+   app.change(Change::Voice {
+      user:    app.me(),
+      channel: Some(500),
+   });
+   app.restart();
+   app.change(Change::SignedIn);
+
+   assert_eq!(app.voice_status(), None);
+});
