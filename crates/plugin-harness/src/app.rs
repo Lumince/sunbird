@@ -3110,6 +3110,16 @@ pub struct Page<'app> {
 }
 
 impl Page<'_> {
+   /// Closes it as its X, Esc or a click outside does.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn dismiss(&self) {
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Dismissed);
+      self.app.settle();
+   }
+
    /// Simulates a native replacement without a dismissal callback.
    pub fn displace(&self) {
       RECORDER.displace_page(self.id);

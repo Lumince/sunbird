@@ -1498,7 +1498,7 @@ fn save_options(state: &mut State) -> Option<Vec<u64>> {
       let _ = edit
          .error
          .update(&text(problem.to_owned(), TextStyle::Muted));
-      toast(problem);
+      toast(&format!("Not saved: {problem}"));
       return None;
    }
    let edit = state.edit.take()?;
@@ -1598,7 +1598,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.4.0",
+   version: "1.4.1",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1780,8 +1780,21 @@ impl Plugin for ServerTimeLimit {
             STATE.with_borrow_mut(|state| state.gate = None);
          },
 
-         (tag::CANCEL, Event::Press) | (tag::OPTIONS, Event::Dismissed) => {
+         (tag::CANCEL, Event::Press) => {
             STATE.with_borrow_mut(|state| state.edit = None);
+         },
+         // Closing it any other way saves what was changed.
+         (tag::OPTIONS, Event::Dismissed) => {
+            let saved = STATE.with_borrow_mut(|state| {
+               let before = (state.config.to_json(), state.usage.to_json());
+               let touched = save_options(state);
+               state.edit = None;
+               touched.filter(|_| before != (state.config.to_json(), state.usage.to_json()))
+            });
+            if let Some(touched) = saved {
+               toast("Settings saved");
+               settle_mutes(touched).await;
+            }
          },
          (tag::SAVE, Event::Press) => {
             if let Some(touched) = STATE.with_borrow_mut(save_options) {

@@ -40,7 +40,20 @@ scenario!(
 );
 
 scenario!(
-   keeps_a_removed_server_until_saved,
+   saves_when_closed,
+   storage = Some(LIMITED),
+   |app| {
+      app.setting("options").press();
+      press(app, "Remove");
+      app.page().dismiss();
+
+      app.setting("options").press();
+      assert!(app.page().texts().contains(&"No limits yet."));
+   }
+);
+
+scenario!(
+   keeps_a_removed_server_when_canceled,
    storage = Some(LIMITED),
    |app| {
       app.setting("options").press();
