@@ -3295,6 +3295,36 @@ impl Page<'_> {
       self.app.settle();
    }
 
+   /// Its toggles and whether each is on, top to bottom.
+   #[must_use]
+   pub fn toggles(&self) -> Vec<(&str, bool)> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| match &node.kind {
+            PageKind::Toggle { label, on } => Some((label.as_str(), *on)),
+            _ => None,
+         })
+         .collect()
+   }
+
+   /// Turns its toggle `toggle`, counted from 0 from the top, on or off.
+   ///
+   /// # Panics
+   ///
+   /// When it has no such toggle, or the plugin is still running ten seconds
+   /// later.
+   pub fn turn(&self, toggle: usize, on: bool) {
+      let keys = self
+         .nodes()
+         .into_iter()
+         .filter(|node| matches!(node.kind, PageKind::Toggle { .. }))
+         .map(|node| node.key)
+         .collect::<Vec<u32>>();
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Toggled(keys[toggle], on));
+      self.app.settle();
+   }
+
    /// Drags its slider `slider`, counted from 0 from the top, to `value`.
    ///
    /// # Panics

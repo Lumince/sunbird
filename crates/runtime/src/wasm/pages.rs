@@ -673,9 +673,16 @@ pub fn event(id: u64, event: PageEvent) {
       PageEvent::Pressed(_) => UiEvent::Press,
       PageEvent::Toggled(_, on) => {
          // The user's click shows until the plugin sets the box again.
-         if let Made::Checkbox(checkbox) = &mut data.made {
-            checkbox.checked = on;
-            select = true;
+         match &mut data.made {
+            Made::Checkbox(checkbox) => {
+               checkbox.checked = on;
+               select = true;
+            },
+            Made::Component(ui::Component::Toggle(toggle)) => {
+               toggle.on = on;
+               select = true;
+            },
+            _ => {},
          }
          UiEvent::Toggled(on)
       },
