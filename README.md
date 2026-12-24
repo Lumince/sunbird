@@ -82,7 +82,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`quick-delete`](plugins/quick-delete) | Adds a message action that deletes your message without asking to confirm |
 | [`quick-reply`](plugins/quick-reply) | Replies with Ctrl+Up and Ctrl+Down, and edits your messages with Shift held too (Desktop) |
 | [`send-timestamps`](plugins/send-timestamps) | Turns a time you send in backticks into a Discord timestamp |
-| [`silent-message-toggle`](plugins/silent-message-toggle) | Sends messages without notifying anyone, always or when they start with a prefix |
+| [`silent-message-toggle`](plugins/silent-message-toggle) | Sends messages without notifying anyone, from a chat bar button, when they start with a prefix, or always |
 | [`silent-typing`](plugins/silent-typing) | Prevents Discord from sending typing indicators |
 | [`spoiler-mode`](plugins/spoiler-mode) | Adds a toggle to automatically spoiler everything you send |
 | [`text-replace`](plugins/text-replace) | Rewrites your outgoing messages by find and replace rules |
