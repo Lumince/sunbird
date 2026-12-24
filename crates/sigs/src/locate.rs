@@ -54,6 +54,8 @@ pub mod embed_script;
 #[cfg(desktop_locators)]
 pub mod streamer_mode;
 #[cfg(desktop_locators)]
+pub mod media_pip;
+#[cfg(desktop_locators)]
 pub mod mouse_input;
 #[cfg(desktop_locators)]
 pub mod paint;
@@ -2170,6 +2172,21 @@ pub const LOCATORS: &[Locator] = &[
          } else {
             streamer_mode::streamer_mode(ix)
                .map(|found| format!("enabled {:#x} set {:#x}", found.enabled, found.set))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "media picture in picture",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(avatar_zoom::NOT_ON_MAC.to_owned())
+         } else if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(avatar_zoom::X86_ONLY.to_owned())
+         } else {
+            media_pip::media_pip(ix)
+               .map(|at| format!("answer {:#x}, setting {:#x}", at.answer, at.setting))
          }
       },
    },

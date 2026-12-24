@@ -77,6 +77,7 @@ members  = [
   "one-ping-per-dm",
   "open-in-app",
   "permissions-viewer",
+  "picture-in-picture",
   "pin-dms",
   "platform-indicators",
   "preview-message",

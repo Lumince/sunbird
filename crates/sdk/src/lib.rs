@@ -214,6 +214,10 @@ names! {
       /// Discord's Streamer Mode is on, and goes back off with the last hold
       /// unless it was on before. x86-64 Windows and Linux only.
       StreamerMode = "streamer-mode",
+      /// Videos and sounds in chat keep playing in Discord's own floating player
+      /// once scrolled away or left, which it ships turned off. x86-64 Windows
+      /// and Linux only.
+      MediaPip = "media-pip",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",

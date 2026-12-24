@@ -104,6 +104,8 @@ pub enum Hold {
    YoutubeEmbedUnblock,
    /// Streamer Mode is on ([`crate::streamer_mode`]).
    StreamerMode,
+   /// Chat videos keep playing in a floating player ([`crate::media_pip`]).
+   MediaPip,
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
@@ -174,6 +176,7 @@ impl Hold {
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
          Self::StreamerMode => "Streamer Mode",
+         Self::MediaPip => "picture in picture",
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
@@ -319,6 +322,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::StreamerMode => crate::streamer_mode::ready(),
       #[cfg(not(x86_desktop))]
       Hold::StreamerMode => false,
+      #[cfg(x86_desktop)]
+      Hold::MediaPip => crate::media_pip::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::MediaPip => false,
       Hold::WindowFit => cfg!(windows),
       Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
@@ -426,6 +433,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::StreamDiscordAudio
          | Hold::YoutubeEmbedAds
          | Hold::StreamerMode
+         | Hold::MediaPip
          | Hold::WindowFit
          | Hold::LinksIn(_)
          | Hold::SaveFiles
@@ -603,6 +611,8 @@ fn apply(held: &[Held]) {
    crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
    #[cfg(x86_desktop)]
    crate::streamer_mode::enable(held.iter().any(|entry| entry.hold == Hold::StreamerMode));
+   #[cfg(x86_desktop)]
+   crate::media_pip::enable(held.iter().any(|entry| entry.hold == Hold::MediaPip));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
    crate::links::set(
       held.iter().filter_map(|entry| {

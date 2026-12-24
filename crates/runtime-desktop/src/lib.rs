@@ -46,6 +46,7 @@ mod edge_scroll;
 mod elements;
 mod double_click;
 mod edits;
+#[cfg(x86_desktop)] mod media_pip;
 #[cfg(x86_desktop)] mod streamer_mode;
 #[cfg(x86_desktop)]
 mod embed_script;
@@ -730,6 +731,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("avatar_zoom", || avatar_zoom::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("streamer_mode", || streamer_mode::install(&ix));
+   #[cfg(x86_desktop)]
+   feature("media_pip", || media_pip::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("typing_dots", || typing_dots::install(&image, &ix));
    #[cfg(x86_desktop)]
@@ -1558,6 +1561,7 @@ impl Platform for Desktop {
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
          Tweak::StreamerMode => Hold::StreamerMode,
+         Tweak::MediaPip => Hold::MediaPip,
          Tweak::WindowFit => Hold::WindowFit,
          Tweak::LinksIn(app) => Hold::LinksIn(app),
          Tweak::SaveFiles => Hold::SaveFiles,
