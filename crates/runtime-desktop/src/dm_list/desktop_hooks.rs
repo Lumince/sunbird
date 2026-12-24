@@ -781,6 +781,12 @@ fn wrap_native(out: *mut RawAnyElement, wrapper: &mut gpui::RawDiv) -> bool {
    true
 }
 
+/// `px` at 100% zoom as Discord sizes the DM header: with its zoom and without
+/// its chat font size, which rems carry too.
+fn header_length(px: f32) -> u64 {
+   crate::headers::chrome_scaled(px).map_or_else(|| gpui::zoomed(px), gpui::gpui_px)
+}
+
 fn wrap_dm_header(out: *mut RawAnyElement, collapsible: bool, drag_target: bool) {
    let Some(mut wrapper) = gpui::v_stack(0.0) else {
       return;
@@ -826,7 +832,7 @@ fn wrap_dm_header(out: *mut RawAnyElement, collapsible: bool, drag_target: bool)
             &[s.at.inset[0], s.at.inset[2], s.at.inset[3]],
             gpui::gpui_px(0.0),
          );
-         s.length(s.at.inset[1], gpui::zoomed(HEADER_ACTIONS_RIGHT_PX));
+         s.length(s.at.inset[1], header_length(HEADER_ACTIONS_RIGHT_PX));
       });
       gpui::pointing(&mut toggle);
       crate::modal::listen_mouse_down(&mut toggle, TOKEN_DM_HEADER as *mut u8, &HEADER_PRESS_VTBL);
@@ -855,8 +861,8 @@ fn render_header_buttons(wrapper: gpui::RawDiv) -> gpui::RawDiv {
       } else {
          HEADER_ACTION_TOP_PX
       };
-      s.length(s.at.inset[0], gpui::zoomed(top));
-      s.length(s.at.inset[1], gpui::zoomed(HEADER_ACTIONS_RIGHT_PX));
+      s.length(s.at.inset[0], header_length(top));
+      s.length(s.at.inset[1], header_length(HEADER_ACTIONS_RIGHT_PX));
    });
    let mut drawn = false;
    for HeaderButton { id, button } in buttons {
@@ -877,7 +883,7 @@ fn render_header_buttons(wrapper: gpui::RawDiv) -> gpui::RawDiv {
    };
    gpui::style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.length(s.at.inset[0], gpui::zoomed(HEADER_ACTION_REVEAL_TOP_PX));
+      s.length(s.at.inset[0], header_length(HEADER_ACTION_REVEAL_TOP_PX));
       s.lengths(
          &[s.at.inset[1], s.at.inset[2], s.at.inset[3]],
          gpui::gpui_px(0.0),
@@ -886,7 +892,7 @@ fn render_header_buttons(wrapper: gpui::RawDiv) -> gpui::RawDiv {
    });
    if !reveal_header_actions(&mut layer) {
       gpui::style_div(&mut row, |s| {
-         s.length(s.at.inset[0], gpui::zoomed(HEADER_ACTION_TOP_PX));
+         s.length(s.at.inset[0], header_length(HEADER_ACTION_TOP_PX));
       });
       return gpui::push_div(wrapper, row);
    }
@@ -934,7 +940,7 @@ fn header_button(
    let mut cell = gpui::h_row(0.0, false)?;
    gpui::style_div(&mut cell, |s| {
       if icon.is_some() {
-         let size = gpui::zoomed(HEADER_ACTION_SIZE_PX);
+         let size = header_length(HEADER_ACTION_SIZE_PX);
          s.length(s.at.size[0], size);
          s.length(s.at.size[1], size);
          s.set(s.at.align_items, ALIGN_CENTER);
@@ -942,7 +948,7 @@ fn header_button(
       } else {
          s.pad_xy(6.0, 2.0);
       }
-      s.lengths(&s.at.corner_radii, gpui::zoomed(4.0));
+      s.lengths(&s.at.corner_radii, header_length(4.0));
       if button.disabled {
          s.float(s.at.opacity, 0.4);
       } else if dim_at_rest {
@@ -968,7 +974,7 @@ fn header_button(
       });
    }
    let drawn = if let Some(path) = icon
-      && let Some(mut svg) = gpui::svg_any(path, gpui::zoomed(HEADER_ACTION_ICON_PX), color)
+      && let Some(mut svg) = gpui::svg_any(path, header_length(HEADER_ACTION_ICON_PX), color)
    {
       gpui::push_any(&mut cell, &mut svg)
    } else {
@@ -977,8 +983,8 @@ fn header_button(
    if !drawn {
       let mut label = gpui::raw_div()?;
       gpui::style_div(&mut label, |s| {
-         s.length(s.at.font_size, gpui::zoomed(11.0));
-         s.length(s.at.line_height, gpui::zoomed(14.0));
+         s.length(s.at.font_size, header_length(11.0));
+         s.length(s.at.line_height, header_length(14.0));
          s.hsla(s.at.text_color, color);
       });
       let short: String = button.label.chars().take(12).collect();
