@@ -143,6 +143,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::StreamDiscordAudio
          | Tweak::StreamerMode
          | Tweak::MediaPip
+         | Tweak::SpotifyEmbedVolume(_)
          | Tweak::YoutubeEmbedAds
          | Tweak::WindowFit
          | Tweak::LinksIn(_)
@@ -201,13 +202,16 @@ impl Tweak {
          Self::QuickReactions(count) if !(1..=Self::MAX_QUICK_REACTIONS).contains(&count) => {
             Err(UiRefusal::Failed)
          },
-         Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
+         Self::SoundVolume(percent) | Self::SpotifyEmbedVolume(percent) if percent > 100 => {
+            Err(UiRefusal::Failed)
+         },
          Self::AvatarZoom(_)
          | Self::SilenceAlert(_)
          | Self::NoAnimationTypingDots
          | Self::NoUnblockToJump
          | Self::StreamerMode
          | Self::MediaPip
+         | Self::SpotifyEmbedVolume(_)
          | Self::YoutubeEmbedAds
          | Self::YoutubeEmbedUnblock
             if !matches!(os, "windows" | "linux") || arch != "x86_64" =>
@@ -245,6 +249,7 @@ mod tests {
          Tweak::NoUnblockToJump,
          Tweak::StreamerMode,
          Tweak::MediaPip,
+         Tweak::SpotifyEmbedVolume(10),
          Tweak::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock,
       ] {

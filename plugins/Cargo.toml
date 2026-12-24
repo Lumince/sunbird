@@ -35,6 +35,7 @@ members  = [
   "favorite-anything",
   "favorite-emoji-first",
   "fix-embeds",
+  "fix-spotify-embeds",
   "font-changer",
   "friends-since",
   "game-activity-toggle",

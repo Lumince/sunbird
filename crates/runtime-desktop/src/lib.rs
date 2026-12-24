@@ -1562,6 +1562,7 @@ impl Platform for Desktop {
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
          Tweak::StreamerMode => Hold::StreamerMode,
          Tweak::MediaPip => Hold::MediaPip,
+         Tweak::SpotifyEmbedVolume(value) => Hold::SpotifyEmbedVolume(value),
          Tweak::WindowFit => Hold::WindowFit,
          Tweak::LinksIn(app) => Hold::LinksIn(app),
          Tweak::SaveFiles => Hold::SaveFiles,

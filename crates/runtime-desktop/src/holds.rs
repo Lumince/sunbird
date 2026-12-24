@@ -106,6 +106,8 @@ pub enum Hold {
    StreamerMode,
    /// Chat videos keep playing in a floating player ([`crate::media_pip`]).
    MediaPip,
+   /// Spotify embeds play at this volume ([`crate::embed_script`]).
+   SpotifyEmbedVolume(u8),
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
@@ -177,6 +179,7 @@ impl Hold {
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
          Self::StreamerMode => "Streamer Mode",
          Self::MediaPip => "picture in picture",
+         Self::SpotifyEmbedVolume(_) => "Spotify embed volume",
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
@@ -326,6 +329,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::MediaPip => crate::media_pip::ready(),
       #[cfg(not(x86_desktop))]
       Hold::MediaPip => false,
+      #[cfg(x86_desktop)]
+      Hold::SpotifyEmbedVolume(_) => crate::embed_script::hooked(),
+      #[cfg(not(x86_desktop))]
+      Hold::SpotifyEmbedVolume(_) => false,
       Hold::WindowFit => cfg!(windows),
       Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
@@ -434,6 +441,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::YoutubeEmbedAds
          | Hold::StreamerMode
          | Hold::MediaPip
+         | Hold::SpotifyEmbedVolume(_)
          | Hold::WindowFit
          | Hold::LinksIn(_)
          | Hold::SaveFiles
@@ -621,8 +629,15 @@ fn apply(held: &[Held]) {
       held.iter().any(|entry| entry.hold == Hold::SaveFiles),
    );
    #[cfg(x86_desktop)]
-   crate::embed_script::set(
-      held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),
-      held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedUnblock),
-   );
+   crate::embed_script::set(crate::embed_script::Held {
+      ads:     held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),
+      unblock: held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedUnblock),
+      spotify: held.iter().rev().find_map(|entry| {
+         if let Hold::SpotifyEmbedVolume(percent) = entry.hold {
+            Some(percent)
+         } else {
+            None
+         }
+      }),
+   });
 }

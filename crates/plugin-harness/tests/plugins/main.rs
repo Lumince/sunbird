@@ -38,6 +38,7 @@ mod fake_profile_themes;
 mod favorite_anything;
 mod favorite_emoji_first;
 mod fix_embeds;
+mod fix_spotify_embeds;
 mod font_changer;
 mod game_activity_toggle;
 mod gif_names;

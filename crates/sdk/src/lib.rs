@@ -347,6 +347,13 @@ pub fn avatar_zoom(percent: u16) -> String {
    format!("avatar-zoom-{percent}")
 }
 
+/// The `tweaks.take` name that plays Spotify embeds at `percent` (0 to 100) of
+/// their volume on x86-64 Windows and Linux. The last one taken wins.
+#[must_use]
+pub fn spotify_embed_volume(percent: u8) -> String {
+   format!("spotify-embed-volume-{percent}")
+}
+
 /// Percent-encodes `value` as a URL component, leaving RFC 3986 unreserved
 /// bytes unchanged.
 #[must_use]

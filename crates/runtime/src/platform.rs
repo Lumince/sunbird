@@ -332,6 +332,9 @@ pub enum Tweak {
    /// once scrolled away or left, which it ships turned off. x86-64 Windows
    /// and Linux only.
    MediaPip,
+   /// Spotify embeds play at this percentage of their volume. Reaches the next
+   /// embed that opens. x86-64 Windows and Linux only.
+   SpotifyEmbedVolume(u8),
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.
    WindowFit,
@@ -463,6 +466,7 @@ fn volume_tweak_accepts_legacy_and_sdk_names() {
    }
 }
 const IDLE_TIMEOUT: &str = "idle-timeout-";
+const SPOTIFY_EMBED_VOLUME: &str = "spotify-embed-volume-";
 
 /// The names wasm plugins take tweaks by, in `tweaks.take`.
 impl FromStr for Tweak {
@@ -547,6 +551,9 @@ impl FromStr for Tweak {
             }
             if let Some(percent) = name.strip_prefix(AVATAR_ZOOM) {
                return percent.parse().map(Self::AvatarZoom).map_err(drop);
+            }
+            if let Some(value) = name.strip_prefix(SPOTIFY_EMBED_VOLUME) {
+               return value.parse().map(Self::SpotifyEmbedVolume).map_err(drop);
             }
             if let Some(minutes) = name.strip_prefix(IDLE_TIMEOUT) {
                return minutes.parse().map(Self::IdleTimeout).map_err(drop);
