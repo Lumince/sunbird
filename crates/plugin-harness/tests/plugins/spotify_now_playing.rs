@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use plugin_harness::{
    Change,
    SpotifyRepeat,
@@ -433,4 +435,82 @@ scenario!(keeps_the_theme_look_when_switched_off, |app| {
    let panel = app.panel().expect("the track is drawn");
    assert_eq!(panel.accent, None);
    assert_eq!(panel.backdrop, None);
+});
+
+scenario!(a_press_shows_before_spotify_catches_up, |app| {
+   app.spotify(Some(playing()));
+   app.spotify_lag(2);
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+
+   app.press_panel_button(2);
+   assert_eq!(app.panel().expect("the track is drawn").buttons[2], "Play");
+   app.elapse(Duration::from_secs(2));
+   assert_eq!(app.panel().expect("the track is drawn").buttons[2], "Play");
+
+   app.press_panel_button(2);
+   assert_eq!(app.panel().expect("the track is drawn").buttons[2], "Pause");
+   app.elapse(Duration::from_secs(2));
+   assert_eq!(app.panel().expect("the track is drawn").buttons[2], "Pause");
+   assert_eq!(app.spotify_actions(), ["pause", "play"]);
+});
+
+scenario!(a_skip_shows_the_next_track_once_spotify_has_it, |app| {
+   app.spotify(Some(playing()));
+   app.spotify_lag(2);
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+
+   app.press_panel_button(3);
+   app.press_panel_button(3);
+   app.spotify(Some(SpotifyState {
+      title: "The Next Song".to_owned(),
+      track_id: Some("7uLU6hMCjMI75M1A2tKUQC".to_owned()),
+      progress_ms: Some(0),
+      ..playing()
+   }));
+   app.elapse(Duration::from_secs(3));
+
+   assert_eq!(app.spotify_actions(), ["next", "next"]);
+   assert_eq!(
+      app.panel().expect("the track is drawn").title,
+      "The Next Song"
+   );
+});
+
+scenario!(a_track_resumed_elsewhere_shows_right_away, |app| {
+   let mut state = playing();
+   state.is_playing = false;
+   app.spotify(Some(state));
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+   assert_eq!(app.panel().expect("the track is drawn").buttons[2], "Play");
+
+   app.spotify(Some(playing()));
+   if app.try_change(Change::SessionsReplace {
+      activities: PLAYING,
+   }) {
+      assert_eq!(app.panel().expect("the track is drawn").buttons[2], "Pause");
+   }
+});
+
+scenario!(an_activity_from_before_a_skip_is_left_out, |app| {
+   let mut state = playing();
+   state.title = "The Next Song".to_owned();
+   state.track_id = Some("7uLU6hMCjMI75M1A2tKUQC".to_owned());
+   app.spotify(Some(state));
+   app.change(Change::SessionsInReady {
+      activities: PLAYING,
+   });
+   app.try_change(Change::SessionsReplace {
+      activities: PLAYING,
+   });
+
+   assert_eq!(
+      app.panel().expect("the track is drawn").title,
+      "The Next Song"
+   );
 });

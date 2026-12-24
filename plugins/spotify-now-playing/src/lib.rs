@@ -11,7 +11,7 @@
 
 use std::{
    cell::RefCell,
-   future::Future,
+   collections::VecDeque,
 };
 
 use exports::sunbird::plugin::ui_handler;
@@ -180,6 +180,86 @@ struct Player {
    observed_at: u64,
 }
 
+/// One thing asked of the player.
+#[derive(Clone, Copy)]
+enum Command {
+   Play,
+   Pause,
+   Next,
+   Previous,
+   Seek(u64),
+   Shuffle(bool),
+   Repeat(spotify::RepeatState),
+   Volume(u32),
+}
+
+impl Command {
+   async fn run(self) -> Result<(), spotify::SpotifyError> {
+      match self {
+         Self::Play => spotify::play().await,
+         Self::Pause => spotify::pause().await,
+         Self::Next => spotify::next().await,
+         Self::Previous => spotify::previous().await,
+         Self::Seek(at) => spotify::seek(at).await,
+         Self::Shuffle(on) => spotify::set_shuffle(on).await,
+         Self::Repeat(repeat) => spotify::set_repeat(repeat).await,
+         Self::Volume(percent) => spotify::set_volume(percent).await,
+      }
+   }
+
+   /// Whether `self` makes an `earlier` command that hasn't run yet pointless.
+   const fn replaces(self, earlier: Self) -> bool {
+      matches!(
+         (self, earlier),
+         (Self::Play | Self::Pause, Self::Play | Self::Pause)
+            | (Self::Seek(_), Self::Seek(_))
+            | (Self::Shuffle(_), Self::Shuffle(_))
+            | (Self::Repeat(_), Self::Repeat(_))
+            | (Self::Volume(_), Self::Volume(_))
+      )
+   }
+}
+
+/// What the player should say once it has taken the last commands. Spotify
+/// goes on answering with the state from before them for a moment, and such an
+/// answer is left out until `until`.
+#[derive(Default)]
+struct Expected {
+   playing: Option<bool>,
+   shuffle: Option<bool>,
+   repeat:  Option<spotify::RepeatState>,
+   volume:  Option<u32>,
+   /// Where a seek went, and when.
+   seek:    Option<(u64, u64)>,
+   /// The track a skip left, and how far in it was.
+   left:    Option<(Option<String>, u64)>,
+   until:   u64,
+}
+
+impl Expected {
+   /// Whether `answer` is from before the commands.
+   fn outdates(&self, answer: &spotify::PlayerState) -> bool {
+      /// How far a position may be off.
+      const SLACK: u64 = 3000;
+      let at = answer.progress_ms.unwrap_or(0);
+      now() < self.until
+         && (self.playing.is_some_and(|playing| playing != answer.is_playing)
+            || self.shuffle.is_some_and(|shuffle| shuffle != answer.shuffle)
+            || self.repeat.is_some_and(|repeat| repeat != answer.repeat)
+            || self.volume.is_some_and(|volume| {
+               answer.volume_percent.is_some_and(|now| now.abs_diff(volume) > 1)
+            })
+            || self.seek.is_some_and(|(to, when)| {
+               at + SLACK < to || at > to + now().saturating_sub(when) + SLACK
+            })
+            // A track that starts over has gone back.
+            || self
+               .left
+               .as_ref()
+               .is_some_and(|(id, was)| *id == answer.track_id && at + 1000 >= *was))
+   }
+}
+
 enum PlayerRefresh {
    Current(bool),
    Superseded(bool),
@@ -216,6 +296,12 @@ struct State {
    dialog_epoch:   u64,
    dialog_counter: u64,
    player_request: u64,
+   /// Commands waiting for the one `steering` runs.
+   commands:       VecDeque<Command>,
+   steering:       bool,
+   expected:       Option<Expected>,
+   /// Bumped by each [`settle`], which ends the one before.
+   settling:       u64,
    /// Bumped whenever the shown track is replaced, so a redraw loop from an
    /// older track knows its panel is gone even after the player's answers
    /// have folded into the track it enriched.
@@ -663,6 +749,12 @@ async fn refresh_player(expected_epoch: u64) -> Option<PlayerRefresh> {
          return Some(PlayerRefresh::Superseded(held.player.is_some()));
       }
       held.poll_failures = 0;
+      if held.expected.as_ref().is_some_and(|expected| expected.outdates(&state)) {
+         return Some(PlayerRefresh::Current(held.player.is_some()));
+      }
+      if held.commands.is_empty() && !held.steering {
+         held.expected = None;
+      }
       let player_track_id = if state.item_type.as_deref() == Some("track") {
          state.track_id.as_deref().filter(|id| valid_id(id))
       } else {
@@ -816,6 +908,18 @@ fn same_track(shown: &Track, track: &Track) -> bool {
    }
 }
 
+/// Takes the timestamps of `incoming` when it is the song already showing.
+fn note_times(incoming: &Track) {
+   STATE.with_borrow_mut(|state| {
+      if let Some(shown) = &mut state.track
+         && same_track(shown, incoming)
+      {
+         shown.start = incoming.start;
+         shown.end = incoming.end;
+      }
+   });
+}
+
 /// Replace the displayed activity. Start one clock loop only when the track
 /// changes, so repeated session updates do not accumulate redraw loops or reset
 /// expanded cover state when timestamps shift on pause/seek.
@@ -858,23 +962,147 @@ fn epoch() -> u64 {
    STATE.with_borrow(|state| state.epoch)
 }
 
-/// Runs one transport control, refreshes the panel from the player's answer,
-/// and says why Spotify refused, when it did.
-async fn control(
-   expected_epoch: u64,
-   ui_epoch: u64,
-   run: impl Future<Output = Result<(), spotify::SpotifyError>>,
-) {
-   if !action_is_current(expected_epoch, ui_epoch) {
+/// How long the player may go on answering with the state from before a
+/// command.
+const LAG_MS: u64 = 4000;
+
+/// Shows what `command` does right away.
+fn expect(command: Command) {
+   STATE.with_borrow_mut(|state| {
+      let at = state
+         .track
+         .as_ref()
+         .and_then(|track| elapsed(track, state.player.as_ref()))
+         .map(|(at, _)| at);
+      let track_id = state.track.as_ref().and_then(|track| track.track_id.clone());
+      let time = now();
+      let mut expected = state.expected.take().unwrap_or_default();
+      expected.until = time + 2 * LAG_MS;
+      if let Some(player) = &mut state.player {
+         if at.is_some() {
+            player.position = at;
+            player.observed_at = time;
+         }
+         match command {
+            Command::Play | Command::Pause => {
+               player.is_playing = matches!(command, Command::Play);
+               expected.playing = Some(player.is_playing);
+               state.paused_since = (!player.is_playing).then_some(time);
+            },
+            Command::Next | Command::Previous => {
+               expected.seek = None;
+               expected.left.get_or_insert((track_id, at.unwrap_or(0)));
+            },
+            Command::Seek(to) => {
+               player.position = Some(to);
+               expected.seek = Some((to, time));
+            },
+            Command::Shuffle(on) => {
+               player.shuffle = on;
+               expected.shuffle = Some(on);
+            },
+            Command::Repeat(repeat) => {
+               player.repeat = repeat;
+               expected.repeat = Some(repeat);
+            },
+            Command::Volume(percent) => {
+               player.volume = Some(percent);
+               expected.volume = Some(percent);
+            },
+         }
+      }
+      state.expected = Some(expected);
+   });
+   redraw();
+}
+
+/// Has the player do `command` after the ones before it, one at a time, so
+/// quick presses reach Spotify in order, and says why it refused when it did.
+async fn steer(command: Command) {
+   expect(command);
+   let busy = STATE.with_borrow_mut(|state| {
+      state.commands.retain(|&earlier| !command.replaces(earlier));
+      state.commands.push_back(command);
+      std::mem::replace(&mut state.steering, true)
+   });
+   if busy {
       return;
    }
-   match run.await {
-      Ok(()) => {
-         let _ = refresh_player(expected_epoch).await;
-      },
-      Err(error) if action_is_current(expected_epoch, ui_epoch) => toast(refused(error)),
-      Err(_) => {},
+   while let Some(command) = STATE.with_borrow_mut(|state| state.commands.pop_front()) {
+      let user = STATE.with_borrow(|state| state.me);
+      let done = command.run().await;
+      let same_user = STATE.with_borrow(|state| state.me) == user;
+      if let Err(error) = done
+         && same_user
+      {
+         STATE.with_borrow_mut(|state| {
+            state.commands.clear();
+            state.expected = None;
+         });
+         toast(refused(error));
+      }
    }
+   STATE.with_borrow_mut(|state| {
+      state.steering = false;
+      if let Some(expected) = &mut state.expected {
+         expected.until = now() + LAG_MS;
+      }
+   });
+   settle(&AFTER_COMMAND, 1).await;
+}
+
+/// How long [`settle`] waits before each time it asks, after a command and
+/// after news that the player changed by itself.
+const AFTER_COMMAND: [u32; 5] = [0, 400, 800, 1500, 2000];
+const AFTER_NEWS: [u32; 2] = [1000, 2500];
+
+/// Asks the player again until it has caught up, `least` times or more.
+async fn settle(waits: &[u32], least: usize) {
+   let id = STATE.with_borrow_mut(|state| {
+      state.settling = state.settling.wrapping_add(1);
+      state.settling
+   });
+   for (asked, &wait) in waits.iter().enumerate() {
+      let caught_up = STATE.with_borrow(|state| state.expected.is_none());
+      if asked >= least && caught_up {
+         return;
+      }
+      if wait > 0 {
+         sleep(wait).await;
+      }
+      // A newer one, or commands still running, end in one of their own.
+      if STATE.with_borrow(|state| state.settling != id || state.steering) {
+         return;
+      }
+      if refresh_player(epoch()).await.is_none() {
+         return;
+      }
+   }
+}
+
+/// What a press of the transport button `action` asks for. It goes by what
+/// the panel shows now, so a quick second press counts even when the track
+/// changed under it.
+fn pressed(action: u32) -> Option<Command> {
+   let player = STATE.with_borrow(|state| {
+      (state.me == current_user()).then(|| state.player.clone()).flatten()
+   })?;
+   Some(match action {
+      SHUFFLE => Command::Shuffle(!player.shuffle),
+      PREVIOUS if Options::load().restart_on_previous && position_ms() > 3000 => Command::Seek(0),
+      PREVIOUS => Command::Previous,
+      PLAY_PAUSE if player.is_playing => Command::Pause,
+      PLAY_PAUSE => Command::Play,
+      NEXT => Command::Next,
+      REPEAT => {
+         Command::Repeat(match player.repeat {
+            spotify::RepeatState::Off => spotify::RepeatState::Context,
+            spotify::RepeatState::Context => spotify::RepeatState::Track,
+            spotify::RepeatState::Track => spotify::RepeatState::Off,
+         })
+      },
+      _ => return None,
+   })
 }
 
 /// Seconds into the track the panel is showing, for Previous.
@@ -1147,39 +1375,19 @@ fn flush_volume(ui_epoch: u64, id: u64) -> Option<u32> {
    })
 }
 
-async fn send_seek(at: u64, expected_epoch: u64, ui_epoch: u64) {
-   if !action_is_current(expected_epoch, ui_epoch) {
-      return;
-   }
-   match spotify::seek(at).await {
-      Ok(()) => {
-         let _ = refresh_player(expected_epoch).await;
-      },
-      Err(error) if action_is_current(expected_epoch, ui_epoch) => toast(refused(error)),
-      Err(_) => {},
-   }
-}
-
-async fn send_volume(percent: u32, expected_epoch: u64, ui_epoch: u64) {
-   if !action_is_current(expected_epoch, ui_epoch) {
-      return;
-   }
-   match spotify::set_volume(percent).await {
-      Ok(()) => {
-         let _ = refresh_player(expected_epoch).await;
-      },
-      Err(error) if action_is_current(expected_epoch, ui_epoch) => toast(refused(error)),
-      Err(_) => {},
+async fn send(command: Command, expected_epoch: u64, ui_epoch: u64) {
+   if action_is_current(expected_epoch, ui_epoch) {
+      steer(command).await;
    }
 }
 
 async fn slider_seek(at: u64, expected_epoch: u64, ui_epoch: u64) {
    match queue_seek(ui_epoch, at) {
-      Some(SliderAction::SeekNow(at)) => send_seek(at, expected_epoch, ui_epoch).await,
+      Some(SliderAction::SeekNow(at)) => send(Command::Seek(at), expected_epoch, ui_epoch).await,
       Some(SliderAction::SeekAfter(wait, id)) => {
          sleep(wait).await;
          if let Some(at) = flush_seek(ui_epoch, id) {
-            send_seek(at, expected_epoch, ui_epoch).await;
+            send(Command::Seek(at), expected_epoch, ui_epoch).await;
          }
       },
       _ => {},
@@ -1189,12 +1397,12 @@ async fn slider_seek(at: u64, expected_epoch: u64, ui_epoch: u64) {
 async fn slider_volume(percent: u32, expected_epoch: u64, ui_epoch: u64) {
    match queue_volume(ui_epoch, percent) {
       Some(SliderAction::VolumeNow(percent)) => {
-         send_volume(percent, expected_epoch, ui_epoch).await;
+         send(Command::Volume(percent), expected_epoch, ui_epoch).await;
       },
       Some(SliderAction::VolumeAfter(wait, id)) => {
          sleep(wait).await;
          if let Some(percent) = flush_volume(ui_epoch, id) {
-            send_volume(percent, expected_epoch, ui_epoch).await;
+            send(Command::Volume(percent), expected_epoch, ui_epoch).await;
          }
       },
       _ => {},
@@ -1209,7 +1417,7 @@ struct SpotifyNowPlaying;
    grants: [gateway, http, spotify],
    description: "Shows your Spotify track above the account row, with cover art and \
                  playback controls (Desktop)",
-   version: "0.2.0",
+   version: "0.3.0",
    author: "eequaled",
 )]
 impl Plugin for SpotifyNowPlaying {
@@ -1249,6 +1457,8 @@ impl Plugin for SpotifyNowPlaying {
          cancel_sliders(state);
          state.me = Some(user);
          state.track = None;
+         state.commands.clear();
+         state.expected = None;
          state.player = None;
          state.image = None;
          state.cover_expanded = false;
@@ -1282,6 +1492,8 @@ impl Plugin for SpotifyNowPlaying {
                state.paused_since = None;
                state.poll_failures = 0;
                state.dialog = None;
+               state.commands.clear();
+               state.expected = None;
                if let Some(panel) = &state.panel {
                   panel.update(None);
                }
@@ -1291,15 +1503,23 @@ impl Plugin for SpotifyNowPlaying {
          track_from_ready(&json)
       } else if event == "SESSIONS_REPLACE" {
          let next = track_from_sessions_replace(&json);
-         if next.is_none()
-            && let Some(expected_epoch) =
-               STATE.with_borrow(|state| state.track.is_some().then_some(state.epoch))
-         {
+         // The activity comes late, and after quick skips can name a track
+         // that is already over, so a player that answers is asked instead.
+         let playing = STATE.with_borrow(|state| {
+            (state.track.is_some() && (next.is_none() || state.player.is_some()))
+               .then_some(state.epoch)
+         });
+         if let Some(expected_epoch) = playing {
+            if let Some(next) = &next {
+               note_times(next);
+            }
             match refresh_player(expected_epoch).await {
-               Some(PlayerRefresh::Current(true) | PlayerRefresh::Superseded(true)) => return,
+               Some(PlayerRefresh::Current(true) | PlayerRefresh::Superseded(true)) => {
+                  settle(&AFTER_NEWS, 2).await;
+                  return;
+               },
                Some(PlayerRefresh::Current(false)) => {},
-               Some(PlayerRefresh::Superseded(false)) => return,
-               None => return,
+               Some(PlayerRefresh::Superseded(false)) | None => return,
             }
          }
          next
@@ -1336,7 +1556,8 @@ impl Plugin for SpotifyNowPlaying {
       redraw();
 
       // One loop per track: redraw each second so progress moves, and ask
-      // the player again every ten seconds so its switches stay honest.
+      // the player again every five seconds, and once the track should be
+      // over, so its switches stay honest.
       let mut ticks = 0_u32;
       loop {
          let live = STATE.with_borrow(|state| state.epoch == shown_epoch && state.track.is_some());
@@ -1350,6 +1571,21 @@ impl Plugin for SpotifyNowPlaying {
                   .as_ref()
                   .is_some_and(|track| expired(track, state.player.as_ref()))
          });
+         if has_expired
+            && !pause_timed_out(STATE.with_borrow(|state| state.paused_since))
+            && STATE.with_borrow(|state| state.player.is_some())
+         {
+            // The next track may be on already.
+            let _ = refresh_player(shown_epoch).await;
+         }
+         let has_expired = has_expired
+            && STATE.with_borrow(|state| {
+               pause_timed_out(state.paused_since)
+                  || state
+                     .track
+                     .as_ref()
+                     .is_some_and(|track| expired(track, state.player.as_ref()))
+            });
          if has_expired {
             STATE.with_borrow_mut(|state| {
                if state.epoch == shown_epoch {
@@ -1376,7 +1612,7 @@ impl Plugin for SpotifyNowPlaying {
             break;
          }
          ticks += 1;
-         if ticks % 10 == 0 && refresh_player(shown_epoch).await.is_none() {
+         if ticks % 5 == 0 && refresh_player(shown_epoch).await.is_none() {
             break;
          }
          if epoch() != shown_epoch {
@@ -1400,6 +1636,13 @@ impl Plugin for SpotifyNowPlaying {
             state.dialog = None;
             cancel_sliders(state);
          });
+         return;
+      }
+      if matches!(event, ui_handler::Event::Press)
+         && !dialog_action(tag)
+         && let Some(command) = pressed(tag & ACTION_MASK)
+      {
+         steer(command).await;
          return;
       }
       let context = if dialog_action(tag) {
@@ -1457,63 +1700,7 @@ impl Plugin for SpotifyNowPlaying {
                return;
             }
             let ms = (frac.clamp(0.0, 1.0) * span as f64).round() as u64;
-            if !action_is_current(expected_epoch, ui_epoch) {
-               return;
-            }
-            match spotify::seek(ms).await {
-               Ok(()) => {
-                  let _ = refresh_player(expected_epoch).await;
-               },
-               Err(error) if action_is_current(expected_epoch, ui_epoch) => {
-                  toast(refused(error));
-               },
-               Err(_) => {},
-            }
-         },
-         (SHUFFLE, ui_handler::Event::Press) => {
-            let Some(on) =
-               STATE.with_borrow(|state| state.player.as_ref().map(|player| !player.shuffle))
-            else {
-               return;
-            };
-            control(expected_epoch, ui_epoch, spotify::set_shuffle(on)).await;
-         },
-         (PREVIOUS, ui_handler::Event::Press) => {
-            if Options::load().restart_on_previous && position_ms() > 3000 {
-               control(expected_epoch, ui_epoch, spotify::seek(0)).await;
-            } else {
-               control(expected_epoch, ui_epoch, spotify::previous()).await;
-            }
-         },
-         (PLAY_PAUSE, ui_handler::Event::Press) => {
-            let playing = STATE.with_borrow(|state| {
-               state
-                  .player
-                  .as_ref()
-                  .is_some_and(|player| player.is_playing)
-            });
-            if playing {
-               control(expected_epoch, ui_epoch, spotify::pause()).await;
-            } else {
-               control(expected_epoch, ui_epoch, spotify::play()).await;
-            }
-         },
-         (NEXT, ui_handler::Event::Press) => {
-            control(expected_epoch, ui_epoch, spotify::next()).await;
-         },
-         (REPEAT, ui_handler::Event::Press) => {
-            let Some(next) = STATE.with_borrow(|state| {
-               state.player.as_ref().map(|player| {
-                  match player.repeat {
-                     spotify::RepeatState::Off => spotify::RepeatState::Context,
-                     spotify::RepeatState::Context => spotify::RepeatState::Track,
-                     spotify::RepeatState::Track => spotify::RepeatState::Off,
-                  }
-               })
-            }) else {
-               return;
-            };
-            control(expected_epoch, ui_epoch, spotify::set_repeat(next)).await;
+            send(Command::Seek(ms), expected_epoch, ui_epoch).await;
          },
          (SEEK_SLIDER, ui_handler::Event::Input(value)) => {
             let Ok(at) = value.parse::<f64>() else {

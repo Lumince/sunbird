@@ -1976,6 +1976,12 @@ impl App {
       RECORDER.spotify(state);
    }
 
+   /// Has Spotify answer the next `reads` after each control with its state
+   /// from before it, as the real one does for a moment.
+   pub fn spotify_lag(&self, reads: u32) {
+      RECORDER.spotify_lag(reads);
+   }
+
    /// The Spotify controls the plugin asked for, in order.
    #[must_use]
    pub fn spotify_actions(&self) -> Vec<String> {

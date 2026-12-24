@@ -186,6 +186,10 @@ struct State {
    held:     HeldKeys,
    /// The Spotify player state a scenario scripts, `None` for no player.
    spotify:  Option<SpotifyState>,
+   /// How many reads after a control still get the state from before it, and
+   /// that state with the reads left.
+   spotify_lag: u32,
+   spotify_stale: Option<(SpotifyState, u32)>,
    /// The Spotify controls plugins asked for, in order.
    spotify_actions: Vec<String>,
    /// Activities set on Discord's profile, oldest first; `None` for a clear.
@@ -374,6 +378,8 @@ impl Recorder {
             icons:    Vec::new(),
             held:     HeldKeys::default(),
             spotify:  None,
+            spotify_lag: 0,
+            spotify_stale: None,
             spotify_actions: Vec::new(),
             activity:        Vec::new(),
             activity_owners: BTreeMap::new(),
@@ -545,6 +551,11 @@ impl Recorder {
    /// Scripts the Spotify player state every later read gets.
    pub fn spotify(&self, state: Option<SpotifyState>) {
       self.with(|held| held.spotify = state);
+   }
+
+   /// Has the next `reads` after each control get the state from before it.
+   pub fn spotify_lag(&self, reads: u32) {
+      self.with(|held| held.spotify_lag = reads);
    }
 
    /// The Spotify controls plugins asked for, in order.
@@ -724,6 +735,9 @@ impl Recorder {
          host.desktop().then_some(()).ok_or(SpotifyError::Unavailable)
       })?;
       self.with(|held| {
+         if held.spotify_lag > 0 {
+            held.spotify_stale = held.spotify.clone().map(|state| (state, held.spotify_lag));
+         }
          let Some(state) = held.spotify.as_mut() else {
             return Err(SpotifyError::Unavailable);
          };
@@ -954,8 +968,16 @@ impl Platform for Recorder {
       self.asked("spotify state".to_owned(), |host| {
          host.desktop().then_some(()).ok_or(SpotifyError::Unavailable)
       })?;
-      self.with(|state| state.spotify.clone())
-         .ok_or(SpotifyError::Unavailable)
+      self.with(|state| {
+         if let Some((stale, left)) = &mut state.spotify_stale
+            && *left > 0
+         {
+            *left -= 1;
+            return Some(stale.clone());
+         }
+         state.spotify.clone()
+      })
+      .ok_or(SpotifyError::Unavailable)
    }
 
    fn spotify_play(&self) -> Result<(), SpotifyError> {
