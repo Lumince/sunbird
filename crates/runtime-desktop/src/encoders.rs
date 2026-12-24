@@ -11,10 +11,7 @@
 
 use std::{
    io::ErrorKind,
-   path::{
-      Path,
-      PathBuf,
-   },
+   path::PathBuf,
    sync::{
       Mutex,
       OnceLock,
@@ -42,7 +39,7 @@ static STATE: Mutex<Option<(Option<String>, Encoders)>> = Mutex::new(None);
 /// Sets the list the last run held before Discord's engine reads it, unless
 /// its plugin was turned off since or this start has plugins off.
 #[cfg(windows)]
-pub fn prepare(home: &Path) {
+pub fn prepare(home: &std::path::Path) {
    let path = SAVED.get_or_init(|| home.join(FILE));
    if crate::safe_mode::pending(home) || !phoenix_runtime::wasm::opted_in(home, PLUGIN) {
       return;

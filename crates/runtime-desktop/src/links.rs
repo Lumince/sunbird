@@ -239,9 +239,9 @@ mod win {
 
    #[link(name = "kernel32")]
    unsafe extern "system" {
-      fn GetModuleHandleW(name: *const u16) -> *const u8;
+      fn GetModuleHandleW(name: *const u16) -> *mut c_void;
       fn LoadLibraryA(name: *const u8) -> *mut c_void;
-      fn GetProcAddress(module: *mut c_void, name: *const u8) -> *const c_void;
+      fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
    }
 
    #[link(name = "advapi32")]
@@ -283,7 +283,7 @@ mod win {
          if module.is_null() {
             return None;
          }
-         GetProcAddress(module, name.as_ptr().cast())
+         GetProcAddress(module, name.as_ptr().cast()).cast_const()
       };
       (!found.is_null()).then_some(found)
    }
@@ -322,7 +322,7 @@ mod win {
       // SAFETY: the program's own headers and import table, mapped for as long
       // as it runs.
       unsafe {
-         let base = GetModuleHandleW(ptr::null());
+         let base = GetModuleHandleW(ptr::null()).cast::<u8>();
          if base.is_null() {
             return None;
          }

@@ -94,9 +94,8 @@ pub const fn max_info(monitor: Rect, work: Rect, frame: i32) -> ([i32; 2], [i32;
 /// Where a window is.
 #[derive(Clone, Copy, Debug)]
 pub struct At {
-   /// The monitor it is on, and that monitor's work area.
+   /// The monitor it is on.
    pub monitor:   Rect,
-   pub work:      Rect,
    pub rect:      Rect,
    pub maximized: bool,
 }
@@ -598,10 +597,9 @@ mod win {
          }
          IsZoomed(hwnd) != 0
       };
-      let (monitor, work, _) = placement(hwnd)?;
+      let (monitor, ..) = placement(hwnd)?;
       Some(At {
          monitor,
-         work,
          rect: rect.into(),
          maximized,
       })
@@ -1497,7 +1495,6 @@ mod tests {
    fn at(monitor: Rect, rect: Rect, maximized: bool) -> At {
       At {
          monitor,
-         work: if monitor == LEFT { LEFT_WORK } else { monitor },
          rect,
          maximized,
       }
