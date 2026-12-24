@@ -51,7 +51,6 @@ members  = [
   "ignore-calls",
   "image-zoom",
   "keyword-notify",
-  "live-translator",
   "member-count",
   "message-latency",
   "message-logger",
