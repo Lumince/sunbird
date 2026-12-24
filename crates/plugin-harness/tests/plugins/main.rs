@@ -76,7 +76,6 @@ mod no_unblock_to_jump;
 mod notification_volume;
 mod one_ping_per_dm;
 mod open_in_app;
-mod pause_invites_forever;
 mod pin_dms;
 mod preview_message;
 mod questify;

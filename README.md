@@ -168,7 +168,6 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`open-in-app`](plugins/open-in-app) | Opens Spotify, Steam, Epic Games, Tidal and Apple Music links in their apps instead of your browser (Windows) |
 | [`direct-file-download`](plugins/direct-file-download) | Saves files from chat straight to your Downloads folder instead of opening your browser (Windows) |
 | [`no-system-badge`](plugins/no-system-badge) | Hides the unread badge on the system tray icon and the taskbar or Dock (Desktop) |
-| [`pause-invites-forever`](plugins/pause-invites-forever) | Keeps a server's invites paused until you resume them, instead of for a day at most |
 | [`pin-dms`](plugins/pin-dms) | Pins private channels and group DMs into collapsible colored categories, from the DM header or right-click menus (Desktop) |
 | [`plain-folder-icons`](plugins/plain-folder-icons) | Shows a plain folder icon on collapsed server folders instead of their servers' icons (Desktop) |
 | [`scroll-speed-fix`](plugins/scroll-speed-fix) | Fixes slow mouse wheel scrolling in messages and DMs when Discord is zoomed in (Linux desktop) |

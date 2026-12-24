@@ -77,7 +77,6 @@ members  = [
   "notification-volume",
   "one-ping-per-dm",
   "open-in-app",
-  "pause-invites-forever",
   "permissions-viewer",
   "pin-dms",
   "platform-indicators",

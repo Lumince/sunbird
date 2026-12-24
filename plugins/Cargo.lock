@@ -656,13 +656,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pause-invites-forever"
-version = "1.0.1"
-dependencies = [
- "sunbird-sdk",
-]
-
-[[package]]
 name = "permissions-viewer"
 version = "1.1.0"
 dependencies = [
