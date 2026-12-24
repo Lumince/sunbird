@@ -69,13 +69,13 @@ const CHANNEL_TOKEN_BIT: usize = 1usize << (usize::BITS - 1);
 const DRAG_THRESHOLD_PX: f32 = 5.0;
 const HEADER_ACTION_SIZE_PX: f32 = 22.0;
 const HEADER_ACTION_ICON_PX: f32 = 16.0;
-/// Discord's DM header controls sit about 27 px below our wrapper's top at 100%
-/// zoom on 2.0.101991 (35 px on earlier builds), so a 22 px button starts 16 px
+/// Discord's DM header controls sit about 35 px below our wrapper's top at 100%
+/// zoom on 2.0.102043 (27 px on 2.0.101991), so a 22 px button starts 24 px
 /// down.
-const HEADER_ACTION_TOP_PX: f32 = 16.0;
+const HEADER_ACTION_TOP_PX: f32 = 24.0;
 /// Space left for Discord's own More and Add DM buttons in the DM header, so
 /// the first action sits one button's spacing left of More.
-const HEADER_ACTIONS_RIGHT_PX: f32 = 41.0;
+const HEADER_ACTIONS_RIGHT_PX: f32 = 59.0;
 /// The top strip of the header wrapper kept out of the reveal hitbox so the
 /// space above the header does not reveal the actions.
 const HEADER_ACTION_REVEAL_TOP_PX: f32 = 16.0;
@@ -810,19 +810,28 @@ fn wrap_dm_header(out: *mut RawAnyElement, collapsible: bool, drag_target: bool)
    gpui::style_div(&mut native, |s| {
       s.length(s.at.size[0], gpui::W_FULL);
    });
-   if collapsible {
-      gpui::pointing(&mut native);
-   }
    if !wrap_native(out, &mut native) {
       return;
    }
    if show_drop_bar {
       native = push_drop_bar(native, false, accent);
    }
-   if collapsible {
-      crate::modal::listen_mouse_down(&mut native, TOKEN_DM_HEADER as *mut u8, &HEADER_PRESS_VTBL);
-   }
    let mut wrapper = gpui::push_div(wrapper, native);
+   if collapsible && let Some(mut toggle) = gpui::raw_div() {
+      // Over the header up to its buttons, so pressing one doesn't collapse the
+      // list too.
+      gpui::style_div(&mut toggle, |s| {
+         s.set(s.at.position, POSITION_ABSOLUTE);
+         s.lengths(
+            &[s.at.inset[0], s.at.inset[2], s.at.inset[3]],
+            gpui::gpui_px(0.0),
+         );
+         s.length(s.at.inset[1], gpui::zoomed(HEADER_ACTIONS_RIGHT_PX));
+      });
+      gpui::pointing(&mut toggle);
+      crate::modal::listen_mouse_down(&mut toggle, TOKEN_DM_HEADER as *mut u8, &HEADER_PRESS_VTBL);
+      wrapper = gpui::push_div(wrapper, toggle);
+   }
    if drag_target {
       attach_row_move(&mut wrapper, TOKEN_DM_HEADER);
    }
