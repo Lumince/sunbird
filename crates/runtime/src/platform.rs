@@ -335,6 +335,9 @@ pub enum Tweak {
    /// Spotify embeds play at this percentage of their volume. Reaches the next
    /// embed that opens. x86-64 Windows and Linux only.
    SpotifyEmbedVolume(u8),
+   /// Avatars, server icons and banners that can move always do, not only under
+   /// the pointer. x86-64 Windows and Linux only.
+   AnimateImages,
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.
    WindowFit,
@@ -499,6 +502,7 @@ impl FromStr for Tweak {
          "youtube-embed-ads" => Self::YoutubeEmbedAds,
          "streamer-mode" => Self::StreamerMode,
          "media-pip" => Self::MediaPip,
+         "animate-images" => Self::AnimateImages,
          "window-fit" => Self::WindowFit,
          "links-in-spotify" => Self::LinksIn(LinkApp::Spotify),
          "links-in-steam" => Self::LinksIn(LinkApp::Steam),

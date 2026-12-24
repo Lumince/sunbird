@@ -56,6 +56,8 @@ pub mod streamer_mode;
 #[cfg(desktop_locators)]
 pub mod media_pip;
 #[cfg(desktop_locators)]
+pub mod animated_images;
+#[cfg(desktop_locators)]
 pub mod mouse_input;
 #[cfg(desktop_locators)]
 pub mod paint;
@@ -2187,6 +2189,20 @@ pub const LOCATORS: &[Locator] = &[
          } else {
             media_pip::media_pip(ix)
                .map(|at| format!("answer {:#x}, setting {:#x}", at.answer, at.setting))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "animated images",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(avatar_zoom::NOT_ON_MAC.to_owned())
+         } else if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(avatar_zoom::X86_ONLY.to_owned())
+         } else {
+            animated_images::animated_images(ix).map(|at| format!("{at:x?}"))
          }
       },
    },

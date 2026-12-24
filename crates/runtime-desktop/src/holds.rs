@@ -108,6 +108,8 @@ pub enum Hold {
    MediaPip,
    /// Spotify embeds play at this volume ([`crate::embed_script`]).
    SpotifyEmbedVolume(u8),
+   /// Avatars, icons and banners always move ([`crate::animated_images`]).
+   AnimateImages,
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
@@ -180,6 +182,7 @@ impl Hold {
          Self::StreamerMode => "Streamer Mode",
          Self::MediaPip => "picture in picture",
          Self::SpotifyEmbedVolume(_) => "Spotify embed volume",
+         Self::AnimateImages => "always animated images",
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
@@ -333,6 +336,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::SpotifyEmbedVolume(_) => crate::embed_script::hooked(),
       #[cfg(not(x86_desktop))]
       Hold::SpotifyEmbedVolume(_) => false,
+      #[cfg(x86_desktop)]
+      Hold::AnimateImages => crate::animated_images::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::AnimateImages => false,
       Hold::WindowFit => cfg!(windows),
       Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
@@ -442,6 +449,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::StreamerMode
          | Hold::MediaPip
          | Hold::SpotifyEmbedVolume(_)
+         | Hold::AnimateImages
          | Hold::WindowFit
          | Hold::LinksIn(_)
          | Hold::SaveFiles
@@ -621,6 +629,8 @@ fn apply(held: &[Held]) {
    crate::streamer_mode::enable(held.iter().any(|entry| entry.hold == Hold::StreamerMode));
    #[cfg(x86_desktop)]
    crate::media_pip::enable(held.iter().any(|entry| entry.hold == Hold::MediaPip));
+   #[cfg(x86_desktop)]
+   crate::animated_images::enable(held.iter().any(|entry| entry.hold == Hold::AnimateImages));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
    crate::links::set(
       held.iter().filter_map(|entry| {

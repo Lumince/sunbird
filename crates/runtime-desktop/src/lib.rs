@@ -46,6 +46,7 @@ mod edge_scroll;
 mod elements;
 mod double_click;
 mod edits;
+#[cfg(x86_desktop)] mod animated_images;
 #[cfg(x86_desktop)] mod media_pip;
 #[cfg(x86_desktop)] mod streamer_mode;
 #[cfg(x86_desktop)]
@@ -733,6 +734,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("streamer_mode", || streamer_mode::install(&ix));
    #[cfg(x86_desktop)]
    feature("media_pip", || media_pip::install(&image, &ix));
+   #[cfg(x86_desktop)]
+   feature("animated_images", || animated_images::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("typing_dots", || typing_dots::install(&image, &ix));
    #[cfg(x86_desktop)]
@@ -1567,6 +1570,7 @@ impl Platform for Desktop {
          Tweak::StreamerMode => Hold::StreamerMode,
          Tweak::MediaPip => Hold::MediaPip,
          Tweak::SpotifyEmbedVolume(value) => Hold::SpotifyEmbedVolume(value),
+         Tweak::AnimateImages => Hold::AnimateImages,
          Tweak::WindowFit => Hold::WindowFit,
          Tweak::LinksIn(app) => Hold::LinksIn(app),
          Tweak::SaveFiles => Hold::SaveFiles,

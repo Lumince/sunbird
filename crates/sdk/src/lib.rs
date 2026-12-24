@@ -218,6 +218,9 @@ names! {
       /// once scrolled away or left, which it ships turned off. x86-64 Windows
       /// and Linux only.
       MediaPip = "media-pip",
+      /// Avatars, server icons and banners that can move always do, not only
+      /// under the pointer. x86-64 Windows and Linux only.
+      AnimateImages = "animate-images",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",

@@ -144,6 +144,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::StreamerMode
          | Tweak::MediaPip
          | Tweak::SpotifyEmbedVolume(_)
+         | Tweak::AnimateImages
          | Tweak::YoutubeEmbedAds
          | Tweak::WindowFit
          | Tweak::LinksIn(_)
@@ -212,6 +213,7 @@ impl Tweak {
          | Self::StreamerMode
          | Self::MediaPip
          | Self::SpotifyEmbedVolume(_)
+         | Self::AnimateImages
          | Self::YoutubeEmbedAds
          | Self::YoutubeEmbedUnblock
             if !matches!(os, "windows" | "linux") || arch != "x86_64" =>
@@ -250,6 +252,7 @@ mod tests {
          Tweak::StreamerMode,
          Tweak::MediaPip,
          Tweak::SpotifyEmbedVolume(10),
+         Tweak::AnimateImages,
          Tweak::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock,
       ] {

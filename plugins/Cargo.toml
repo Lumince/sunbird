@@ -1,6 +1,7 @@
 [workspace]
 members  = [
   "add-attachments",
+  "always-animate",
   "always-expand-roles",
   "always-super",
   "anonymise-file-names",
