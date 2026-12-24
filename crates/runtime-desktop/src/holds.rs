@@ -102,6 +102,8 @@ pub enum Hold {
    /// Refused `YouTube` embeds reopen on `youtube-nocookie.com`
    /// ([`crate::embed_script`]).
    YoutubeEmbedUnblock,
+   /// Streamer Mode is on ([`crate::streamer_mode`]).
+   StreamerMode,
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
@@ -171,6 +173,7 @@ impl Hold {
          Self::StreamDiscordAudio => "stream sound",
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
+         Self::StreamerMode => "Streamer Mode",
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
@@ -312,6 +315,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => crate::embed_script::hooked(),
       #[cfg(not(x86_desktop))]
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
+      #[cfg(x86_desktop)]
+      Hold::StreamerMode => crate::streamer_mode::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::StreamerMode => false,
       Hold::WindowFit => cfg!(windows),
       Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
@@ -418,6 +425,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::DenyEncoders(_)
          | Hold::StreamDiscordAudio
          | Hold::YoutubeEmbedAds
+         | Hold::StreamerMode
          | Hold::WindowFit
          | Hold::LinksIn(_)
          | Hold::SaveFiles
@@ -593,6 +601,8 @@ fn apply(held: &[Held]) {
    );
    #[cfg(windows)]
    crate::stream_audio::enable(held.iter().any(|entry| entry.hold == Hold::StreamDiscordAudio));
+   #[cfg(x86_desktop)]
+   crate::streamer_mode::enable(held.iter().any(|entry| entry.hold == Hold::StreamerMode));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
    crate::links::set(
       held.iter().filter_map(|entry| {

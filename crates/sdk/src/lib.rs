@@ -87,6 +87,8 @@ names! {
       VoiceStateUpdate = "VOICE_STATE_UPDATE",
       VoiceStateUpdateBatch = "VOICE_STATE_UPDATE_BATCH",
       PassiveUpdateV2 = "PASSIVE_UPDATE_V2",
+      StreamCreate = "STREAM_CREATE",
+      StreamDelete = "STREAM_DELETE",
       CallCreate = "CALL_CREATE",
       CallDelete = "CALL_DELETE",
    }
@@ -209,6 +211,9 @@ names! {
       /// label music videos, reopens on `youtube-nocookie.com`, which plays
       /// it. Reaches the next embed that opens. x86-64 Windows and Linux only.
       YoutubeEmbedUnblock = "youtube-embed-unblock",
+      /// Discord's Streamer Mode is on, and goes back off with the last hold
+      /// unless it was on before. x86-64 Windows and Linux only.
+      StreamerMode = "streamer-mode",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",

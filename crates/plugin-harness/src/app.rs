@@ -775,6 +775,9 @@ pub enum Event {
    MessageReactionRemoveAll,
    GuildMemberUpdate,
    TypingStart,
+   /// A stream started, the account's own or one it watches.
+   StreamCreate,
+   StreamDelete,
 }
 
 impl Event {
@@ -790,6 +793,8 @@ impl Event {
          Self::MessageReactionRemoveAll => "MESSAGE_REACTION_REMOVE_ALL",
          Self::GuildMemberUpdate => "GUILD_MEMBER_UPDATE",
          Self::TypingStart => "TYPING_START",
+         Self::StreamCreate => "STREAM_CREATE",
+         Self::StreamDelete => "STREAM_DELETE",
       }
    }
 }

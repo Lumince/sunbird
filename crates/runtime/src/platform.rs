@@ -325,6 +325,9 @@ pub enum Tweak {
    /// A `YouTube` embed the video's owner keeps off other sites reopens on
    /// `youtube-nocookie.com`. x86-64 Windows and Linux only.
    YoutubeEmbedUnblock,
+   /// Discord's Streamer Mode is on, and goes back off with the last hold
+   /// unless it was on before. x86-64 Windows and Linux only.
+   StreamerMode,
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.
    WindowFit,
@@ -486,6 +489,7 @@ impl FromStr for Tweak {
          "unlock-stream-quality" => Self::UnlockStreamQuality,
          "stream-discord-audio" => Self::StreamDiscordAudio,
          "youtube-embed-ads" => Self::YoutubeEmbedAds,
+         "streamer-mode" => Self::StreamerMode,
          "window-fit" => Self::WindowFit,
          "links-in-spotify" => Self::LinksIn(LinkApp::Spotify),
          "links-in-steam" => Self::LinksIn(LinkApp::Steam),

@@ -106,6 +106,7 @@ mod spotify_tweaks;
 mod stream_codec_selector;
 mod stream_discord_audio;
 mod stream_encoder_filter;
+mod streamer_mode_on_stream;
 mod taptap;
 mod text_replace;
 mod translate;

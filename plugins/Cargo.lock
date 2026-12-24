@@ -977,6 +977,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "streamer-mode-on-stream"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "sunbird-sdk"
 version = "0.8.7"
 dependencies = [

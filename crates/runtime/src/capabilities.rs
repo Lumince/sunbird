@@ -141,6 +141,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::Folders(_)
          | Tweak::DenyEncoders(_)
          | Tweak::StreamDiscordAudio
+         | Tweak::StreamerMode
          | Tweak::YoutubeEmbedAds
          | Tweak::WindowFit
          | Tweak::LinksIn(_)
@@ -204,6 +205,7 @@ impl Tweak {
          | Self::SilenceAlert(_)
          | Self::NoAnimationTypingDots
          | Self::NoUnblockToJump
+         | Self::StreamerMode
          | Self::YoutubeEmbedAds
          | Self::YoutubeEmbedUnblock
             if !matches!(os, "windows" | "linux") || arch != "x86_64" =>
@@ -239,6 +241,7 @@ mod tests {
          Tweak::SilenceAlert(1),
          Tweak::NoAnimationTypingDots,
          Tweak::NoUnblockToJump,
+         Tweak::StreamerMode,
          Tweak::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock,
       ] {

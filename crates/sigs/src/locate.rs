@@ -52,6 +52,8 @@ pub mod elements;
 #[cfg(desktop_locators)]
 pub mod embed_script;
 #[cfg(desktop_locators)]
+pub mod streamer_mode;
+#[cfg(desktop_locators)]
 pub mod mouse_input;
 #[cfg(desktop_locators)]
 pub mod paint;
@@ -2153,6 +2155,21 @@ pub const LOCATORS: &[Locator] = &[
             Ok(avatar_zoom::X86_ONLY.to_owned())
          } else {
             avatar_zoom::range_load(ix).map(|at| format!("range {at:#x}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "streamer mode",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(avatar_zoom::NOT_ON_MAC.to_owned())
+         } else if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(avatar_zoom::X86_ONLY.to_owned())
+         } else {
+            streamer_mode::streamer_mode(ix)
+               .map(|found| format!("enabled {:#x} set {:#x}", found.enabled, found.set))
          }
       },
    },

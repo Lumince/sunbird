@@ -46,6 +46,7 @@ mod edge_scroll;
 mod elements;
 mod double_click;
 mod edits;
+#[cfg(x86_desktop)] mod streamer_mode;
 #[cfg(x86_desktop)]
 mod embed_script;
 mod emoji;
@@ -727,6 +728,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("sound_volume", || sound_volume::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("avatar_zoom", || avatar_zoom::install(&image, &ix));
+   #[cfg(x86_desktop)]
+   feature("streamer_mode", || streamer_mode::install(&ix));
    #[cfg(x86_desktop)]
    feature("typing_dots", || typing_dots::install(&image, &ix));
    #[cfg(x86_desktop)]
@@ -1554,6 +1557,7 @@ impl Platform for Desktop {
          Tweak::StreamDiscordAudio => Hold::StreamDiscordAudio,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::StreamerMode => Hold::StreamerMode,
          Tweak::WindowFit => Hold::WindowFit,
          Tweak::LinksIn(app) => Hold::LinksIn(app),
          Tweak::SaveFiles => Hold::SaveFiles,
@@ -1924,6 +1928,8 @@ impl Platform for Desktop {
       // hidden saved theme doesn't flash.
       looks::follow_theme_plugins();
       backdrop::started();
+      #[cfg(x86_desktop)]
+      streamer_mode::started();
       let Some(state) = phoenix_runtime::state() else {
          return;
       };

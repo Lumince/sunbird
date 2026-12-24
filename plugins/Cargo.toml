@@ -111,6 +111,7 @@ members  = [
   "stream-codec-selector",
   "stream-discord-audio",
   "stream-encoder-filter",
+  "streamer-mode-on-stream",
   "taptap",
   "text-replace",
   "translate",

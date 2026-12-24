@@ -163,6 +163,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`reviewdb`](plugins/reviewdb) | Adds a ReviewDB tab to user profiles |
 | [`server-details`](plugins/server-details) | Right-click a server for Server Info, friends, blocked and ignored users. Optionally show details on hover. |
 | [`one-ping-per-dm`](plugins/one-ping-per-dm) | Pings only for the first unread message of a DM, until you read it (Windows and Linux) |
+| [`streamer-mode-on-stream`](plugins/streamer-mode-on-stream) | Turns on Streamer Mode while you stream in Discord, like Vencord's StreamerModeOnStream (Windows and Linux) |
 | [`who-reacted`](plugins/who-reacted) | Shows the avatars of who reacted on each reaction (Windows, Linux) |
 | [`reply-timestamp`](plugins/reply-timestamp) | Shows when the message a reply answers was sent (Desktop) |
 | [`open-in-app`](plugins/open-in-app) | Opens Spotify, Steam, Epic Games, Tidal and Apple Music links in their apps instead of your browser (Windows) |
