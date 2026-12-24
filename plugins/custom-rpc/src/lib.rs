@@ -15,6 +15,7 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   ui::toast,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Choice)]
@@ -46,8 +47,8 @@ struct Options {
    #[setting(
       key = "appID",
       title = "Application ID",
-      description = "The ID of an application from discord.com/developers, whose name and uploaded \
-                     images the activity uses",
+      description = "Needed. Make a free application at discord.com/developers/applications, then \
+                     paste its Application ID, a number of about 19 digits",
       default = ""
    )]
    app:             String,
@@ -336,6 +337,7 @@ fn tell(problem: Option<String>) {
    });
    if new && let Some(problem) = problem {
       write(Level::Warn, &problem);
+      toast(&format!("Custom RPC: {problem}"));
    }
 }
 
@@ -346,7 +348,9 @@ async fn show() -> bool {
    let app = options.app.trim();
    let id = app.parse::<u64>().ok().filter(|&id| id > 0);
    if id.is_none() && !app.is_empty() {
-      tell(Some(format!("{app:?} is not an application ID")));
+      tell(Some(format!(
+         "{app} is not an application ID. Copy one from discord.com/developers/applications"
+      )));
    }
    if let Some(shown) = SHOWN.get()
       && Some(shown) != id
@@ -380,7 +384,7 @@ struct CustomRpc;
    settings: Options,
    grants: [discord_write],
    description: "Shows a rich presence of your own making on your profile",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "Lumince",
    enabled: false,
 )]
