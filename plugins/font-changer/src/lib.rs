@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
    appearance::{
       Face,
@@ -25,19 +26,56 @@ use sunbird::plugin::{
       get,
    },
    storage,
+   types::Place,
    ui::{
+      Align,
+      Button,
+      ButtonStyle,
       Choice,
+      Component,
+      Dialog,
+      DialogSize,
+      Input,
+      InputStyle,
+      Mounted,
+      Node,
+      Space,
+      Stack,
+      Text,
+      TextStyle,
+      UiError,
       choose,
+      open_dialog,
       toast,
    },
 };
 
 /// The two font slots desktop has, by setting and storage key.
 const SLOTS: [(&str, &str); 2] = [("main", "Main font"), ("mono", "Code font")];
+/// Fonts the picker lists at once.
+const LISTED: usize = 60;
+
+mod tag {
+   pub const DIALOG: u32 = 0;
+   pub const SEARCH: u32 = 1;
+   pub const DEFAULT: u32 = 2;
+   pub const FONTS: u32 = 10;
+}
+
+/// The font picker while it is open.
+struct Picker {
+   _dialog: Mounted,
+   slot:    &'static str,
+   list:    Node,
+   /// What the list holds, in order.
+   shown:   Vec<Node>,
+   fonts:   Vec<String>,
+}
 
 thread_local! {
    static FAMILIES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
    static SHOWN: RefCell<Option<Look>> = const { RefCell::new(None) };
+   static PICKER: RefCell<Option<Picker>> = const { RefCell::new(None) };
 }
 
 fn failed(err: &LookError) {
@@ -65,13 +103,15 @@ fn unquoted(json: &str) -> Option<String> {
    Some(inner.replace("\\\"", "\"").replace("\\\\", "\\"))
 }
 
+/// The font picked for `slot`, empty for Discord's own.
+fn picked(slot: &str) -> String {
+   storage::get(slot)
+      .as_deref()
+      .and_then(unquoted)
+      .unwrap_or_default()
+}
+
 fn show_fonts() {
-   let picked = |slot| {
-      storage::get(slot)
-         .as_deref()
-         .and_then(unquoted)
-         .unwrap_or_default()
-   };
    let look = set_fonts(&picked("main"), &picked("mono"));
    SHOWN.set(None);
    match look {
@@ -80,68 +120,139 @@ fn show_fonts() {
    }
 }
 
-/// The setting holds the search, and the family picked from its matches is stored.
-async fn search(slot: &str, query: &str) {
-   let wanted = query.trim().to_lowercase();
-   if wanted.is_empty() {
-      storage::delete(slot);
-      return show_fonts();
+/// Sets `slot` to `font`, or back to Discord's own without one.
+fn use_font(slot: &str, font: Option<&str>) {
+   match font {
+      Some(font) => {
+         let _ = storage::set(slot, &quoted(font));
+      },
+      None => {
+         storage::delete(slot);
+      },
    }
-   let matches = FAMILIES.with_borrow(|families| {
-      families
-         .iter()
-         .find(|name| name.to_lowercase() == wanted)
-         .map_or_else(
-            || {
-               families
-                  .iter()
-                  .filter(|name| name.to_lowercase().contains(&wanted))
-                  .cloned()
-                  .collect()
-            },
-            |exact| vec![exact.clone()],
-         )
-   });
-   let font = match matches.as_slice() {
-      [] => {
-         let _ = choose(
-            Some("No fonts found".to_owned()),
-            Some(query.to_owned()),
-            vec![row("OK")],
-         )
-         .await;
-         return;
-      },
-      [only] => only.clone(),
-      many => {
-         let shown = &many[..many.len().min(30)];
-         let rows = shown.iter().map(|name| row(name)).collect();
-         let title = format!("{} fonts", many.len());
-         let Some(index) = choose(Some(title), None, rows).await else {
-            return;
-         };
-         let Some(font) = shown.get(index as usize) else {
-            return;
-         };
-         font.clone()
-      },
-   };
-   let _ = storage::set(slot, &quoted(&font));
    show_fonts();
+   define_desktop();
 }
 
+/// Lists each slot with the font it has. A two-line description is a heading
+/// and its text, and leaves the title for the button.
 fn define_desktop() {
    define(
       &SLOTS
          .map(|(key, title)| {
+            let font = picked(key);
+            let font = if font.is_empty() { "Discord's default" } else { &font };
             Spec {
                key:         key.to_owned(),
-               title:       title.to_owned(),
-               description: Some("Font name to search for, empty for default".to_owned()),
-               kind:        Kind::Text(String::new()),
+               title:       "Change".to_owned(),
+               description: Some(format!("{title}\n{font}")),
+               kind:        Kind::Button(None),
             }
          }),
    );
+}
+
+fn text(value: &str) -> Component {
+   Component::Text(Text {
+      value: value.to_owned(),
+      style: TextStyle::Muted,
+      color: None,
+   })
+}
+
+fn button(label: &str, active: bool) -> Component {
+   Component::Button(Button {
+      label: label.to_owned(),
+      icon: None,
+      style: ButtonStyle::Ghost,
+      active,
+      disabled: false,
+   })
+}
+
+fn column(gap: Space) -> Component {
+   Component::Column(Stack {
+      gap,
+      align: Align::Stretch,
+      wrap: false,
+   })
+}
+
+impl Picker {
+   /// Lists the fonts with `search` in their name, in any case.
+   fn find(&mut self, search: &str) -> Result<(), UiError> {
+      let search = search.trim().to_lowercase();
+      for node in self.shown.drain(..) {
+         self.list.remove(&node);
+      }
+      let mut found: Vec<String> = FAMILIES.with_borrow(|families| {
+         families
+            .iter()
+            .filter(|name| name.to_lowercase().contains(&search))
+            .cloned()
+            .collect()
+      });
+      let more = found.len().saturating_sub(LISTED);
+      found.truncate(LISTED);
+      let now = picked(self.slot);
+      if search.is_empty() {
+         self.push(Node::create(
+            tag::DEFAULT,
+            &button("Discord's default", now.is_empty()),
+         )?);
+      }
+      for (name, tag) in found.iter().zip(tag::FONTS..) {
+         self.push(Node::create(tag, &button(name, *name == now))?);
+      }
+      if found.is_empty() {
+         self.push(Node::create(tag::DIALOG, &text("No fonts found"))?);
+      } else if more > 0 {
+         let more = format!("And {more} more. Search to find them.");
+         self.push(Node::create(tag::DIALOG, &text(&more))?);
+      }
+      self.fonts = found;
+      Ok(())
+   }
+
+   fn push(&mut self, node: Node) {
+      self.list.insert(&node, None);
+      self.shown.push(node);
+   }
+}
+
+fn open_picker(slot: &'static str, title: &str) -> Result<(), UiError> {
+   let root = Node::create(tag::DIALOG, &column(Space::Sm))?;
+   let search = Node::create(
+      tag::SEARCH,
+      &Component::Input(Input {
+         initial:     String::new(),
+         placeholder: "Search fonts".to_owned(),
+         style:       InputStyle::Search,
+         multiline:   false,
+      }),
+   )?;
+   root.insert(&search, None);
+   let list = Node::create(tag::DIALOG, &column(Space::Xs))?;
+   root.insert(&list, None);
+   let dialog = open_dialog(
+      &Dialog {
+         title:    title.to_owned(),
+         subtitle: None,
+         size:     DialogSize::Medium,
+      },
+      &root,
+      None,
+   )?;
+   let mut picker = Picker {
+      _dialog: dialog,
+      slot,
+      list,
+      shown: Vec::new(),
+      fonts: Vec::new(),
+   };
+   picker.find("")?;
+   PICKER.set(Some(picker));
+   Ok(())
 }
 
 fn define_phone() {
@@ -209,7 +320,7 @@ struct FontChanger;
    platform: ["android", "desktop"],
    grants: [],
    description: "Change Discord's fonts on desktop or import a font on Android",
-   version: "0.2.0",
+   version: "0.3.0",
    author: "klfnn",
 )]
 impl Plugin for FontChanger {
@@ -237,14 +348,18 @@ impl Plugin for FontChanger {
       let Value::Text(text) = value else {
          return;
       };
-      match key.as_str() {
-         "font" => select(face(&text), true).await,
-         slot @ ("main" | "mono") => search(slot, &text).await,
-         _ => {},
+      if key == "font" {
+         select(face(&text), true).await;
       }
    }
 
    async fn setting_pressed(key: String) {
+      if let Some((slot, title)) = SLOTS.into_iter().find(|(slot, _)| *slot == key) {
+         if let Err(err) = open_picker(slot, title) {
+            write(Level::Warn, &format!("opening the font list: {}", err.name()));
+         }
+         return;
+      }
       if key != "import" {
          return;
       }
@@ -252,6 +367,37 @@ impl Plugin for FontChanger {
          Ok(true) => select(Face::Imported, true).await,
          Ok(false) => {},
          Err(err) => failed(&err),
+      }
+   }
+
+   async fn ui_event(tag: u32, event: Event, _place: Place) {
+      match (tag, event) {
+         (tag::SEARCH, Event::Input(search)) => {
+            let found = PICKER.with_borrow_mut(|picker| {
+               picker.as_mut().map(|picker| picker.find(&search))
+            });
+            if let Some(Err(err)) = found {
+               write(Level::Warn, &format!("listing fonts: {}", err.name()));
+            }
+         },
+         (tag::DIALOG, Event::Dismissed) => PICKER.set(None),
+         (tag::DEFAULT, Event::Press) => {
+            if let Some(picker) = PICKER.take() {
+               use_font(picker.slot, None);
+            }
+         },
+         (tag::FONTS.., Event::Press) => {
+            let font = PICKER.with_borrow(|picker| {
+               let at = usize::try_from(tag - tag::FONTS).ok()?;
+               let picker = picker.as_ref()?;
+               Some((picker.slot, picker.fonts.get(at)?.clone()))
+            });
+            if let Some((slot, font)) = font {
+               PICKER.set(None);
+               use_font(slot, Some(&font));
+            }
+         },
+         _ => {},
       }
    }
 }

@@ -15,35 +15,68 @@ fn fonts(app: &App) -> (String, String) {
    (main.clone(), mono.clone())
 }
 
-scenario!(sets_the_one_font_a_search_matches, |app| {
+/// Presses the button labeled `label` in the open font list.
+fn press(app: &App, label: &str) {
+   let page = app.page();
+   let at = page
+      .buttons()
+      .iter()
+      .position(|button| *button == label)
+      .unwrap_or_else(|| panic!("no {label} in {:?}", page.buttons()));
+   page.press(at);
+}
+
+scenario!(sets_a_font_picked_from_the_list, |app| {
    // Phones pick a face from a list instead.
    if matches!(app.host(), Host::Android) {
       return;
    }
 
-   app.setting("mono").text("jetbrains");
+   app.setting("mono").press();
+   assert_eq!(app.page().buttons(), [
+      "Discord's default",
+      "Inter",
+      "Inter Display",
+      "JetBrains Mono"
+   ]);
+   press(app, "JetBrains Mono");
 
+   assert!(!app.page_open());
    assert_eq!(fonts(app), (String::new(), "JetBrains Mono".to_owned()));
+   assert_eq!(app.setting("mono").description(), "Code font\nJetBrains Mono");
 });
 
-scenario!(asks_which_font_when_a_search_matches_two, |app| {
+scenario!(finds_fonts_by_name, |app| {
    if matches!(app.host(), Host::Android) {
       return;
    }
-   app.pick(1);
+   app.setting("main").press();
 
-   app.setting("main").text("int");
+   app.page().type_text(0, "INT");
+   assert_eq!(app.page().buttons(), ["Inter", "Inter Display"]);
+   app.page().type_text(0, "comic sans");
+   assert_eq!(app.page().texts(), ["No fonts found"]);
+   app.page().type_text(0, "display");
+   press(app, "Inter Display");
 
    assert_eq!(fonts(app).0, "Inter Display");
 });
 
-scenario!(keeps_the_fonts_when_nothing_matches, |app| {
-   if matches!(app.host(), Host::Android) {
-      return;
+scenario!(
+   goes_back_to_discords_font,
+   storage = Some(r#"{"main":"Inter"}"#),
+   |app| {
+      if matches!(app.host(), Host::Android) {
+         return;
+      }
+      assert_eq!(app.setting("main").description(), "Main font\nInter");
+
+      app.setting("main").press();
+      press(app, "Discord's default");
+
+      assert_eq!(
+         app.setting("main").description(),
+         "Main font\nDiscord's default"
+      );
    }
-   app.setting("main").text("inter display");
-
-   app.setting("main").text("comic sans");
-
-   assert_eq!(fonts(app).0, "Inter Display");
-});
+);
