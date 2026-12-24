@@ -920,6 +920,14 @@ impl Platform for Recorder {
       self.with(|state| state.discord.set_switch(key, on))
    }
 
+   fn set_account_text(&self, key: &str, text: &str) -> Result<(), DiscordError> {
+      self.asked(format!("set_account_text {key} {text}"), |host| {
+         host.desktop().then_some(()).ok_or(DiscordError::NotOnThisPlatform)
+      })?;
+
+      self.with(|state| state.discord.set_text(key, text))
+   }
+
    fn share_screen(&self, source: &str, sound: Option<bool>) -> Result<(), DiscordError> {
       self.asked(
          format!("share_screen {source:?} {sound:?}"),

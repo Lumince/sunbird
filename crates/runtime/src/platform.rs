@@ -1555,6 +1555,11 @@ pub trait Platform: Sync {
       Err(DiscordError::NotOnThisPlatform)
    }
 
+   /// Sets the account's text setting `key` the same way. Desktop only.
+   fn set_account_text(&self, _key: &str, _text: &str) -> Result<(), DiscordError> {
+      Err(DiscordError::NotOnThisPlatform)
+   }
+
    /// Mutes, deafens or leaves voice the way Discord's own buttons do.
    /// Desktop only.
    fn voice(&self, _action: VoiceAction) -> Result<(), DiscordError> {

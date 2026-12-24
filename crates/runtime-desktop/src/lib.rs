@@ -1107,6 +1107,10 @@ impl Platform for Desktop {
       user_settings::set_switch(key, on)
    }
 
+   fn set_account_text(&self, key: &str, text: &str) -> Result<(), DiscordError> {
+      user_settings::set_text(key, text)
+   }
+
    #[cfg(any(x86_desktop, target_os = "macos"))]
    fn voice(&self, action: phoenix_runtime::VoiceAction) -> Result<(), DiscordError> {
       voice::run(action)

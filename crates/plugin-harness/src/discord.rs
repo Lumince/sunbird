@@ -121,6 +121,8 @@ pub struct Discord {
    relationships: BTreeMap<u64, Relationship>,
    /// Others do not see what the account plays.
    hidden:    bool,
+   /// The status the settings hold, online without one.
+   status:    Option<String>,
    /// The language Discord is set to, American English when empty.
    language:  String,
    /// Messages Phoenix has flushed to SQLite, independent of gateway delivery.
@@ -142,6 +144,7 @@ struct Counted {
 
 /// The one switch in the account's settings the harness keeps.
 pub const SHOW_CURRENT_GAME: &str = "status.show_current_game";
+pub const STATUS: &str = "status.status";
 pub const DISABLE_STREAM_PREVIEWS: &str = "voice_and_video.disable_stream_previews";
 
 /// A protobuf varint off the front of `bytes`.
@@ -291,6 +294,26 @@ impl Discord {
          },
       }
       Ok(())
+   }
+
+   /// Sets a text setting, as Discord's own settings code does.
+   ///
+   /// # Errors
+   ///
+   /// When `key` is not the status, or `text` is none of the ones it takes.
+   pub fn set_text(&mut self, key: &str, text: &str) -> Result<(), DiscordError> {
+      if key != STATUS || !matches!(text, "online" | "idle" | "dnd" | "invisible") {
+         return Err(DiscordError::SettingRefused {
+            setting: key.to_owned(),
+         });
+      }
+      self.status = Some(text.to_owned());
+      Ok(())
+   }
+
+   /// The status the account shows.
+   pub fn status(&self) -> &str {
+      self.status.as_deref().unwrap_or("online")
    }
 
    pub const fn go_live(&mut self) -> &mut GoLive {

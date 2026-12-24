@@ -1734,6 +1734,12 @@ impl App {
       RECORDER.discord(Discord::hide_game);
    }
 
+   /// The status the account's settings hold, like `online` or `dnd`.
+   #[must_use]
+   pub fn status(&self) -> String {
+      RECORDER.discord(|discord| discord.status().to_owned())
+   }
+
    /// A new DM.
    #[must_use]
    pub fn dm(&self) -> Channel {

@@ -2062,6 +2062,21 @@ impl<T: Send> discord_write::HostWithStore<T> for HasSelf<Guest> {
       .ok_or("no thread")?
    }
 
+   async fn set_account_text(
+      accessor: &Accessor<T, Self>,
+      key: String,
+      text: String,
+   ) -> Result<(), String> {
+      off_thread(&owner(accessor), move || {
+         crate::platform()
+            .ok_or(crate::discord::DiscordError::NotStarted)
+            .and_then(|platform| platform.set_account_text(&key, &text))
+            .map_err(|err| err.to_string())
+      })
+      .await
+      .ok_or("no thread")?
+   }
+
    async fn voice(
       accessor: &Accessor<T, Self>,
       action: discord_write::VoiceAction,
