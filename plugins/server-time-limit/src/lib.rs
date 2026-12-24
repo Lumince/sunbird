@@ -53,7 +53,10 @@ use sunbird::plugin::{
       self,
       sql,
    },
-   types::Place,
+   types::{
+      Icon,
+      Place,
+   },
    ui::{
       Action,
       Align,
@@ -69,7 +72,6 @@ use sunbird::plugin::{
       MenuTarget,
       Mounted,
       Node,
-      Scroll,
       Select,
       SelectEntry,
       Space,
@@ -104,10 +106,12 @@ const OPTIONS: &str = "options";
 
 /// Limits the server menu offers, in minutes a day.
 const PRESETS: [u64; 4] = [15, 30, 60, 120];
+/// The minutes a day a server just added starts with.
+const NEW_LIMIT: u64 = 30;
 /// Seconds counted between saves.
 const SAVE_EVERY: u32 = 15;
-/// What the button for the server to add says before one is picked.
-const PICK: &str = "Pick a server";
+/// The red cross beside a server that takes it off the list.
+const CROSS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#f23f42" d="M17.3 5.3a1 1 0 1 1 1.4 1.4L13.42 12l5.3 5.3a1 1 0 0 1-1.42 1.4L12 13.42l-5.3 5.3a1 1 0 0 1-1.4-1.42L10.58 12l-5.3-5.3a1 1 0 0 1 1.42-1.4L12 10.58l5.3-5.3Z"/></svg>"##;
 /// How long a dismissed block notice stays away while the server is still
 /// open, so there is time to leave it.
 const GRACE_MS: u64 = 5000;
@@ -116,7 +120,7 @@ const LEAVE_MS: u64 = 3000;
 /// A gap between ticks longer than this is sleep or a stall, and isn't counted.
 const LONGEST_TICK_MS: u64 = 5000;
 
-/// Node tags. Each server row of the options takes `ROWS + 4 * index` and the
+/// Node tags. Each server row of the settings takes `ROWS + 4 * id` and the
 /// three after it, and each server to add takes `FOUND + index`.
 mod tag {
    pub const TIMER: u32 = 1;
@@ -138,7 +142,7 @@ mod tag {
    pub const PASSCODE: u32 = 28;
    pub const CONFIRM: u32 = 29;
    pub const ADD_SERVER: u32 = 30;
-   pub const ADD_MINUTES: u32 = 31;
+   pub const BACK: u32 = 31;
    pub const FIND_SERVER: u32 = 32;
    pub const ROWS: u32 = 100;
    pub const FOUND: u32 = 100_000;
@@ -218,19 +222,33 @@ struct Gate {
    answer:  i64,
 }
 
-/// One server in the options.
+/// One server in the settings.
 struct Row {
-   guild:  u64,
-   limit:  String,
-   extra:  String,
-   remove: bool,
+   /// Its tags start at `ROWS + 4 * id`.
+   id:    u32,
+   guild: u64,
+   card:  Node,
+   limit: String,
+   extra: String,
 }
 
-/// The options while they are open, with what has been typed so far.
+/// The settings while they are open, with what has been typed so far.
 struct Edit {
    _dialog:    Mounted,
+   footer:     Footer,
    error:      Node,
+   /// What the dialog shows: `main`, or the picker while a server is picked.
+   root:       Node,
+   main:       Node,
+   /// The servers' cards, and what stands in for them when there are none.
+   cards:      Node,
+   empty:      Node,
    rows:       Vec<Row>,
+   next_row:   u32,
+   /// Servers taken off the list, whose limits go when it's saved.
+   removed:    Vec<u64>,
+   picker:     Picker,
+   guard:      Guard,
    message:    String,
    mute:       bool,
    lock:       bool,
@@ -238,31 +256,184 @@ struct Edit {
    difficulty: String,
    passcode:   String,
    confirm:    String,
-   /// The server picked to add a limit to, and its minutes a day.
-   adding:     Option<u64>,
-   add_limit:  String,
-   /// Where a server to add is picked, when there is one left to add.
-   picker:     Option<Picker>,
 }
 
-/// The "Pick a server" button, which turns into a search box over a list of
-/// servers while one is being picked.
+/// The dialog's buttons. Enter presses the primary one, so Save goes away
+/// while a server is picked.
+struct Footer {
+   row:    Node,
+   cancel: Node,
+   save:   Node,
+   back:   Node,
+}
+
+/// What access control asks for: only the chosen kind's fields show.
+struct Guard {
+   holder:   Node,
+   math:     Node,
+   passcode: Node,
+}
+
+impl Guard {
+   fn show(&self, access: &str) {
+      self.holder.remove(&self.math);
+      self.holder.remove(&self.passcode);
+      match access {
+         "math" => {
+            self.holder.insert(&self.math, None);
+         },
+         "passcode" => {
+            self.holder.insert(&self.passcode, None);
+         },
+         _ => {},
+      }
+   }
+}
+
+impl Edit {
+   /// Lists `guild` with `limit`, or a new one, and what it used today.
+   fn add_row(
+      &mut self,
+      guild: u64,
+      name: &str,
+      limit: Option<u64>,
+      status: String,
+   ) -> Result<(), UiError> {
+      let id = self.next_row;
+      let base = tag::ROWS + 4 * id;
+      let card = Node::create(base + 3, &column())?;
+      let title = Node::create(base + 3, &row())?;
+      // Phones have no server icon to draw.
+      if let Ok(icon) = Node::create_server_icon(base + 3, guild, 24) {
+         title.insert(&icon, None);
+      }
+      title.insert(
+         &Node::create(base + 3, &text(name.to_owned(), TextStyle::Heading))?,
+         None,
+      );
+      title.insert(
+         &Node::create(
+            base + 2,
+            &Component::Button(Button {
+               label:    "Remove".to_owned(),
+               icon:     Some(Icon::Svg(CROSS.to_owned())),
+               style:    ButtonStyle::Icon,
+               active:   false,
+               disabled: false,
+            }),
+         )?,
+         None,
+      );
+      card.insert(&title, None);
+      card.insert(
+         &Node::create(base + 3, &text(status, TextStyle::Muted))?,
+         None,
+      );
+      let initial = limit.unwrap_or(NEW_LIMIT).to_string();
+      card.insert(
+         &labeled(
+            "Minutes a day",
+            &Node::create(base, &input(&initial, "Minutes"))?,
+         )?,
+         None,
+      );
+      if limit.is_some() {
+         card.insert(
+            &labeled(
+               "Add today (minutes)",
+               &Node::create(base + 1, &input("", "0"))?,
+            )?,
+            None,
+         );
+      }
+      if self.rows.is_empty() {
+         self.cards.remove(&self.empty);
+      }
+      self.cards.insert(&card, None);
+      self.next_row += 1;
+      self.rows.push(Row {
+         id,
+         guild,
+         card,
+         limit: initial,
+         extra: String::new(),
+      });
+      Ok(())
+   }
+
+   fn remove_row(&mut self, id: u32) {
+      let Some(at) = self.rows.iter().position(|row| row.id == id) else {
+         return;
+      };
+      let row = self.rows.remove(at);
+      self.cards.remove(&row.card);
+      self.removed.push(row.guild);
+      if self.rows.is_empty() {
+         self.cards.insert(&self.empty, None);
+      }
+   }
+
+   /// Shows the servers to pick from in place of the settings.
+   fn open_picker(&mut self) {
+      let taken: Vec<u64> = self.rows.iter().map(|row| row.guild).collect();
+      self.picker.search.set_input("");
+      self.picker.taken = taken;
+      self.picker.find("");
+      self.root.remove(&self.main);
+      self.root.insert(&self.picker.page, None);
+      self.footer.row.remove(&self.footer.cancel);
+      self.footer.row.remove(&self.footer.save);
+      self.footer.row.insert(&self.footer.back, None);
+   }
+
+   fn close_picker(&self) {
+      self.root.remove(&self.picker.page);
+      self.root.insert(&self.main, None);
+      self.footer.row.remove(&self.footer.back);
+      self.footer.row.insert(&self.footer.cancel, None);
+      self.footer.row.insert(&self.footer.save, None);
+   }
+
+   /// Lists the server at `index` of the picker.
+   fn pick(&mut self, index: usize) {
+      let Some(found) = self.picker.guilds.get(index) else {
+         return;
+      };
+      let (guild, name) = (found.guild, found.name.clone());
+      self.close_picker();
+      if self.rows.iter().any(|row| row.guild == guild) {
+         return;
+      }
+      let status = "New limit".to_owned();
+      if let Err(err) = self.add_row(guild, &name, None, status) {
+         write(Level::Warn, &format!("adding a server: {}", err.name()));
+      }
+   }
+}
+
+/// A search box over the servers a limit can be added to.
 struct Picker {
-   holder: Node,
-   button: Node,
+   page:   Node,
    search: Node,
-   scroll: Node,
+   list:   Node,
    /// What the list says when the search finds nothing.
    none:   Node,
-   /// Every server it can list, with its row, and whether the row is shown.
-   others: Vec<(u64, String, Node, bool)>,
-   open:   bool,
+   guilds: Vec<Found>,
+   /// Servers already in the settings, which it leaves out.
+   taken:  Vec<u64>,
+}
+
+struct Found {
+   guild: u64,
+   name:  String,
+   line:  Node,
+   shown: bool,
 }
 
 impl Picker {
-   fn new(others: &[(u64, String)]) -> Result<Self, UiError> {
-      let others = others
-         .iter()
+   fn new(guilds: Vec<(u64, String)>) -> Result<Self, UiError> {
+      let guilds = guilds
+         .into_iter()
          .zip(tag::FOUND..)
          .map(|((guild, name), tag)| {
             let line = Node::create(
@@ -273,17 +444,20 @@ impl Picker {
                   wrap:  false,
                }),
             )?;
-            // Phones have no server icon to draw.
-            if let Ok(icon) = Node::create_server_icon(tag::OPTIONS, *guild, 24) {
+            if let Ok(icon) = Node::create_server_icon(tag::OPTIONS, guild, 24) {
                line.insert(&icon, None);
             }
-            line.insert(&Node::create(tag, &button(name, ButtonStyle::Ghost))?, None);
-            Ok((*guild, name.clone(), line, false))
+            line.insert(&Node::create(tag, &button(&name, ButtonStyle::Ghost))?, None);
+            Ok(Found {
+               guild,
+               name,
+               line,
+               shown: false,
+            })
          })
          .collect::<Result<_, UiError>>()?;
       let picker = Self {
-         holder: Node::create(tag::OPTIONS, &column())?,
-         button: Node::create(tag::ADD_SERVER, &button(PICK, ButtonStyle::Secondary))?,
+         page: Node::create(tag::OPTIONS, &column())?,
          search: Node::create(
             tag::FIND_SERVER,
             &Component::Input(Input {
@@ -293,67 +467,36 @@ impl Picker {
                multiline:   false,
             }),
          )?,
-         scroll: Node::create(
-            tag::OPTIONS,
-            &Component::Scroll(Scroll {
-               max_height: Some(200),
-               columns:    1,
-            }),
-         )?,
+         list: Node::create(tag::OPTIONS, &column())?,
          none: Node::create(
             tag::OPTIONS,
             &text("No servers found".to_owned(), TextStyle::Muted),
          )?,
-         others,
-         open: false,
+         guilds,
+         taken: Vec::new(),
       };
-      picker.holder.insert(&picker.button, None);
+      picker.page.insert(&picker.search, None);
+      picker.page.insert(&picker.list, None);
       Ok(picker)
-   }
-
-   /// Puts the search box and the list where the button was.
-   fn open(&mut self) {
-      if !self.open {
-         self.open = true;
-         self.search.set_input("");
-         self.find("");
-         self.holder.remove(&self.button);
-         self.holder.insert(&self.search, None);
-         self.holder.insert(&self.scroll, None);
-      }
-   }
-
-   /// Puts the button back, named after the server at `index`, and returns the
-   /// server.
-   fn pick(&mut self, index: usize) -> Option<u64> {
-      let (guild, name, ..) = self.others.get(index)?;
-      let _ = self.button.update(&button(name, ButtonStyle::Secondary));
-      if self.open {
-         self.open = false;
-         self.holder.remove(&self.search);
-         self.holder.remove(&self.scroll);
-         self.holder.insert(&self.button, None);
-      }
-      Some(*guild)
    }
 
    /// Lists the servers whose name has `search` in it, in any case.
    fn find(&mut self, search: &str) {
       let search = search.trim().to_lowercase();
-      self.scroll.remove(&self.none);
-      for (_, _, line, shown) in &mut self.others {
-         if std::mem::take(shown) {
-            self.scroll.remove(line);
+      self.list.remove(&self.none);
+      for found in &mut self.guilds {
+         if std::mem::take(&mut found.shown) {
+            self.list.remove(&found.line);
          }
       }
-      for (_, name, line, shown) in &mut self.others {
-         if named(name, &search) {
-            *shown = true;
-            self.scroll.insert(line, None);
+      for found in &mut self.guilds {
+         if !self.taken.contains(&found.guild) && named(&found.name, &search) {
+            found.shown = true;
+            self.list.insert(&found.line, None);
          }
       }
-      if !self.others.iter().any(|&(.., shown)| shown) {
-         self.scroll.insert(&self.none, None);
+      if !self.guilds.iter().any(|found| found.shown) {
+         self.list.insert(&self.none, None);
       }
    }
 }
@@ -914,9 +1057,9 @@ async fn open_options() {
          danger: false,
       };
       choose(
-         Some("Server Time Limit options".to_owned()),
+         Some("Server Time Limit settings".to_owned()),
          Some(
-            "The options are locked while a server is blocked. They unlock at midnight.".to_owned(),
+            "The settings are locked while a server is blocked. They unlock at midnight.".to_owned(),
          ),
          vec![ok],
       )
@@ -939,9 +1082,9 @@ fn open_gate(access: &str) -> Result<(), UiError> {
    let root = Node::create(tag::GATE, &column())?;
    let math = access == "math";
    let prompt = if math {
-      "Solve this problem to open the options."
+      "Solve this problem to open the settings."
    } else {
-      "Enter your passcode to open the options."
+      "Enter your passcode to open the settings."
    };
    root.insert(
       &Node::create(tag::GATE, &text(prompt.to_owned(), TextStyle::Body))?,
@@ -978,7 +1121,7 @@ fn open_gate(access: &str) -> Result<(), UiError> {
    );
    let dialog = open_dialog(
       &Dialog {
-         title:    "Server Time Limit options".to_owned(),
+         title:    "Server Time Limit settings".to_owned(),
          subtitle: None,
          size:     DialogSize::Small,
       },
@@ -1038,48 +1181,51 @@ fn check_gate(state: &mut State) -> bool {
    false
 }
 
-// The options.
+// The settings.
 
 async fn show_options() {
-   // The servers with limits, and the open one so a limit can be added there
-   // on phones, which have no server menu.
-   let (mut guilds, used): (Vec<u64>, BTreeMap<u64, (u64, u64)>) = STATE.with_borrow(|state| {
-      let guilds: Vec<u64> = state
+   let limits: Vec<(u64, u64)> = STATE.with_borrow(|state| {
+      state
          .config
          .limits
-         .keys()
-         .filter_map(|key| key.parse().ok())
-         .collect();
-      let used = guilds
          .iter()
-         .map(|&guild| {
-            let spent = state
-               .usage
-               .used
-               .get(&guild.to_string())
-               .copied()
-               .unwrap_or(0);
-            (guild, (spent, remaining(state, guild).unwrap_or(0)))
-         })
-         .collect();
-      (guilds, used)
+         .filter_map(|(guild, &limit)| Some((guild.parse().ok()?, limit)))
+         .collect()
    });
-   if let Some(open) = current_place().guild
-      && !guilds.contains(&open)
+   let mut listed = Vec::with_capacity(limits.len());
+   for (guild, limit) in limits {
+      listed.push((guild, guild_name(guild).await, Some(limit)));
+   }
+   let guilds = all_guilds().await;
+   // Without a list to pick from, the open server is the one to add.
+   if guilds.is_empty()
+      && let Some(open) = current_place().guild
+      && !listed.iter().any(|&(guild, ..)| guild == open)
    {
-      guilds.push(open);
+      listed.push((open, guild_name(open).await, None));
    }
-   let mut names = Vec::with_capacity(guilds.len());
-   for &guild in &guilds {
-      names.push(guild_name(guild).await);
+   if let Err(err) = build_options(listed, guilds) {
+      write(Level::Warn, &format!("opening the settings: {}", err.name()));
    }
-   let others: Vec<(u64, String)> = all_guilds()
-      .await
-      .into_iter()
-      .filter(|(guild, _)| !guilds.contains(guild))
-      .collect();
-   if let Err(err) = build_options(&guilds, &names, &used, &others) {
-      write(Level::Warn, &format!("opening the options: {}", err.name()));
+}
+
+fn used_today(state: &State, guild: u64) -> String {
+   let spent = state
+      .usage
+      .used
+      .get(&guild.to_string())
+      .copied()
+      .unwrap_or(0);
+   match remaining(state, guild) {
+      Some(0) => format!("Used {} today, blocked", clock::short(spent)),
+      Some(left) => {
+         format!(
+            "Used {} today, {} left",
+            clock::short(spent),
+            clock::short(left)
+         )
+      },
+      None => "New limit".to_owned(),
    }
 }
 
@@ -1091,15 +1237,22 @@ fn heading(root: &Node, title: &str) -> Result<(), UiError> {
    Ok(())
 }
 
-fn labeled(root: &Node, label: &str, field: &Node) -> Result<(), UiError> {
+fn note(root: &Node, value: &str) -> Result<(), UiError> {
+   root.insert(
+      &Node::create(tag::OPTIONS, &text(value.to_owned(), TextStyle::Muted))?,
+      None,
+   );
+   Ok(())
+}
+
+fn labeled(label: &str, field: &Node) -> Result<Node, UiError> {
    let line = Node::create(tag::OPTIONS, &row())?;
    line.insert(
       &Node::create(tag::OPTIONS, &text(label.to_owned(), TextStyle::Body))?,
       None,
    );
    line.insert(field, None);
-   root.insert(&line, None);
-   Ok(())
+   Ok(line)
 }
 
 fn pick(entries: &[(&str, &str)], selected: &str) -> Select {
@@ -1127,140 +1280,8 @@ fn toggle(tag: u32, label: &str, on: bool) -> Result<Node, UiError> {
    )
 }
 
-#[expect(clippy::too_many_lines, reason = "one dialog laid out top to bottom")]
-fn build_options(
-   guilds: &[u64],
-   names: &[String],
-   used: &BTreeMap<u64, (u64, u64)>,
-   others: &[(u64, String)],
-) -> Result<(), UiError> {
-   let config = STATE.with_borrow(|state| state.config.clone());
-   let root = Node::create(tag::OPTIONS, &column())?;
-
-   heading(&root, "Server limits")?;
-   let mut rows = Vec::new();
-   for (index, (&guild, name)) in guilds.iter().zip(names).enumerate() {
-      let base = tag::ROWS + 4 * u32::try_from(index).unwrap_or(0);
-      let limit = config.limit(guild);
-      let status = match (limit, used.get(&guild)) {
-         (Some(_), Some(&(spent, 0))) => format!("Used {} today, blocked", clock::short(spent)),
-         (Some(_), Some(&(spent, left))) => {
-            format!(
-               "Used {} today, {} left",
-               clock::short(spent),
-               clock::short(left)
-            )
-         },
-         _ => "No limit yet. Type minutes a day to add one.".to_owned(),
-      };
-      let card = Node::create(base + 3, &column())?;
-      card.insert(
-         &Node::create(base + 3, &text(name.clone(), TextStyle::Heading))?,
-         None,
-      );
-      card.insert(
-         &Node::create(base + 3, &text(status, TextStyle::Muted))?,
-         None,
-      );
-      let initial = limit.map(|minutes| minutes.to_string()).unwrap_or_default();
-      labeled(
-         &card,
-         "Minutes a day",
-         &Node::create(base, &input(&initial, "No limit"))?,
-      )?;
-      if limit.is_some() {
-         labeled(
-            &card,
-            "Add today (minutes)",
-            &Node::create(base + 1, &input("", "0"))?,
-         )?;
-         card.insert(&toggle(base + 2, "Remove this limit", false)?, None);
-      }
-      root.insert(&card, None);
-      rows.push(Row {
-         guild,
-         limit: initial,
-         extra: String::new(),
-         remove: false,
-      });
-   }
-   if guilds.is_empty() {
-      root.insert(
-         &Node::create(
-            tag::OPTIONS,
-            &text(
-               "No limits yet. Pick a server below, or right-click a server and pick Time limit."
-                  .to_owned(),
-               TextStyle::Muted,
-            ),
-         )?,
-         None,
-      );
-   }
-   let mut picker = None;
-   if !others.is_empty() {
-      heading(&root, "Add a server")?;
-      let made = Picker::new(others)?;
-      root.insert(&made.holder, None);
-      picker = Some(made);
-      labeled(
-         &root,
-         "Minutes a day",
-         &Node::create(tag::ADD_MINUTES, &input("", "No limit"))?,
-      )?;
-   }
-
-   heading(&root, "Block notice")?;
-   root.insert(
-      &Node::create(
-         tag::MESSAGE,
-         &input(
-            &config.message,
-            "A message to yourself, shown when a server is blocked",
-         ),
-      )?,
-      None,
-   );
-
-   heading(&root, "Notifications")?;
-   root.insert(
-      &toggle(
-         tag::MUTE,
-         "Mute blocked servers until midnight",
-         config.mute,
-      )?,
-      None,
-   );
-   root.insert(
-      &Node::create(
-         tag::OPTIONS,
-         &text(
-            "Uses Discord's own mute, so phone notifications stop too. It ends at midnight by \
-             itself, and servers you muted yourself are left alone."
-               .to_owned(),
-            TextStyle::Muted,
-         ),
-      )?,
-      None,
-   );
-
-   heading(&root, "Access control")?;
-   root.insert(
-      &Node::create_select(
-         tag::ACCESS,
-         &pick(
-            &[
-               ("none", "None"),
-               ("passcode", "Passcode"),
-               ("math", "Math problems"),
-            ],
-            config.access(),
-         ),
-      )?,
-      None,
-   );
-   labeled(
-      &root,
+fn build_guard(config: &Config) -> Result<Guard, UiError> {
+   let math = labeled(
       "Math difficulty",
       &Node::create_select(
          tag::DIFFICULTY,
@@ -1274,81 +1295,170 @@ fn build_options(
          ),
       )?,
    )?;
+   let passcode = Node::create(tag::OPTIONS, &column())?;
    let placeholder = if config.passcode.is_empty() {
       "New passcode"
    } else {
       "New passcode (empty keeps the current one)"
    };
-   root.insert(&Node::create(tag::PASSCODE, &input("", placeholder))?, None);
-   root.insert(
+   passcode.insert(&Node::create(tag::PASSCODE, &input("", placeholder))?, None);
+   passcode.insert(
       &Node::create(tag::CONFIRM, &input("", "Confirm passcode"))?,
       None,
    );
-   root.insert(
-      &toggle(
-         tag::LOCK,
-         "Lock these options while a server is blocked",
-         config.lock,
-      )?,
-      None,
-   );
-   root.insert(
+   let guard = Guard {
+      holder: Node::create(tag::OPTIONS, &column())?,
+      math,
+      passcode,
+   };
+   guard.show(config.access());
+   Ok(guard)
+}
+
+/// Everything under the servers: the notice, notifications and access.
+fn build_rest(main: &Node, config: &Config, guard: &Guard) -> Result<(), UiError> {
+   heading(main, "Block notice")?;
+   main.insert(
       &Node::create(
-         tag::OPTIONS,
-         &text(
-            "Once a server is blocked, the options can't be opened at all until midnight.".to_owned(),
-            TextStyle::Muted,
+         tag::MESSAGE,
+         &input(
+            &config.message,
+            "A message to yourself, shown when a server is blocked",
          ),
       )?,
       None,
    );
 
-   let error = Node::create(tag::OPTIONS, &text(String::new(), TextStyle::Muted))?;
-   root.insert(&error, None);
+   heading(main, "Notifications")?;
+   main.insert(
+      &toggle(
+         tag::MUTE,
+         "Mute blocked servers until midnight",
+         config.mute,
+      )?,
+      None,
+   );
+   note(
+      main,
+      "Uses Discord's own mute, so phone notifications stop too. It ends at midnight by itself, \
+       and servers you muted yourself are left alone.",
+   )?;
 
-   let footer = Node::create(tag::OPTIONS, &row())?;
-   footer.insert(
-      &Node::create(tag::CANCEL, &button("Cancel", ButtonStyle::Secondary))?,
+   heading(main, "Access control")?;
+   main.insert(
+      &Node::create_select(
+         tag::ACCESS,
+         &pick(
+            &[
+               ("none", "None"),
+               ("passcode", "Passcode"),
+               ("math", "Math problems"),
+            ],
+            config.access(),
+         ),
+      )?,
       None,
    );
-   footer.insert(
-      &Node::create(tag::SAVE, &button("Save", ButtonStyle::Primary))?,
+   main.insert(&guard.holder, None);
+   main.insert(
+      &toggle(
+         tag::LOCK,
+         "Lock these settings while a server is blocked",
+         config.lock,
+      )?,
       None,
    );
+   note(
+      main,
+      "Once a server is blocked, the settings can't be opened at all until midnight.",
+   )
+}
+
+/// Opens the settings with `listed`'s servers, their names and limits, and
+/// `guilds` to add from.
+fn build_options(
+   listed: Vec<(u64, String, Option<u64>)>,
+   guilds: Vec<(u64, String)>,
+) -> Result<(), UiError> {
+   let config = STATE.with_borrow(|state| state.config.clone());
+   let root = Node::create(tag::OPTIONS, &column())?;
+   let main = Node::create(tag::OPTIONS, &column())?;
+   root.insert(&main, None);
+
+   heading(&main, "Server limits")?;
+   let cards = Node::create(tag::OPTIONS, &column())?;
+   main.insert(&cards, None);
+   let empty = Node::create(
+      tag::OPTIONS,
+      &text("No limits yet.".to_owned(), TextStyle::Muted),
+   )?;
+   cards.insert(&empty, None);
+   if !guilds.is_empty() {
+      main.insert(
+         &Node::create(
+            tag::ADD_SERVER,
+            &button("Add a server", ButtonStyle::Secondary),
+         )?,
+         None,
+      );
+   }
+   let guard = build_guard(&config)?;
+   build_rest(&main, &config, &guard)?;
+   let error = Node::create(tag::OPTIONS, &text(String::new(), TextStyle::Muted))?;
+   main.insert(&error, None);
+
+   let footer = Footer {
+      row:    Node::create(tag::OPTIONS, &row())?,
+      cancel: Node::create(tag::CANCEL, &button("Cancel", ButtonStyle::Secondary))?,
+      save:   Node::create(tag::SAVE, &button("Save", ButtonStyle::Primary))?,
+      back:   Node::create(tag::BACK, &button("Back", ButtonStyle::Secondary))?,
+   };
+   footer.row.insert(&footer.cancel, None);
+   footer.row.insert(&footer.save, None);
+   let picker = Picker::new(guilds)?;
    let dialog = open_dialog(
       &Dialog {
-         title:    "Server Time Limit options".to_owned(),
+         title:    "Server Time Limit settings".to_owned(),
          subtitle: Some("Limits reset at midnight".to_owned()),
          size:     DialogSize::Large,
       },
       &root,
-      Some(&footer),
+      Some(&footer.row),
    )?;
-   STATE.with_borrow_mut(|state| {
-      state.edit = Some(Edit {
-         _dialog: dialog,
-         error,
-         rows,
-         access: config.access().to_owned(),
-         difficulty: config.difficulty().to_owned(),
-         message: config.message,
-         mute: config.mute,
-         lock: config.lock,
-         passcode: String::new(),
-         confirm: String::new(),
-         adding: None,
-         add_limit: String::new(),
-         picker,
-      });
-   });
+   let mut edit = Edit {
+      _dialog: dialog,
+      footer,
+      error,
+      root,
+      main,
+      cards,
+      empty,
+      rows: Vec::new(),
+      next_row: 0,
+      removed: Vec::new(),
+      picker,
+      guard,
+      access: config.access().to_owned(),
+      difficulty: config.difficulty().to_owned(),
+      message: config.message,
+      mute: config.mute,
+      lock: config.lock,
+      passcode: String::new(),
+      confirm: String::new(),
+   };
+   for (guild, name, limit) in listed {
+      let status = STATE.with_borrow(|state| used_today(state, guild));
+      edit.add_row(guild, &name, limit, status)?;
+   }
+   STATE.with_borrow_mut(|state| state.edit = Some(edit));
    Ok(())
 }
 
 fn validate(edit: &Edit, has_passcode: bool) -> Option<&'static str> {
-   for row in edit.rows.iter().filter(|row| !row.remove) {
+   for row in &edit.rows {
       let limit = row.limit.trim();
       if limit.is_empty() {
-         continue;
+         return Some("Type minutes a day for each server, or remove it with the red X.");
       }
       if !limit
          .parse::<u64>()
@@ -1365,17 +1475,8 @@ fn validate(edit: &Edit, has_passcode: bool) -> Option<&'static str> {
          return Some("Extra time must be between 1 and 600 minutes.");
       }
    }
-   if edit.adding.is_some() {
-      let limit = edit.add_limit.trim();
-      if limit.is_empty() {
-         return Some("Type minutes a day for the server you're adding.");
-      }
-      if !limit
-         .parse::<u64>()
-         .is_ok_and(|minutes| (1..=1440).contains(&minutes))
-      {
-         return Some("Daily limits must be between 1 and 1440 minutes.");
-      }
+   if edit.access != "passcode" {
+      return None;
    }
    if edit.passcode != edit.confirm {
       return Some("Passcodes don't match.");
@@ -1383,13 +1484,13 @@ fn validate(edit: &Edit, has_passcode: bool) -> Option<&'static str> {
    if !edit.passcode.is_empty() && edit.passcode.chars().count() < 4 {
       return Some("Passcodes must be at least 4 characters.");
    }
-   if edit.access == "passcode" && edit.passcode.is_empty() && !has_passcode {
+   if edit.passcode.is_empty() && !has_passcode {
       return Some("Set a passcode first.");
    }
    None
 }
 
-/// Saves the options. The servers whose state may have changed, or `None`
+/// Saves the settings. The servers whose state may have changed, or `None`
 /// when they didn't save.
 fn save_options(state: &mut State) -> Option<Vec<u64>> {
    let edit = state.edit.as_ref()?;
@@ -1397,20 +1498,19 @@ fn save_options(state: &mut State) -> Option<Vec<u64>> {
       let _ = edit
          .error
          .update(&text(problem.to_owned(), TextStyle::Muted));
+      toast(problem);
       return None;
    }
    let edit = state.edit.take()?;
    let mut touched = Vec::new();
+   for guild in edit.removed {
+      if state.config.limits.remove(&guild.to_string()).is_some() {
+         touched.push(guild);
+      }
+   }
    for row in &edit.rows {
       let key = row.guild.to_string();
-      let limit = row.limit.trim().parse::<u64>().ok();
-      if row.remove || limit.is_none() {
-         if state.config.limits.remove(&key).is_some() {
-            touched.push(row.guild);
-         }
-         continue;
-      }
-      if let Some(limit) = limit {
+      if let Ok(limit) = row.limit.trim().parse::<u64>() {
          state.config.limits.insert(key.clone(), limit);
          touched.push(row.guild);
       }
@@ -1418,11 +1518,7 @@ fn save_options(state: &mut State) -> Option<Vec<u64>> {
          *state.usage.bonus.entry(key).or_default() += extra * 60;
       }
    }
-   if let (Some(guild), Ok(limit)) = (edit.adding, edit.add_limit.trim().parse::<u64>()) {
-      state.config.limits.insert(guild.to_string(), limit);
-      touched.push(guild);
-   }
-   if !edit.passcode.is_empty() {
+   if edit.access == "passcode" && !edit.passcode.is_empty() {
       state.config.passcode = sha256::hex(&edit.passcode);
    }
    state.config.access = edit.access;
@@ -1459,10 +1555,10 @@ async fn settle_mutes(guilds: Vec<u64>) {
    }
 }
 
-/// Which field of an options row `tag` is.
-fn row_field(tag: u32) -> Option<(usize, u32)> {
+/// The id of the settings row `tag` is in, and which of its fields it is.
+fn row_field(tag: u32) -> Option<(u32, u32)> {
    let offset = tag.checked_sub(tag::ROWS)?;
-   Some((usize::try_from(offset / 4).ok()?, offset % 4))
+   Some((offset / 4, offset % 4))
 }
 
 // The server menu.
@@ -1478,7 +1574,7 @@ fn menu_rows(limit: Option<u64>) -> Vec<Choice> {
          let label = match limit {
             Some(current) if current == minutes => format!("✓ {}", preset_label(minutes)),
             Some(current) if minutes > current => {
-               format!("{} (raise in the options)", preset_label(minutes))
+               format!("{} (raise in the settings)", preset_label(minutes))
             },
             _ => preset_label(minutes),
          };
@@ -1490,7 +1586,7 @@ fn menu_rows(limit: Option<u64>) -> Vec<Choice> {
       })
       .collect();
    rows.push(Choice {
-      label:  "Options…".to_owned(),
+      label:  "Settings…".to_owned(),
       icon:   None,
       danger: false,
    });
@@ -1502,7 +1598,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.3.0",
+   version: "1.4.0",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1534,9 +1630,12 @@ impl Plugin for ServerTimeLimit {
          },
          Spec {
             key:         OPTIONS.to_owned(),
-            title:       "Limits and options".to_owned(),
+            // A two-line description is a heading and its text, and leaves the
+            // title for the button.
+            title:       "Open".to_owned(),
             description: Some(
-               "Change limits, extra time, the block notice and access control".to_owned(),
+               "Settings\nChange limits, extra time, the block notice and access control"
+                  .to_owned(),
             ),
             kind:        Kind::Button(None),
          },
@@ -1646,7 +1745,7 @@ impl Plugin for ServerTimeLimit {
             mute_until_midnight(id).await;
          }
       } else {
-         toast("Raise or remove limits in the Server Time Limit options");
+         toast("Raise or remove limits in the Server Time Limit settings");
       }
    }
 
@@ -1686,7 +1785,7 @@ impl Plugin for ServerTimeLimit {
          },
          (tag::SAVE, Event::Press) => {
             if let Some(touched) = STATE.with_borrow_mut(save_options) {
-               toast("Options saved");
+               toast("Settings saved");
                settle_mutes(touched).await;
             }
          },
@@ -1700,39 +1799,35 @@ impl Plugin for ServerTimeLimit {
                   (tag::MESSAGE, Event::Input(text)) => edit.message = text,
                   (tag::MUTE, Event::Toggled(on)) => edit.mute = on,
                   (tag::LOCK, Event::Toggled(on)) => edit.lock = on,
-                  (tag::ACCESS, Event::Input(value)) => edit.access = value,
+                  (tag::ACCESS, Event::Input(value)) => {
+                     edit.guard.show(&value);
+                     edit.access = value;
+                  },
                   (tag::DIFFICULTY, Event::Input(value)) => edit.difficulty = value,
                   (tag::PASSCODE, Event::Input(text)) => edit.passcode = text,
                   (tag::CONFIRM, Event::Input(text)) => edit.confirm = text,
-                  (tag::ADD_SERVER, Event::Press) => {
-                     if let Some(picker) = &mut edit.picker {
-                        picker.open();
-                     }
-                  },
+                  (tag::ADD_SERVER, Event::Press) => edit.open_picker(),
+                  (tag::BACK, Event::Press) => edit.close_picker(),
+                  (tag::FIND_SERVER, Event::Input(text)) => edit.picker.find(&text),
                   (tag::FOUND.., Event::Press) => {
-                     if let Some(picker) = &mut edit.picker
-                        && let Ok(index) = usize::try_from(tag - tag::FOUND)
-                     {
-                        edit.adding = picker.pick(index).or(edit.adding);
-                     }
-                  },
-                  (tag::ADD_MINUTES, Event::Input(text)) => edit.add_limit = text,
-                  (tag::FIND_SERVER, Event::Input(text)) => {
-                     if let Some(picker) = &mut edit.picker {
-                        picker.find(&text);
+                     if let Ok(index) = usize::try_from(tag - tag::FOUND) {
+                        edit.pick(index);
                      }
                   },
                   (tag, event) => {
-                     let Some((index, field)) = row_field(tag) else {
+                     let Some((id, field)) = row_field(tag) else {
                         return;
                      };
-                     let Some(row) = edit.rows.get_mut(index) else {
+                     if matches!((field, &event), (2, Event::Press)) {
+                        edit.remove_row(id);
+                        return;
+                     }
+                     let Some(row) = edit.rows.iter_mut().find(|row| row.id == id) else {
                         return;
                      };
                      match (field, event) {
                         (0, Event::Input(text)) => row.limit = text,
                         (1, Event::Input(text)) => row.extra = text,
-                        (2, Event::Toggled(on)) => row.remove = on,
                         _ => {},
                      }
                   },

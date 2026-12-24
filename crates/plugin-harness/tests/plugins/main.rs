@@ -91,6 +91,7 @@ mod send_and_forget;
 mod send_timestamps;
 mod server_info;
 mod server_list_indicators;
+mod server_time_limit;
 mod session_notifier;
 mod shortcut_screenshare;
 mod show_me_your_name;
