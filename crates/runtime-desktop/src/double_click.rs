@@ -418,6 +418,8 @@ pub mod pane {
       UiRefusal,
    };
    use phoenix_sigs::locate::chat::PaneCommands;
+   #[cfg(x86_desktop)]
+   use phoenix_sigs::locate::reveal::MessageReveal;
 
    /// `WeakEntity<ChatPaneView>`: its id, ref counts and type.
    type Handle = [u8; HANDLE];
@@ -436,6 +438,8 @@ pub mod pane {
       unsafe extern "C" fn(*const Handle, *const *mut u8, *const u64, *const c_void) -> usize;
 
    static COMMANDS: OnceLock<PaneCommands> = OnceLock::new();
+   #[cfg(x86_desktop)]
+   static REVEAL: OnceLock<MessageReveal> = OnceLock::new();
    /// The pane each drawn channel is in.
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    static SHOWN: LazyLock<Mutex<HashMap<u64, Handle>>> =
@@ -475,6 +479,13 @@ pub mod pane {
             let _ = COMMANDS.set(found);
          },
          Err(err) => log::warn!("double click: {err}, replies and edits open the menu"),
+      }
+      #[cfg(x86_desktop)]
+      match crate::located::MESSAGE_REVEAL.get(ix) {
+         Ok(found) => {
+            let _ = REVEAL.set(found);
+         },
+         Err(err) => log::warn!("start gesture: {err}, the chat stays where it is scrolled"),
       }
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
       match crate::located::RECORD_VOICE.get(ix) {
@@ -627,6 +638,11 @@ pub mod pane {
             };
             if !run(item, message, window, app) {
                log::warn!("start gesture: {message} has no pane any more");
+               return;
+            }
+            #[cfg(x86_desktop)]
+            if reveal(message, app) == Some(true) {
+               crate::accessories::invalidate_discord_windows();
             }
          },
          #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -637,6 +653,51 @@ pub mod pane {
             };
             call(handler, &pane, channel, window, app);
          },
+      }
+   }
+
+   /// Has the pane that drew `message` scroll to it, no further than it takes.
+   /// Whether it will, `None` when the pane no longer has the message.
+   #[cfg(x86_desktop)]
+   fn reveal(message: u64, app: *mut u8) -> Option<bool> {
+      type GetFn = unsafe extern "C" fn(*const u8, u32, u32) -> *const u8;
+      type RevealFn = unsafe extern "C" fn(*const u8, usize) -> bool;
+
+      let found = REVEAL.get()?;
+      let handle = PANES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .get(&message)
+         .copied()?;
+      // SAFETY: `app` is the live App of the input dispatch, which has
+      // returned every entity to its map, and each entity is checked to still
+      // be in it. The pane holds the model, the model its rows and its list,
+      // and nothing in between lets go of them.
+      unsafe {
+         let get = std::mem::transmute::<usize, GetFn>(found.entity_map_get);
+         let reveal = std::mem::transmute::<usize, RevealFn>(found.reveal);
+         let entity = |id: *const u8| {
+            let id = id.cast::<[u32; 2]>().read_unaligned();
+            if id[0] == 0 || !crate::redraw::is_entity_live(app.cast(), id.as_ptr().cast()) {
+               return None;
+            }
+            let data = get(app.add(found.app_entities), id[0], id[1]);
+            (!data.is_null()).then_some(data)
+         };
+         let model = entity(entity(handle.as_ptr())?.add(found.model))?;
+         let list = model.add(found.list);
+         if list.cast::<*const u8>().read().is_null() {
+            return None;
+         }
+         let rows = model.add(found.rows).cast::<*const *const u8>().read();
+         let len = model.add(found.rows + size_of::<usize>()).cast::<usize>().read();
+         if rows.is_null() {
+            return None;
+         }
+         let row = std::slice::from_raw_parts(rows, len)
+            .iter()
+            .position(|row| row.add(found.id).cast::<u64>().read() == message)?;
+         Some(reveal(list, row))
       }
    }
 
