@@ -34,6 +34,7 @@ use sunbird::plugin::{
       defer,
       local_offset,
       now,
+      running_on,
       sleep,
    },
    json::Value as Json,
@@ -56,6 +57,7 @@ use sunbird::plugin::{
    types::{
       Icon,
       Place,
+      Platform,
    },
    ui::{
       Action,
@@ -117,6 +119,10 @@ const CROSS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 
 const GRACE_MS: u64 = 5000;
 /// How long Discord gets to leave a blocked server before it's asked again.
 const LEAVE_MS: u64 = 3000;
+/// How often the open server is looked at while one is blocked, so opening it
+/// goes back out right away. Phones take longer to look, so they keep to once a
+/// second.
+const WATCH_MS: u64 = 200;
 /// A gap between ticks longer than this is sleep or a stall, and isn't counted.
 const LONGEST_TICK_MS: u64 = 5000;
 
@@ -523,6 +529,8 @@ struct State {
    no_timer:  bool,
    menu:      Option<Action>,
    hook:      Option<SendHook>,
+   /// The server open at the last tick.
+   inside:    Option<u64>,
    /// When the plugin last left a blocked server.
    left:      u64,
    /// A block notice is up, or was closed at this time.
@@ -810,6 +818,11 @@ fn tick(state: &mut State, place: &Place) -> Tick {
    }
 
    let guild = place.guild;
+   if state.inside != guild {
+      // Opened just now, so a blocked one is left without a wait.
+      state.inside = guild;
+      state.left = 0;
+   }
    show_timer(state, guild);
    let Some(guild) = guild.filter(|&guild| state.config.limit(guild).is_some()) else {
       state.carry = 0;
@@ -853,8 +866,18 @@ fn tick(state: &mut State, place: &Place) -> Tick {
    }
 }
 
-/// Goes to Direct Messages, out of the server.
+/// Goes to Direct Messages, out of the server, unless it just did.
 fn leave() {
+   let due = STATE.with_borrow_mut(|state| {
+      let due = now().saturating_sub(state.left) >= LEAVE_MS;
+      if due {
+         state.left = now();
+      }
+      due
+   });
+   if !due {
+      return;
+   }
    if let Err(err) = open_url("discord://-/channels/@me") {
       write(Level::Info, &format!("can't leave the server: {}", err.name()));
    }
@@ -863,16 +886,6 @@ fn leave() {
 /// The block notice, which comes back a few seconds after it is closed for as
 /// long as the server stays open.
 async fn notice(guild: u64) {
-   let due = STATE.with_borrow_mut(|state| {
-      let due = now().saturating_sub(state.left) >= LEAVE_MS;
-      if due {
-         state.left = now();
-      }
-      due
-   });
-   if due {
-      leave();
-   }
    let show = STATE.with_borrow_mut(|state| {
       let due = !state.noticing && now().saturating_sub(state.dismissed) >= GRACE_MS;
       state.noticing |= due;
@@ -934,6 +947,7 @@ async fn run() {
    }
 
    STATE.with_borrow_mut(|state| state.last = now());
+   let phone = matches!(running_on(), Platform::Android | Platform::Ios);
    loop {
       let place = current_place();
       match STATE.with_borrow_mut(|state| tick(state, &place)) {
@@ -941,12 +955,15 @@ async fn run() {
          Tick::Warn(text) => toast(text),
          // On its own, so time on other servers counts while it is up.
          Tick::Block(guild) => {
+            leave();
             if !STATE.with_borrow(|state| state.noticing) {
                defer(tag::NOTICE, guild);
             }
          },
       }
-      let wait = 1000 - now() % 1000;
+      let watching = !phone && STATE.with_borrow(any_blocked);
+      let every = if watching { WATCH_MS } else { 1000 };
+      let wait = every - now() % every;
       sleep(u32::try_from(wait).unwrap_or(1000).max(50)).await;
    }
 }
@@ -1598,7 +1615,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.4.1",
+   version: "1.4.2",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
