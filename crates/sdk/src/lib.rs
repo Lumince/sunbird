@@ -491,10 +491,6 @@ names! {
       MessageContentMarkup = "message-content-markup",
       /// After a message's timestamp, on phones. Desktop draws it under the content.
       MessageHeader = "message-header",
-      /// The tooltip of the icon on a timed out author, on Desktop. The id is the message's, and
-      /// the pieces' text replaces Discord's. Hosts from before it refuse it as
-      /// `not-found-in-this-build`.
-      TimeoutTooltip = "timeout-tooltip",
       /// A small mark on a message, like an icon that tells its state. Desktop draws it after
       /// the author's name, and on a message that shows no name left of its time while the
       /// pointer is over the message, so it takes no line. Only the first mark's first icon fits
@@ -503,6 +499,10 @@ names! {
       /// Phones draw it after the timestamp, and on a message that shows none beside its text.
       /// The id is the message's. Hosts from before it refuse it as `not-found-in-this-build`.
       MessageMark = "message-mark",
+      /// The tooltip of the icon on a timed out author, on Desktop. The id is the message's, and
+      /// the pieces' text replaces Discord's. Hosts from before it refuse it as
+      /// `not-found-in-this-build`.
+      TimeoutTooltip = "timeout-tooltip",
       /// A message's body text, on Desktop. The id is the message's. Pieces are not drawn: the
       /// tint mixes into the text's own color with its alpha as the share, and the author's name
       /// keeps its color. Up to two color-only pieces supply further gradient stops, each

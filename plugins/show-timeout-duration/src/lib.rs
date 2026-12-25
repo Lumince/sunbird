@@ -184,7 +184,10 @@ fn remember_member(
    else {
       return;
    };
-   let key = (guild.or(member.guild_id).unwrap_or(0), user);
+   let Some(guild) = guild.or(member.guild_id) else {
+      return;
+   };
+   let key = (guild, user);
    if from_gateway {
       state.told.insert(key);
    } else if state.told.contains(&key) {
@@ -204,14 +207,21 @@ fn remember_message(id: u64, message: &Message, from_gateway: bool) {
       return;
    };
    STATE.with_borrow_mut(|state| {
+      let prev = state.authors.get(&id);
+      let channel = message.channel_id.or_else(|| prev.and_then(|a| a.channel));
+      let guild = message.guild_id.or_else(|| prev.and_then(|a| a.guild));
+      let name = author
+         .username
+         .clone()
+         .or_else(|| prev.and_then(|a| a.name.clone()));
       state.authors.insert(id, Author {
          user,
-         name: author.username.clone(),
-         channel: message.channel_id,
-         guild: message.guild_id,
+         name,
+         channel,
+         guild,
       });
       if let Some(member) = &message.member {
-         remember_member(state, member, message.guild_id, Some(user), from_gateway);
+         remember_member(state, member, guild, Some(user), from_gateway);
       }
    });
 }
@@ -366,7 +376,7 @@ struct ShowTimeoutDuration;
    grants: [gateway],
    description: "Shows how much longer a timeout lasts when hovering its icon",
    version: "0.3.0",
-   min_sunbird: "2026.12.20.1851",
+   min_sunbird: "2026.12.24.1500",
    author: "hakuxyz, port of Valenced \"Show Timeout Duration\" by Palm",
 )]
 impl Plugin for ShowTimeoutDuration {
@@ -465,6 +475,10 @@ impl Plugin for ShowTimeoutDuration {
       }
       if read_cache(id).await {
          redraw(Some(id));
+      } else {
+         STATE.with_borrow_mut(|state| {
+            state.read.remove(&id);
+         });
       }
    }
 }
