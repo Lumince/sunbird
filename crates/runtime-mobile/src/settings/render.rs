@@ -319,6 +319,7 @@ impl Settings {
             Press::Submit(Field::Repository | Field::Setting(..) | Field::ThemeParam(..))
             | Press::SaveCode(_)
             | Press::Reload(_)
+            | Press::ReloadAll
             | Press::ApplyUpdate
             | Press::Listed(_)
             | Press::RepoListed(..)
@@ -341,7 +342,10 @@ impl Settings {
             self.open_page(PageKind::Themes)
          },
          Job::Press(Press::OpenMain) => self.open_page(PageKind::Main),
-         Job::Press(Press::OpenPlugins) => self.open_page(PageKind::Plugins),
+         Job::Press(Press::OpenPlugins) => {
+            self.install_status = None;
+            self.open_page(PageKind::Plugins)
+         },
          Job::Press(Press::OpenImport(page)) => self.open_page(PageKind::Import(page)),
          Job::Press(Press::OpenUpdater) => self.open_page(PageKind::Updater),
          Job::Press(Press::OpenConsole) => {
@@ -406,7 +410,7 @@ impl Settings {
    fn render(&self, kind: PageKind) -> (String, Vec<Tree>) {
       match kind {
          PageKind::Main => ("General".to_owned(), main_sections(&self.plugins)),
-         PageKind::Plugins => ("Plugins".to_owned(), plugins_sections(&self.plugins)),
+         PageKind::Plugins => ("Plugins".to_owned(), plugins_sections(self.install_status.as_ref(), &self.plugins)),
          PageKind::Import(page) => {
             let status = match page {
                Import::Theme => &self.theme_status,

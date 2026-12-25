@@ -99,8 +99,43 @@ pub fn main_sections(plugins: &[PluginInfo]) -> Vec<Tree> {
    ]
 }
 
-pub fn plugins_sections(plugins: &[PluginInfo]) -> Vec<Tree> {
-   let mut sections = vec![search_section(Search::Plugins)];
+/// Half a row's button to press, drawn as a settings group of its own.
+fn tile(title: &str, icon: &str, press: Press) -> Tree {
+   let mut group = Tree::from_template(&templates().group);
+   group.kids.push(button_row(title, icon, Some(press), false));
+   grow(group)
+}
+
+/// What Desktop's plugins page has beside its search box.
+fn plugin_tools() -> Tree {
+   column(6.0, vec![
+      section("", vec![
+         button_row(
+            "Install from URL",
+            ICON_LINK,
+            Some(Press::OpenImport(Import::Plugin)),
+            true,
+         ),
+         button_row("Install from file", ICON_FILE, Some(Press::PickFile), false),
+         button_row(
+            "Reload all plugins",
+            ICON_RELOAD,
+            Some(Press::ReloadAll),
+            false,
+         ),
+      ]),
+      row(6.0, vec![
+         tile("Import list", ICON_FILE, Press::ImportList),
+         tile("Copy list", ICON_EXPORT, Press::ExportList),
+      ]),
+   ])
+}
+
+pub fn plugins_sections(status: Option<&(String, i64)>, plugins: &[PluginInfo]) -> Vec<Tree> {
+   let mut sections = vec![plugin_tools(), search_section(Search::Plugins)];
+   if let Some((message, color)) = status {
+      sections.push(line(message, *color));
+   }
    sections.extend(
       plugins
          .iter()
@@ -686,11 +721,6 @@ fn debug_section() -> Tree {
 }
 
 fn install_controls(repositories: usize) -> Tree {
-   let list_button = |title, icon, press| {
-      let mut group = Tree::from_template(&templates().group);
-      group.kids.push(button_row(title, icon, Some(press), false));
-      grow(group)
-   };
    column(6.0, vec![
       section("", vec![
          button_row(
@@ -713,8 +743,8 @@ fn install_controls(repositories: usize) -> Tree {
          ),
       ]),
       row(6.0, vec![
-         list_button("Copy list", ICON_EXPORT, Press::ExportList),
-         list_button("Import list", ICON_FILE, Press::ImportList),
+         tile("Copy list", ICON_EXPORT, Press::ExportList),
+         tile("Import list", ICON_FILE, Press::ImportList),
       ]),
    ])
 }

@@ -125,6 +125,7 @@ enum Press {
    RefetchRepos,
    Toggle(usize),
    Reload(usize),
+   ReloadAll,
    Uninstall(usize),
    /// A plugin's switch or button, by its index in [`PluginInfo::settings`].
    Setting(usize, usize),

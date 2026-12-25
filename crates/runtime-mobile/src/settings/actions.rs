@@ -220,6 +220,10 @@ fn press(pressed: Press) {
             phoenix_runtime::reload(&plugin.name);
          }
       },
+      Press::ReloadAll => {
+         phoenix_runtime::reload_all();
+         phoenix_runtime::toast("Reloaded every plugin that is on");
+      },
       Press::Uninstall(index) => {
          if let Some(plugin) = plugin(index) {
             match phoenix_runtime::uninstall(&plugin.name) {
