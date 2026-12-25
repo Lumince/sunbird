@@ -1,7 +1,5 @@
 // based on vencord's AddAttachments by lumap
 // https://github.com/Vendicated/Vencord/tree/main/src/plugins/addAttachments
-// plugins can't open a file picker so the menu row types /attach and discord's
-// own picker does the rest
 
 use std::{
    cell::RefCell,
@@ -9,17 +7,7 @@ use std::{
 };
 
 use sunbird::plugin::{
-   commands::{
-      Command,
-      CommandOption,
-      CommandShape,
-      File,
-      Invocation,
-      OptionKind,
-      OptionValue,
-      Outcome,
-      declare_command,
-   },
+   commands::File,
    discord::get,
    discord_write::{
       Write,
@@ -30,53 +18,40 @@ use sunbird::plugin::{
       Message,
       MessageFlags,
    },
-   host::{
-      current_user,
-      now,
-   },
+   host::current_user,
    http::{
       Method as HttpMethod,
       Request as HttpRequest,
       fetch,
    },
    json::Value,
-   types::{
-      Icon,
-      Place,
-   },
+   types::Icon,
    ui::{
       Action,
       Choice,
       MessageAction,
       add_message_action,
-      insert_composer,
+      pick_file,
       toast,
    },
 };
 
 // discord caps a message at 10 files
 const MAX: usize = 10;
-// so you don't come back from afk and add stuff to some old message you forgot
-// about
-const PICK_TTL: u64 = 5 * 60 * 1000;
-
 #[derive(Clone, Copy, sunbird_sdk::Tag)]
 enum Hook {
    Pick,
-   Attach,
 }
 
 #[derive(Clone, Copy)]
 struct Target {
    channel: u64,
    message: u64,
-   at:      u64,
 }
 
 thread_local! {
-   // dropping these takes the row and the command back out
-   static HELD: RefCell<Option<(Action, Command)>> = const { RefCell::new(None) };
-   static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
+   // dropping this takes the row back out
+   static HELD: RefCell<Option<Action>> = const { RefCell::new(None) };
    // one upload per message at a time, two at once would each patch from the
    // same old list and the second one would wipe out the first file
    static BUSY: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
@@ -243,9 +218,8 @@ struct AddAttachments;
    tags: Hook,
    grants: [discord_write, http],
    description: "Adds attachments to messages you already sent",
-   version: "1.0.0",
-   // phones send /attach as typed text without a picker so it can't work there yet
-   platform: "desktop",
+   version: "1.1.0",
+   min_sunbird: "2026.12.25.0231",
    author: "proimpacts",
 )]
 impl Plugin for AddAttachments {
@@ -261,23 +235,7 @@ impl Plugin for AddAttachments {
          children:    vec![],
       })
       .map_err(|e| e.name().to_owned())?;
-      // one file option, desktop opens a picker per option and cancelling any
-      // of them kills the command
-      let command = declare_command(
-         Hook::Attach.into(),
-         "attach",
-         "Adds a file to the message you picked with Add Attachments",
-         None,
-         &CommandShape::Options(vec![CommandOption {
-            name: "file".to_owned(),
-            description: "The file to add".to_owned(),
-            kind: OptionKind::Attachment,
-            required: true,
-            ..Default::default()
-         }]),
-      )
-      .map_err(|e| format!("{e:?}"))?;
-      HELD.set(Some((action, command)));
+      HELD.set(Some(action));
       Ok(())
    }
 
@@ -290,54 +248,28 @@ impl Plugin for AddAttachments {
          toast("Couldn't tell which message that was");
          return;
       };
-      TARGET.set(Some(Target {
+      let target = Target {
          channel,
          message: id,
-         at: now(),
-      }));
-      if let Err(err) = insert_composer("/attach ") {
-         TARGET.take();
-         toast(&format!("Couldn't type /attach: {}", err.name()));
+      };
+      if !BUSY.with_borrow_mut(|busy| busy.insert(id)) {
+         toast("Still adding the last file to that message");
          return;
       }
-      toast("Press Enter to pick a file");
-   }
-
-   // desktop answers the command before the picker even opens so replies get
-   // lost, toasts it is
-   async fn invoked(_tag: Hook, invocation: Invocation, place: Place) -> Outcome {
-      let target = TARGET
-         .with_borrow(|t| *t)
-         .filter(|t| now().saturating_sub(t.at) < PICK_TTL);
-      let Some(target) = target else {
-         toast("Pick a message first with Add Attachments");
-         return Outcome::None;
+      let result = match pick_file().await {
+         Ok(Some(file)) => {
+            toast(&format!("Uploading {}...", file.filename));
+            attach(target, &[file]).await.map(|()| true)
+         },
+         // closed the picker
+         Ok(None) => Ok(false),
+         Err(why) => Err(why),
       };
-      if place.channel.is_some_and(|c| c != target.channel) {
-         toast("Run /attach in the same channel as the message");
-         return Outcome::None;
-      }
-      let files: Vec<File> = invocation
-         .arguments
-         .into_iter()
-         .filter_map(|a| {
-            match a.value {
-               OptionValue::Attachment(f) => Some(f),
-               _ => None,
-            }
-         })
-         .collect();
-      if !BUSY.with_borrow_mut(|busy| busy.insert(target.message)) {
-         toast("Still adding the last file to that message");
-         return Outcome::None;
-      }
-      toast("Uploading...");
-      let result = attach(target, &files).await;
-      BUSY.with_borrow_mut(|busy| busy.remove(&target.message));
+      BUSY.with_borrow_mut(|busy| busy.remove(&id));
       match result {
-         Ok(()) => toast("Attachment added"),
+         Ok(true) => toast("Attachment added"),
+         Ok(false) => {},
          Err(why) => toast(&format!("Couldn't add it: {why}")),
       }
-      Outcome::None
    }
 }

@@ -10,23 +10,23 @@ scenario!(shows_only_on_my_own_messages, |app| {
    assert!(!row.shown_on(&Message::new(901)));
 });
 
-scenario!(types_attach_for_the_picker, |app| {
-   app.action()
-      .press(&Message::new(900).in_channel(500).by(app.me()));
-   assert_eq!(app.toasts(), ["Press Enter to pick a file"]);
-});
+scenario!(does_nothing_when_no_file_is_picked, |app| {
+   let mine = Message::new(900).in_channel(500).by(app.me());
+   app.action().press(&mine);
+   assert!(app.toasts().is_empty());
 
-scenario!(asks_for_a_message_first, |app| {
-   let _ = app.command_with_file("attach", "file", "cat.png", b"png");
-   assert_eq!(app.toasts(), ["Pick a message first with Add Attachments"]);
+   // The closed picker leaves the message free for another try.
+   app.pick_file("cat.png", b"png");
+   app.action().press(&mine);
+   assert_eq!(app.toasts()[0], "Uploading cat.png...");
 });
 
 scenario!(says_when_the_upload_fails, |app| {
+   app.pick_file("cat.png", b"png");
    app.action()
       .press(&Message::new(900).in_channel(500).by(app.me()));
-   let _ = app.command_with_file("attach", "file", "cat.png", b"png");
    let toasts = app.toasts();
-   assert_eq!(toasts[..2], ["Press Enter to pick a file", "Uploading..."]);
+   assert_eq!(toasts[0], "Uploading cat.png...");
    assert!(
       toasts
          .last()
