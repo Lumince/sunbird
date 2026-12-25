@@ -911,7 +911,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
                .catalog_installed = installed;
          },
          Action::OpenPlugin(name) => plugin_page::open(&name, window, app),
-         Action::ReloadAll => phoenix_runtime::reload_all(),
+         Action::ReloadAll => phoenix_runtime::reload_all_soon(|| {}),
          Action::SetAllPlugins(on) => set_all_plugins(on),
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
          Action::JoinServer => {

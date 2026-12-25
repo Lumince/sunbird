@@ -240,8 +240,9 @@ fn press(pressed: Press) {
          }
       },
       Press::ReloadAll => {
-         phoenix_runtime::reload_all();
-         phoenix_runtime::toast("Reloaded every plugin that is on");
+         phoenix_runtime::reload_all_soon(|| {
+            phoenix_runtime::toast("Reloaded every plugin that is on");
+         });
       },
       Press::Uninstall(index) => {
          if let Some(plugin) = plugin(index) {

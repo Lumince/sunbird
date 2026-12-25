@@ -25,8 +25,9 @@ scenario!(asks_for_a_restart_only_when_turned_on_later, |app| {
    assert_eq!(asked(app), 2);
 });
 
-scenario!(asks_for_a_restart_after_a_reload, |app| {
+// A reload would lose who is on what, which Discord sends as it signs in.
+scenario!(keeps_running_when_every_plugin_is_reloaded, |app| {
    assert_eq!(asked(app), 1);
    phoenix_runtime::reload_all();
-   assert_eq!(asked(app), 2);
+   assert_eq!(asked(app), 1);
 });

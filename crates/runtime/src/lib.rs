@@ -1358,11 +1358,27 @@ pub fn reload(name: &str) {
    }
 }
 
-/// Reloads every currently enabled plugin.
+/// [`reload_all`] on a thread of its own, since compiling every plugin again
+/// takes seconds, then `done`. Does nothing while such a reload runs.
+pub fn reload_all_soon(done: impl FnOnce() + Send + 'static) {
+   static RUNNING: AtomicBool = AtomicBool::new(false);
+   if RUNNING.swap(true, Ordering::AcqRel) {
+      return;
+   }
+   std::thread::spawn(move || {
+      reload_all();
+      RUNNING.store(false, Ordering::Release);
+      refresh_settings();
+      done();
+   });
+}
+
+/// Reloads every currently enabled plugin, but for those that hold what
+/// Discord sent as it signed in, which only a restart would bring back.
 pub fn reload_all() {
    let names = plugins()
       .into_iter()
-      .filter(|plugin| plugin.state.is_on())
+      .filter(|plugin| plugin.state.is_on() && !plugin.header.restart_on)
       .map(|plugin| plugin.name)
       .collect::<Vec<_>>();
    for name in names {

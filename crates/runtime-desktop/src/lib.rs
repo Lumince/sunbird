@@ -2018,7 +2018,7 @@ impl Platform for Desktop {
       phoenix_ui_desktop::start_tray(phoenix_ui_desktop::TrayConfig {
          devtools_url:     Arc::new(start_shell),
          plugins_dir:      state.plugins_dir(),
-         on_reload_all:    Some(Arc::new(phoenix_runtime::reload_all)),
+         on_reload_all:    Some(Arc::new(|| phoenix_runtime::reload_all_soon(|| {}))),
          on_check_updates: Some(Arc::new(phoenix_runtime::update::check_now)),
          on_safe_restart:  Some(Arc::new(safe_mode::restart_without_plugins)),
          show_icon:        config::load().tray_icon,
