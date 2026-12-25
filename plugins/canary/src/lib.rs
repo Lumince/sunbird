@@ -72,7 +72,6 @@ const DECORATIONS: [Decoration; 11] = [
    Decoration::ServerTooltip,
    Decoration::TimeoutTooltip,
    Decoration::ComposerCount,
-   Decoration::TimeoutTooltip,
 ];
 
 /// Tags below this are an index into [`DECORATIONS`], and from it on into
