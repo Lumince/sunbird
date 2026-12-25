@@ -92,6 +92,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`translate`](plugins/translate) | Translates messages from the message menu, or every message in selected channels, using Kagi or Google |
 | [`unsuppress-embeds`](plugins/unsuppress-embeds) | Suppresses or unsuppresses embeds on messages from the message menu |
 | [`view-raw`](plugins/view-raw) | Opens a message's raw text and JSON in a viewer |
+| [`xs-overlay`](plugins/xs-overlay) | Shows Discord's notifications in VR through [XSOverlay](https://store.steampowered.com/app/1173510/XSOverlay/), going by your notification settings, mutes and status. Its sound, volume and which chats it covers are in its settings (Desktop, off by default). A port of Vencord's plugin. |
 
 **People and servers**
 

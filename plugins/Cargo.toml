@@ -133,6 +133,7 @@ members  = [
   "voice-message-button",
   "who-reacted",
   "window-size-fix",
+  "xs-overlay",
 ]
 resolver = "3"
 

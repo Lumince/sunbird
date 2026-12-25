@@ -1304,6 +1304,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xs-overlay"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"

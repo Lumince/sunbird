@@ -128,3 +128,4 @@ mod voice_message_button;
 mod volume_booster;
 mod who_reacted;
 mod window_size_fix;
+mod xs_overlay;
