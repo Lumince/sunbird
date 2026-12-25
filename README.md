@@ -164,6 +164,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`gif-provider-switcher`](plugins/gif-provider-switcher) | Searches GIFs on Tenor, Giphy, or Klipy |
 | [`keyword-notify`](plugins/keyword-notify) | Notifies you when someone says one of your keywords or regexes in the servers you pick |
 | [`message-logger`](plugins/message-logger) | Keeps deleted messages and edit history |
+| [`oneko`](plugins/oneko) | A cat that chases your pointer around Discord and naps when you stop (Desktop, off by default). The cat is [oneko.js](https://github.com/adryd325/oneko.js) by adryd |
 | [`permissions-viewer`](plugins/permissions-viewer) | View the permissions a user or channel has, and the roles of a server |
 | [`platform-indicators`](plugins/platform-indicators) | Shows which devices people are online from: desktop, mobile, web or console |
 | [`relationship-notifier`](plugins/relationship-notifier) | Notifies you when you lose a friend, a friend request, a server or a group |

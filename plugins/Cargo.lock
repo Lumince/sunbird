@@ -684,6 +684,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneko"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "open-in-app"
 version = "1.0.0"
 dependencies = [
