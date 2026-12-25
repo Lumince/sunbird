@@ -80,6 +80,10 @@ interface stores {
    /// Message `id` as Discord last drew it in chat, which holds messages the cache never stored,
    /// else as the cache holds it. Desktop keeps drawn messages while a plugin decorates them.
    find-message: async func(id: snowflake) -> option<message>;
+   /// Whether Discord alerted the account in front to new message `id`, with a sound, a desktop
+   /// notification or a flash, going by its notification settings, mutes and status. It decides
+   /// just after the message's event. `none` where that can't be told. Windows and Linux x86-64 only.
+   message-alerted: func(id: snowflake) -> option<bool>;
    /// Only the copy Desktop last drew, without a cache search when it hasn't drawn one.
    drawn-message: func(id: snowflake) -> option<message>;
    /// The messages among `ids` that the cache of any account on this device holds, signed in or

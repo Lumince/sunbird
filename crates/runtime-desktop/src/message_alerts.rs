@@ -4,13 +4,18 @@
 //!
 //! The detour answers for a held message what Discord writes for one that
 //! doesn't alert, so everything after it, like the unread badge, stays as it
-//! is.
+//! is. It also keeps what Discord decided for the last messages, which plugins
+//! can ask for.
 
 use std::{
-   collections::HashSet,
+   collections::{
+      HashSet,
+      VecDeque,
+   },
    ffi::c_void,
    sync::{
       LazyLock,
+      Mutex,
       OnceLock,
       PoisonError,
       RwLock,
@@ -35,6 +40,10 @@ static ALERT: OnceLock<AlertFn> = OnceLock::new();
 static READY: AtomicBool = AtomicBool::new(false);
 /// The held messages' ids.
 static SILENT: LazyLock<RwLock<HashSet<u64>>> = LazyLock::new(RwLock::default);
+
+/// The last messages Discord decided on, and whether each alerted.
+static DECIDED: Mutex<VecDeque<(u64, bool)>> = Mutex::new(VecDeque::new());
+const DECIDED_KEPT: usize = 256;
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let func = match crate::located::get("message_alert::message_alert", || {
@@ -74,6 +83,26 @@ pub fn silence(held: impl IntoIterator<Item = u64>) {
    silent.extend(held);
 }
 
+/// Whether new message `message` alerted. Discord decides on a message each
+/// time it might alert, and one that never came to that didn't.
+pub fn alerted(message: u64) -> Option<bool> {
+   ready().then(|| {
+      DECIDED
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .iter()
+         .any(|&(decided, alerted)| decided == message && alerted)
+   })
+}
+
+fn decided(message: u64, alerted: bool) {
+   let mut decided = DECIDED.lock().unwrap_or_else(PoisonError::into_inner);
+   if decided.len() == DECIDED_KEPT {
+      decided.pop_front();
+   }
+   decided.push_back((message, alerted));
+}
+
 fn silent(message: u64) -> bool {
    SILENT
       .read()
@@ -100,7 +129,18 @@ unsafe extern "C" fn alert_detour(
       return out;
    }
    // SAFETY: forwards Discord's own arguments.
-   unsafe { ALERT.wait()(out, client, channel, message, settings, away) }
+   let out = unsafe { ALERT.wait()(out, client, channel, message, settings, away) };
+   if !out.is_null() {
+      // SAFETY: the return slot Discord just wrote.
+      let (sound, flags) = unsafe {
+         (
+            out.cast::<u64>().read_unaligned(),
+            out.add(FLAGS).cast::<u32>().read_unaligned(),
+         )
+      };
+      decided(message, sound != 0 || flags != 0);
+   }
+   out
 }
 
 #[cfg(test)]

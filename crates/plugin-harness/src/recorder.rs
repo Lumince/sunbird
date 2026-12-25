@@ -33,6 +33,7 @@ use std::{
 
 use phoenix_hook::image::Image;
 use phoenix_runtime::{
+   overlay::Notice as OverlayNotice,
    BannerPicture,
    ButtonSpec,
    ChoiceSpec,
@@ -147,6 +148,10 @@ struct State {
    draft:    String,
    /// The banners the plugins showed, as title and body.
    banners:  Vec<(String, String)>,
+   /// What the plugins showed in VR, as title and content.
+   overlaid: Vec<(String, String)>,
+   /// Messages Discord does not alert to, where it does to every other.
+   quiet:    Vec<u64>,
    /// The themes and fonts the plugins have on.
    looks:    Vec<(u64, Look)>,
    sounds:   Vec<(u64, String, SoundSource)>,
@@ -354,6 +359,8 @@ impl Recorder {
             composed: Vec::new(),
             draft:    String::new(),
             banners:  Vec::new(),
+            overlaid: Vec::new(),
+            quiet:    Vec::new(),
             looks:    Vec::new(),
             favorite_emojis: Vec::new(),
             sounds:   Vec::new(),
@@ -608,6 +615,14 @@ impl Recorder {
       self.with(|state| state.banners.clone())
    }
 
+   pub fn overlaid(&self) -> Vec<(String, String)> {
+      self.with(|state| state.overlaid.clone())
+   }
+
+   pub fn quiet(&self, message: u64) {
+      self.with(|state| state.quiet.push(message));
+   }
+
    pub fn recorders(&self) -> Vec<u64> {
       self.with(|state| state.recorders.clone())
    }
@@ -786,6 +801,25 @@ impl Platform for Recorder {
                }
             })
       })
+   }
+
+   fn message_alerted(&self, message: u64) -> Option<bool> {
+      self.with(|state| {
+         state
+            .host
+            .desktop()
+            .then(|| !state.quiet.contains(&message))
+      })
+   }
+
+   fn notify_overlay(&self, notice: &OverlayNotice, udp: bool) -> Result<(), String> {
+      record(format!("notify_overlay {:?} udp={udp}", notice.title));
+      self.with(|state| {
+         state
+            .overlaid
+            .push((notice.title.clone(), notice.content.clone()));
+      });
+      Ok(())
    }
 
    fn drawn_message(&self, id: u64) -> Option<Arc<str>> {

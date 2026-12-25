@@ -2385,6 +2385,17 @@ impl App {
       RECORDER.recorders()
    }
 
+   /// The notifications the plugin showed in VR, as title and content.
+   #[must_use]
+   pub fn overlaid(&self) -> Vec<(String, String)> {
+      RECORDER.overlaid()
+   }
+
+   /// Has Discord not alert to `message`, as it does to every other one.
+   pub fn quiet(&self, message: u64) {
+      RECORDER.quiet(message);
+   }
+
    /// The links the plugin opened in the browser.
    #[must_use]
    pub fn opened(&self) -> Vec<String> {

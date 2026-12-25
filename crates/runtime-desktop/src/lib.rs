@@ -1111,6 +1111,19 @@ impl Platform for Desktop {
       user_settings::set_switch(key, on)
    }
 
+   #[cfg(x86_desktop)]
+   fn message_alerted(&self, message: u64) -> Option<bool> {
+      message_alerts::alerted(message)
+   }
+
+   fn notify_overlay(
+      &self,
+      notice: &phoenix_runtime::overlay::Notice,
+      udp: bool,
+   ) -> Result<(), String> {
+      phoenix_runtime::overlay::send(notice, udp).map_err(|err| err.to_string())
+   }
+
    fn set_account_text(&self, key: &str, text: &str) -> Result<(), DiscordError> {
       user_settings::set_text(key, text)
    }

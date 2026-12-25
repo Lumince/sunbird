@@ -36,6 +36,27 @@ interface http {
    /// Fails before sending where the platform cannot disable automatic redirects.
    fetch-with-redirects: async func(request: request, hosts: list<string>) -> result<response, fetch-error>;
 
+   /// A notification for XSOverlay, which shows a PC's windows in VR.
+   record overlay-notice {
+      title: string,
+      /// Unity rich text, like `<b>`.
+      content: string,
+      /// A PNG or JPEG, else the overlay's own icon.
+      picture: option<list<u8>>,
+      seconds: f32,
+      height: f32,
+      /// From 0 to 1, as `volume` is.
+      opacity: f32,
+      volume: f32,
+      /// `default`, `warning`, `error`, a sound file's path, or empty for none.
+      sound: string,
+   }
+
+   /// Shows `notice` in the XSOverlay running on this computer, or in another overlay that takes
+   /// its notifications. `udp` sends it the way XSOverlay took them before it had a WebSocket, which
+   /// can't tell whether anything listens. Desktop only.
+   notify-overlay: async func(notice: overlay-notice, udp: bool) -> result<_, string>;
+
    /// Opens a web link in the system browser and retains the HTTP grant for link-only plugins.
    open-url: func(url: string) -> result<_, ui-error>;
 }

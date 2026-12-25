@@ -1564,6 +1564,17 @@ pub trait Platform: Sync {
       Err(DiscordError::NotOnThisPlatform)
    }
 
+   /// Whether Discord alerted the account to new message `message`.
+   fn message_alerted(&self, _message: u64) -> Option<bool> {
+      None
+   }
+
+   /// Shows `notice` in XSOverlay, or sends it there without an answer when
+   /// `udp`. Desktop only.
+   fn notify_overlay(&self, _notice: &crate::overlay::Notice, _udp: bool) -> Result<(), String> {
+      Err("not on this platform".to_owned())
+   }
+
    /// Sets the account's text setting `key` the same way. Desktop only.
    fn set_account_text(&self, _key: &str, _text: &str) -> Result<(), DiscordError> {
       Err(DiscordError::NotOnThisPlatform)

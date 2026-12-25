@@ -2499,6 +2499,10 @@ impl From<crate::store::Cell> for stores::Cell {
 }
 
 impl stores::Host for Guest {
+   fn message_alerted(&mut self, id: u64) -> Option<bool> {
+      crate::platform()?.message_alerted(id)
+   }
+
    fn drawn_message(&mut self, id: u64) -> Option<Resource<Entity>> {
       let drawn = crate::platform()?.drawn_message(id)?;
       let message = serde_json::from_str::<Json>(&drawn).ok()?;
@@ -2648,6 +2652,30 @@ impl<T: Send> http::HostWithStore<T> for HasSelf<Guest> {
       hosts: Vec<String>,
    ) -> Result<http::Response, http::FetchError> {
       Guest::plugin_fetch(accessor, request, Some(hosts)).await
+   }
+
+   async fn notify_overlay(
+      accessor: &Accessor<T, Self>,
+      notice: http::OverlayNotice,
+      udp: bool,
+   ) -> Result<(), String> {
+      let notice = crate::overlay::Notice {
+         title:   notice.title,
+         content: notice.content,
+         picture: notice.picture,
+         seconds: notice.seconds,
+         height:  notice.height,
+         opacity: notice.opacity,
+         volume:  notice.volume,
+         sound:   notice.sound,
+      };
+      off_thread(&owner(accessor), move || {
+         crate::platform()
+            .ok_or("the runtime has not started")?
+            .notify_overlay(&notice, udp)
+      })
+      .await
+      .ok_or("no thread")?
    }
 }
 

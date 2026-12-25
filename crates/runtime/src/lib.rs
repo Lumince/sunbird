@@ -62,6 +62,7 @@ pub mod markup;
 pub mod native;
 #[path = "../../sdk/src/native_scale.rs"]
 pub mod native_scale;
+pub mod overlay;
 pub mod pending_delete;
 pub mod permissions;
 mod platform;
