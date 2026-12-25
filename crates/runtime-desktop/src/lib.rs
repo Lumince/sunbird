@@ -161,6 +161,8 @@ mod timestamps;
 mod titlebar;
 mod toolbar;
 mod unread_badge;
+#[cfg(x86_desktop)]
+mod upload_click;
 mod user_link;
 mod user_panel;
 mod user_settings;
@@ -1586,6 +1588,7 @@ impl Platform for Desktop {
          Tweak::SpotifyEmbedVolume(value) => Hold::SpotifyEmbedVolume(value),
          Tweak::AnimateImages => Hold::AnimateImages,
          Tweak::LosslessImages => Hold::LosslessImages,
+         Tweak::UploadClick => Hold::UploadClick,
          Tweak::WindowFit => Hold::WindowFit,
          Tweak::LinksIn(app) => Hold::LinksIn(app),
          Tweak::SaveFiles => Hold::SaveFiles,

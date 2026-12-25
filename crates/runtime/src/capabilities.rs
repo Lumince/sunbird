@@ -146,6 +146,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::SpotifyEmbedVolume(_)
          | Tweak::AnimateImages
          | Tweak::LosslessImages
+         | Tweak::UploadClick
          | Tweak::YoutubeEmbedAds
          | Tweak::WindowFit
          | Tweak::LinksIn(_)
@@ -216,6 +217,7 @@ impl Tweak {
          | Self::SpotifyEmbedVolume(_)
          | Self::AnimateImages
          | Self::LosslessImages
+         | Self::UploadClick
          | Self::YoutubeEmbedAds
          | Self::YoutubeEmbedUnblock
             if !matches!(os, "windows" | "linux") || arch != "x86_64" =>
@@ -256,6 +258,7 @@ mod tests {
          Tweak::SpotifyEmbedVolume(10),
          Tweak::AnimateImages,
          Tweak::LosslessImages,
+         Tweak::UploadClick,
          Tweak::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock,
       ] {

@@ -342,6 +342,9 @@ pub enum Tweak {
    /// gives them. Reaches the next one that loads. x86-64 Windows and Linux
    /// only.
    LosslessImages,
+   /// A click on the message box's + button opens the file picker, and a right
+   /// click its menu. Windows and Linux x86-64 only.
+   UploadClick,
    /// A window that opens maximized, or reaches past the work area, is sized
    /// again once, as dragging it off and back does. Windows only.
    WindowFit,
@@ -508,6 +511,7 @@ impl FromStr for Tweak {
          "media-pip" => Self::MediaPip,
          "animate-images" => Self::AnimateImages,
          "lossless-images" => Self::LosslessImages,
+         "upload-click" => Self::UploadClick,
          "window-fit" => Self::WindowFit,
          "links-in-spotify" => Self::LinksIn(LinkApp::Spotify),
          "links-in-steam" => Self::LinksIn(LinkApp::Steam),

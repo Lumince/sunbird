@@ -430,6 +430,16 @@ pub fn pads_body() -> bool {
    PADS.load(Ordering::Acquire)
 }
 
+/// Whether a press on Discord's own elements is listened to, which finds them
+/// as they are laid out.
+fn listening() -> bool {
+   #[cfg(x86_desktop)]
+   if crate::upload_click::wanted() {
+      return true;
+   }
+   crate::edits::clicking()
+}
+
 /// Whether the body's padding wants the layout hook.
 fn padding() -> bool {
    crate::rail_row::held() && supported()
@@ -557,7 +567,7 @@ fn hooks(sheet: Option<&Sheet>) -> [(&'static Hook, bool); 8] {
    [
       (
          &layout::DIV,
-         sheet.is_some_and(lays_out) || inspecting() || crate::edits::clicking() || lens || row,
+         sheet.is_some_and(lays_out) || inspecting() || listening() || lens || row,
       ),
       // The request also reads the rem size, which painted `px` follow.
       (
@@ -869,7 +879,7 @@ impl Flushed {
          (None, None) => true,
          _ => false,
       };
-      let recording = inspecting() || crate::edits::clicking();
+      let recording = inspecting() || listening();
       let paints = (
          graying(),
          lensing(),

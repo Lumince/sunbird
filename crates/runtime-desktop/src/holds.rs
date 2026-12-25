@@ -112,6 +112,9 @@ pub enum Hold {
    AnimateImages,
    /// Photos load without loss ([`crate::image_quality`]).
    LosslessImages,
+   /// A click on the message box's + button opens the file picker, and a right
+   /// click its menu.
+   UploadClick,
    /// Discord's windows are sized again once when they open maximized or past
    /// the work area ([`crate::window_fit`]).
    WindowFit,
@@ -186,6 +189,7 @@ impl Hold {
          Self::SpotifyEmbedVolume(_) => "Spotify embed volume",
          Self::AnimateImages => "always animated images",
          Self::LosslessImages => "lossless images",
+         Self::UploadClick => "upload button",
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
@@ -347,6 +351,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::LosslessImages => crate::badges::hooked(),
       #[cfg(not(x86_desktop))]
       Hold::LosslessImages => false,
+      #[cfg(x86_desktop)]
+      Hold::UploadClick => crate::upload_click::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::UploadClick => false,
       Hold::WindowFit => cfg!(windows),
       Hold::LinksIn(_) | Hold::SaveFiles => crate::links::ready(),
    };
@@ -458,6 +466,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::SpotifyEmbedVolume(_)
          | Hold::AnimateImages
          | Hold::LosslessImages
+         | Hold::UploadClick
          | Hold::WindowFit
          | Hold::LinksIn(_)
          | Hold::SaveFiles
@@ -641,6 +650,8 @@ fn apply(held: &[Held]) {
    crate::animated_images::enable(held.iter().any(|entry| entry.hold == Hold::AnimateImages));
    #[cfg(x86_desktop)]
    crate::image_quality::enable(held.iter().any(|entry| entry.hold == Hold::LosslessImages));
+   #[cfg(x86_desktop)]
+   crate::upload_click::enable(held.iter().any(|entry| entry.hold == Hold::UploadClick));
    crate::window_fit::enable(held.iter().any(|entry| entry.hold == Hold::WindowFit));
    crate::links::set(
       held.iter().filter_map(|entry| {

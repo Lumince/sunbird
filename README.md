@@ -68,6 +68,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 
 | Plugin | What it does |
 |---|---|
+| [`better-upload-button`](plugins/better-upload-button) | Opens the file picker with one click on the message box's + button, and its menu with a right click (Desktop). A port of Vencord's plugin. |
 | [`bigger-stream-preview`](plugins/bigger-stream-preview) | Opens the preview of someone's stream full size from the menu on them (Desktop) |
 | [`clear-urls`](plugins/clear-urls) | Removes tracking parameters from links you send and receive |
 | [`clip-upload`](plugins/clip-upload) | Sends an MP4 of up to 25 MiB as a Discord clip with `/clip`, opening a file picker when run (Desktop) |

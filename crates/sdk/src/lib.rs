@@ -225,6 +225,9 @@ names! {
       /// proxy gives them. Reaches the next one that loads. x86-64 Windows and
       /// Linux only.
       LosslessImages = "lossless-images",
+      /// A click on the message box's + button opens the file picker, and a
+      /// right click its menu. Windows and Linux x86-64 only.
+      UploadClick = "upload-click",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",
