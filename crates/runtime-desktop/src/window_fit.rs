@@ -683,13 +683,19 @@ mod win {
       answer
    }
 
-   /// Puts [`procedure`] in front of `hwnd`'s own, once.
+   /// Puts [`procedure`] in front of `hwnd`'s own, once. It stays while the
+   /// tweak is off, and something else may have put its own in front of it
+   /// since, so only the property tells whether it is there. In twice, it would
+   /// forward to the one that forwards to it.
    fn subclass(hwnd: isize) {
       let ours = (procedure as WndProc as usize).cast_signed();
       // SAFETY: reads and replaces the procedure of a window of this
       // process; the property is set first so `procedure` always finds the
       // one it forwards to.
       unsafe {
+         if GetPropW(hwnd, PROP.as_ptr()) != 0 {
+            return;
+         }
          let theirs = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
          if theirs == 0 || theirs == ours {
             return;
