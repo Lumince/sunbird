@@ -134,6 +134,10 @@ struct Manifest {
    /// Offers a restart after its switch or settings change.
    #[serde(skip_serializing_if = "std::ops::Not::not")]
    restart:     bool,
+   /// Offers a restart after it starts mid-session, for what Discord sends
+   /// only as it signs in.
+   #[serde(skip_serializing_if = "std::ops::Not::not")]
+   restart_on:  bool,
 }
 
 struct Plugin {
@@ -200,13 +204,15 @@ impl Parse for Plugin {
             "enabled" => manifest.enabled = Some(input.parse::<LitBool>()?.value),
             "unlisted" => manifest.unlisted = input.parse::<LitBool>()?.value,
             "restart" => manifest.restart = input.parse::<LitBool>()?.value,
+            "restart_on" => manifest.restart_on = input.parse::<LitBool>()?.value,
             "tags" => tags = Some(input.parse::<syn::Path>()?),
             "settings" => settings = Some(input.parse::<Ident>()?),
             _ => {
                return Err(syn::Error::new(
                   key.span(),
                   "expected tags, settings, grants, description, version, author, enabled, \
-                   platform, sliders, warning, unlisted, restart, min_sunbird or min_discord",
+                   platform, sliders, warning, unlisted, restart, restart_on, min_sunbird or \
+                   min_discord",
                ));
             },
          }

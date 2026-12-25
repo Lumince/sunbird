@@ -1294,6 +1294,7 @@ fn install_update(
    .map_err(|err| err.to_string())?;
    drop(guard);
    crate::needs_restart(name);
+   crate::started_late(name);
    Ok(Outcome::Installed)
 }
 

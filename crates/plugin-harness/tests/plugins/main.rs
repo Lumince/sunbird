@@ -85,6 +85,7 @@ mod oneko;
 mod open_in_app;
 mod picture_in_picture;
 mod pin_dms;
+mod platform_indicators;
 mod preview_message;
 mod questify;
 mod quick_delete;

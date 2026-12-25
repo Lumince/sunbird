@@ -391,6 +391,9 @@ pub struct Header {
    /// `// @restart`, for plugins whose switch and settings apply only after
    /// Discord restarts.
    pub restart:     bool,
+   /// For wasm plugins that miss what Discord sends only as it signs in when
+   /// they start later.
+   pub restart_on:  bool,
 }
 
 impl Header {
@@ -984,6 +987,9 @@ pub enum ToggleError {
 }
 
 fn try_set_enabled(name: &str, enabled: bool) -> Result<(), ToggleError> {
+   if !enabled {
+      cancel_restart(name);
+   }
    if let Some(host) = wasm_owner(name) {
       host.set_enabled(name, enabled)?;
       save_choices();
@@ -993,6 +999,7 @@ fn try_set_enabled(name: &str, enabled: bool) -> Result<(), ToggleError> {
          .set_enabled(name, enabled)?;
    }
    needs_restart(name);
+   started_late(name);
    plugins_changed();
    Ok(())
 }
@@ -1018,15 +1025,26 @@ pub fn set_setting(plugin: &str, key: &str, value: Chosen) {
    }
 }
 
-/// Plugins that asked for a restart, or declare `restart` and were installed,
-/// uninstalled, turned on or off, or had a setting changed, since Discord last
-/// offered to restart.
+/// Plugins that asked for a restart, that declare `restart` and were installed,
+/// uninstalled, turned on or off, or had a setting changed, or that declare
+/// `restart_on` and started, since Discord last offered to restart.
 static RESTART_PENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 fn needs_restart(name: &str) {
    if plugins()
       .iter()
       .any(|plugin| plugin.name == name && plugin.header.restart)
+   {
+      request_restart(name);
+   }
+}
+
+/// Asks for a restart for plugin `name`, which just started, when it misses
+/// what Discord sent as it signed in.
+fn started_late(name: &str) {
+   if plugins()
+      .iter()
+      .any(|plugin| plugin.name == name && plugin.header.restart_on && plugin.state.is_on())
    {
       request_restart(name);
    }
@@ -1155,6 +1173,7 @@ fn add(
          save_wasm(&name, &bytes)?;
          repos::record(&name, repo);
          needs_restart(&name);
+         started_late(&name);
          return Ok(installer::Installed { name, replaced });
       }
    }
@@ -1331,6 +1350,7 @@ fn remove_installed(name: &str) -> Result<Uninstalled, Error> {
 pub fn reload(name: &str) {
    if let Some(host) = wasm_owner(name) {
       host.reload(name);
+      started_late(name);
       return;
    }
    if let Some(mut engine) = engine() {

@@ -634,7 +634,9 @@ struct PlatformIndicators;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, http],
    description: "Shows which devices people are online from: desktop, mobile, web or console",
-   version: "1.0.6",
+   version: "1.0.7",
+   // Discord sends who is online, and where, only as it signs in.
+   restart_on: true,
    author: "yuax",
    enabled: false,
    tags: Hook,

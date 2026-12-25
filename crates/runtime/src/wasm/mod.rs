@@ -159,6 +159,8 @@ struct Manifest {
    min_discord: Option<String>,
    #[serde(default)]
    restart:     bool,
+   #[serde(default)]
+   restart_on:  bool,
 }
 
 impl Manifest {
@@ -870,6 +872,7 @@ impl Host {
          min_sunbird: manifest.min_sunbird,
          min_discord: manifest.min_discord,
          restart:     manifest.restart,
+         restart_on:  manifest.restart_on,
       };
       let crc = crc32fast::hash(bytes);
       let sha256 = crate::repos::sha256(bytes);

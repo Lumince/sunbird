@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "platform-indicators"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "sunbird-sdk",
 ]

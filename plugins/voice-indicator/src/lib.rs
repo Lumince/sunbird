@@ -321,7 +321,9 @@ struct VoiceIndicator;
 #[sunbird_sdk::plugin(
    grants: [gateway],
    description: "Shows a speaker icon next to the name of anyone in a voice channel you can see",
-   version: "0.3.12",
+   version: "0.3.13",
+   // Discord sends who is in a call only as it signs in.
+   restart_on: true,
    min_sunbird: "2026.12.22.0724",
    author: "Renan Giuliasse, amaanq",
    tags: Hook,
