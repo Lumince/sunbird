@@ -62,14 +62,12 @@ const LOGOUT_ROW: &str = "settings.row.logout";
 
 static SWITCH_WORKLETS: OnceLock<(Worklet, Worklet)> = OnceLock::new();
 
-pub(super) fn switch_worklets() -> (&'static Worklet, &'static Worklet) {
-   SWITCH_WORKLETS.get().map_or_else(
-      || {
-         let layouts = templates();
-         (&layouts.track_worklet, &layouts.knob_worklet)
-      },
-      |(track, knob)| (track, knob),
-   )
+/// The track's and knob's programs, once Phoenix has drawn a switch of its own
+/// to take them from. The templates' are from a build whose descriptor differs,
+/// and a newer client ignores the springs of a view that has one of those, so
+/// it would keep showing its first state.
+pub(super) fn switch_worklets() -> Option<(&'static Worklet, &'static Worklet)> {
+   SWITCH_WORKLETS.get().map(|(track, knob)| (track, knob))
 }
 
 /// The slot table is stable, but the descriptor after it changed on 358202.
