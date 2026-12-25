@@ -995,6 +995,20 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "embed page",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::MachO {
+            Ok(avatar_zoom::NOT_ON_MAC.to_owned())
+         } else if ix.isa == crate::index::Isa::Aarch64 {
+            Ok(avatar_zoom::X86_ONLY.to_owned())
+         } else {
+            embed_script::embed_page(ix).map(|found| format!("{found:x?}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "mention style",
       families: DESKTOP,
       run:      |ix| {

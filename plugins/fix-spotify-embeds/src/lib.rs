@@ -20,7 +20,7 @@ struct Options {
       key = "volume",
       title = "Volume",
       description = "How loud Spotify players in chat are, in percent. Above 10 is very loud. \
-                     Changes the next player you open",
+                     A player that is already open changes too",
       default = 10.0,
       min = 0.0,
       max = 100.0,
@@ -49,7 +49,7 @@ struct FixSpotifyEmbeds;
    settings: Options,
    grants: [],
    description: "Turns down the Spotify players in chat, which start very loud",
-   version: "1.0.0",
+   version: "1.0.1",
    min_sunbird: "2026.12.19.2012",
    author: "Lumince",
 )]
