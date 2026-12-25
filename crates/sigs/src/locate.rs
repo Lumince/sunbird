@@ -2202,7 +2202,9 @@ pub const LOCATORS: &[Locator] = &[
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(avatar_zoom::X86_ONLY.to_owned())
          } else {
-            animated_images::animated_images(ix).map(|at| format!("{at:x?}"))
+            let at = animated_images::animated_images(ix)?;
+            let icon = animated_images::server_icon(ix)?;
+            Ok(format!("{at:x?}, {icon:x?}"))
          }
       },
    },

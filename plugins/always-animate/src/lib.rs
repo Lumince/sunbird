@@ -1,5 +1,5 @@
-//! Plays animated avatars, server icons and banners all the time, like
-//! Vencord's AlwaysAnimate. Discord plays them only under the pointer.
+//! Plays animated avatars, decorations, server icons and banners all the time,
+//! like Vencord's AlwaysAnimate. Discord plays them only under the pointer.
 
 use std::cell::RefCell;
 
@@ -18,8 +18,8 @@ struct AlwaysAnimate;
 #[sunbird_sdk::plugin(
    platform: ["windows-x86_64", "linux-x86_64"],
    grants: [],
-   description: "Plays animated avatars, server icons and banners all the time, not only while you hover them",
-   version: "1.0.0",
+   description: "Plays animated avatars, decorations, server icons and banners all the time, not only while you hover them",
+   version: "1.0.1",
    author: "Lumince",
 )]
 impl Plugin for AlwaysAnimate {
