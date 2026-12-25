@@ -33,6 +33,7 @@ use std::{
 
 use phoenix_hook::image::Image;
 use phoenix_runtime::{
+   arguments::Attachment,
    overlay::Notice as OverlayNotice,
    BannerPicture,
    ButtonSpec,
@@ -191,6 +192,8 @@ struct State {
    page:     Option<(u64, PageSpec)>,
    /// The options the user takes in the pickers still to come.
    picks:    VecDeque<u32>,
+   /// The files they pick in the file pickers still to come.
+   files:    VecDeque<Attachment>,
    /// Mounted buttons by slot, as last drawn.
    buttons:  Vec<(MountSlot, ButtonSpec, u64)>,
    /// Mounted pictures by handle, server folder and URL.
@@ -391,6 +394,7 @@ impl Recorder {
             lens:     None,
             page:     None,
             picks:    VecDeque::new(),
+            files:    VecDeque::new(),
             buttons:  Vec::new(),
             icons:    Vec::new(),
             held:     HeldKeys::default(),
@@ -675,6 +679,10 @@ impl Recorder {
    /// Whether a picker or a recording has an answer waiting.
    pub fn picks_waiting(&self) -> bool {
       self.with(|state| !state.picks.is_empty() || !state.pressing.is_empty())
+   }
+
+   pub fn pick_a_file(&self, file: Attachment) {
+      self.with(|state| state.files.push_back(file));
    }
 
    pub fn pick(&self, option: u32) {
@@ -1695,6 +1703,11 @@ impl Platform for Recorder {
 
    fn show_folder(&self, _dir: &Path) -> Result<(), UiRefusal> {
       self.asked("show_folder".to_owned(), Host::desktop_ui)
+   }
+
+   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+      record("pick_file".to_owned());
+      Ok(self.with(|state| state.files.pop_front()))
    }
 
    fn save_path(&self, suggested: &str) -> Result<Option<PathBuf>, UiRefusal> {

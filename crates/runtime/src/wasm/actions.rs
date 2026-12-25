@@ -41,6 +41,7 @@ use crate::{
       bindings::{
          exports::sunbird::plugin::voice_join_handler::Verdict as VoiceVerdict,
          sunbird::plugin::{
+            commands,
             global_shortcuts,
             ui,
          },
@@ -358,6 +359,24 @@ impl<T: Send> ui::HostWithStore<T> for HasSelf<Guest> {
          })
          .ok()?;
       rx.await.ok().flatten()
+   }
+
+   async fn pick_file(accessor: &Accessor<T, Self>) -> Result<Option<commands::File>, String> {
+      // It waits on the user, as `choose` does.
+      if accessor.with(|mut access| access.get().blocking) {
+         return Err("A file can't be picked from here".to_owned());
+      }
+      let platform = crate::platform().ok_or("Discord is still starting")?;
+      let picked = off_thread(&owner(accessor), move || platform.pick_file())
+         .await
+         .ok_or("The file picker did not open")??;
+      Ok(picked.map(|file| {
+         commands::File {
+            filename:     file.filename,
+            content_type: file.content_type,
+            bytes:        file.bytes,
+         }
+      }))
    }
 }
 

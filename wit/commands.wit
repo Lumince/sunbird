@@ -142,7 +142,7 @@ interface commands {
       subcommands(list<branch>),
    }
 
-   /// A file an option was given. Desktop asks for it with a file picker once the command runs,
+   /// A file the user picked. For a command's option, desktop asks for it with a file picker once the command runs,
    /// and nothing is uploaded.
    record file {
       filename: string,

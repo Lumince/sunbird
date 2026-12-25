@@ -73,6 +73,7 @@ use phoenix_runtime::{
    WasmAction,
    WasmDecorator,
    WasmTab,
+   arguments::Attachment,
    capabilities::MobileTweak,
    discord::{
       Authorization,
@@ -569,6 +570,17 @@ impl Platform for Mobile {
 
    fn close_page(&self, id: u64) {
       patches::tree::close(id);
+   }
+
+   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+      let Some((name, bytes)) = picker::pick_file()? else {
+         return Ok(None);
+      };
+      if bytes.len() as u64 > Attachment::MAX {
+         return Err(format!("{name} is over {} MB", Attachment::MAX >> 20));
+      }
+      let name = if name.is_empty() { "file".to_owned() } else { name };
+      Ok(Some(Attachment::named(name, bytes)))
    }
 
    fn choose(

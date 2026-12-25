@@ -2246,6 +2246,12 @@ impl App {
       self.session.wait().expect("the plugin settles");
    }
 
+   /// Has the user pick `filename` holding `bytes` in the next file picker the
+   /// plugin shows. One with no file waiting is closed.
+   pub fn pick_file(&self, filename: &str, bytes: &[u8]) {
+      RECORDER.pick_a_file(Attachment::named(filename.to_owned(), bytes.to_vec()));
+   }
+
    /// Has the user take option `option` of the next picker the plugin
    /// shows. A picker with no answer waiting is dismissed.
    pub fn pick(&self, option: u32) {

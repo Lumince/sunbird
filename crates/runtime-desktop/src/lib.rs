@@ -250,6 +250,7 @@ use phoenix_runtime::{
    WasmMediaAction,
    WasmTab,
    account::FrontAccount,
+   arguments::Attachment,
    discord::{
       Authorization,
       DiscordError,
@@ -1841,6 +1842,10 @@ impl Platform for Desktop {
 
    fn show_folder(&self, dir: &Path) -> Result<(), UiRefusal> {
       gpui_theme::show_dir(dir).map_err(|_| UiRefusal::Failed)
+   }
+
+   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+      builtins::pick_file()
    }
 
    fn save_path(&self, suggested: &str) -> Result<Option<PathBuf>, UiRefusal> {

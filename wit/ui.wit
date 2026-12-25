@@ -3,6 +3,7 @@ package sunbird:plugin@0.1.0;
 /// Handlers name the node, list or decorator that fired by the `tag` it was created with.
 interface ui {
    use types.{icon, rgb, snowflake, place};
+   use commands.{file};
 
    enum space { none, xs, sm, md, lg, xl }
    enum align { start, center, end, stretch }
@@ -634,6 +635,9 @@ interface ui {
    /// with the text and up to three buttons, the first the main one. The index picked, or
    /// `none` when dismissed.
    choose: async func(title: option<string>, message: option<string>, options: list<choice>) -> option<u32>;
+   /// Asks the user for one file of up to 25 MB in the system's file picker, and reads it. `none`
+   /// when they close it. The error says why there is no file, for the user to read.
+   pick-file: async func() -> result<option<file>, string>;
 
    /// The channel open on screen, which composer and header buttons act on.
    current-place: func() -> place;

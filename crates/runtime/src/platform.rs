@@ -29,6 +29,7 @@ use rquickjs::{
 
 use crate::{
    account::FrontAccount,
+   arguments::Attachment,
    discord::{
       Authorization,
       DiscordError,
@@ -2081,6 +2082,11 @@ pub trait Platform: Sync {
    /// Show an existing export directory in the file manager. Blocks.
    fn show_folder(&self, _dir: &Path) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Asks for one file and reads it. Blocks until the user chooses or cancels.
+   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+      Err("Files can't be picked on this device".to_owned())
    }
 
    /// Native Save As dialog. Blocks until the user chooses a path or cancels.

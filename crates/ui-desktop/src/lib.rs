@@ -433,6 +433,11 @@ impl Pick {
       label:      "All Files",
       extensions: &[],
    };
+   /// Any file, for a plugin that asks for one.
+   pub const FILE: Self = Self {
+      title: "Choose a File",
+      ..Self::ANY
+   };
 
    /// `*.js`-style patterns for the extensions.
    #[cfg_attr(

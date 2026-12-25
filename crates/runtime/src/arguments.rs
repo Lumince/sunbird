@@ -117,12 +117,54 @@ pub struct Leaf {
    pub parameters:  Vec<Parameter>,
 }
 
-/// A file a command was given, read locally and never uploaded.
+/// A file the user picked, for a command or a plugin, read locally and never
+/// uploaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attachment {
    pub filename:     String,
    pub content_type: String,
    pub bytes:        Vec<u8>,
+}
+
+impl Attachment {
+   /// The largest file a plugin gets.
+   pub const MAX: u64 = 25 << 20;
+
+   /// A file named `filename`, whose extension tells its content type.
+   #[must_use]
+   pub fn named(filename: String, bytes: Vec<u8>) -> Self {
+      Self {
+         content_type: content_type(&filename).to_owned(),
+         filename,
+         bytes,
+      }
+   }
+}
+
+fn content_type(filename: &str) -> &'static str {
+   let extension = filename
+      .rsplit_once('.')
+      .map_or_else(String::new, |(_, extension)| extension.to_ascii_lowercase());
+   match extension.as_str() {
+      "png" => "image/png",
+      "jpg" | "jpeg" => "image/jpeg",
+      "gif" => "image/gif",
+      "webp" => "image/webp",
+      "svg" => "image/svg+xml",
+      "mp4" => "video/mp4",
+      "webm" => "video/webm",
+      "mov" => "video/quicktime",
+      "mp3" => "audio/mpeg",
+      "ogg" => "audio/ogg",
+      "wav" => "audio/wav",
+      "txt" | "log" => "text/plain",
+      "md" => "text/markdown",
+      "csv" => "text/csv",
+      "json" => "application/json",
+      "pdf" => "application/pdf",
+      "zip" => "application/zip",
+      _ => "application/octet-stream",
+   }
 }
 
 #[derive(Clone, Debug, PartialEq)]

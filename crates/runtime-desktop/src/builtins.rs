@@ -1902,8 +1902,6 @@ fn channel_kind(kind: u16) -> String {
    named.to_owned()
 }
 
-const MAX_FILE: u64 = 25 << 20;
-
 /// `arguments` with each of the command's files picked in turn; cancelling a
 /// picker cancels the command.
 fn attach(name: &str, files: &[Parameter], mut arguments: Vec<Argument>) -> Option<Vec<Argument>> {
@@ -1931,6 +1929,13 @@ fn attach(name: &str, files: &[Parameter], mut arguments: Vec<Argument>) -> Opti
    Some(arguments)
 }
 
+/// Asks for a file in the native picker and reads it.
+pub fn pick_file() -> Result<Option<Attachment>, String> {
+   phoenix_ui_desktop::pick_path(&phoenix_ui_desktop::Pick::FILE)
+      .map(|path| read_file(&path))
+      .transpose()
+}
+
 fn read_file(path: &std::path::Path) -> Result<Attachment, String> {
    let filename = path
       .file_name()
@@ -1938,41 +1943,11 @@ fn read_file(path: &std::path::Path) -> Result<Attachment, String> {
    let size = std::fs::metadata(path)
       .map_err(|err| format!("{filename}: {err}"))?
       .len();
-   if size > MAX_FILE {
-      return Err(format!("{filename} is over {} MB", MAX_FILE >> 20));
+   if size > Attachment::MAX {
+      return Err(format!("{filename} is over {} MB", Attachment::MAX >> 20));
    }
    let bytes = std::fs::read(path).map_err(|err| format!("{filename}: {err}"))?;
-   Ok(Attachment {
-      content_type: content_type(&filename).to_owned(),
-      filename,
-      bytes,
-   })
-}
-
-fn content_type(filename: &str) -> &'static str {
-   let extension = filename
-      .rsplit_once('.')
-      .map_or_else(String::new, |(_, extension)| extension.to_ascii_lowercase());
-   match extension.as_str() {
-      "png" => "image/png",
-      "jpg" | "jpeg" => "image/jpeg",
-      "gif" => "image/gif",
-      "webp" => "image/webp",
-      "svg" => "image/svg+xml",
-      "mp4" => "video/mp4",
-      "webm" => "video/webm",
-      "mov" => "video/quicktime",
-      "mp3" => "audio/mpeg",
-      "ogg" => "audio/ogg",
-      "wav" => "audio/wav",
-      "txt" | "log" => "text/plain",
-      "md" => "text/markdown",
-      "csv" => "text/csv",
-      "json" => "application/json",
-      "pdf" => "application/pdf",
-      "zip" => "application/zip",
-      _ => "application/octet-stream",
-   }
+   Ok(Attachment::named(filename, bytes))
 }
 
 #[cfg(any(x86_desktop, arm64_desktop))]
