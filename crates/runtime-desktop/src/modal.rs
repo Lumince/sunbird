@@ -3979,6 +3979,9 @@ unsafe extern "C" fn overlay_render_detour(
             if let Some(panels) = unsafe { crate::floating_panels::build(window, app) } {
                push_overlay(sret, panels);
             }
+            for sprite in crate::sprites::build() {
+               push_overlay(sret, sprite);
+            }
             if !MODAL_OPEN.load(Ordering::Acquire)
                && let Some(card) = crate::voice_preview::build()
             {
