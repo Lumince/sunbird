@@ -1677,42 +1677,47 @@ impl Platform for Desktop {
    }
 
    fn here(&self) -> Here {
-      #[derive(serde::Deserialize)]
-      struct Me {
-         id: String,
-      }
-
-      #[derive(serde::Deserialize)]
+      #[derive(Default, serde::Deserialize)]
+      #[serde(default)]
       struct Selected {
-         channel_id: String,
+         channel_id: Option<String>,
+         favorites:  bool,
       }
 
-      let Some(database) = phoenix_runtime::state()
-         .and_then(|state| store::database(&state.files_dir()).ok())
-      else {
+      let Some(files) = phoenix_runtime::state().map(|state| state.files_dir()) else {
+         return Here::default();
+      };
+      let Ok(database) = store::database(&files) else {
          return Here::default();
       };
       #[cfg(any(x86_desktop, arm64_desktop))]
       let drawn = composer::input::drawn_channel();
       #[cfg(not(any(x86_desktop, arm64_desktop)))]
       let drawn = None::<u64>;
-      let meta = |key| store::meta(&database, key).ok().flatten();
-      let channel = drawn.map(|channel| channel.to_string()).or_else(|| {
-         meta("selected")
+      let selected = || {
+         store::meta(&database, "selected")
+            .ok()
+            .flatten()
             .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
-            .map(|selected| selected.channel_id)
-      });
-      let guild = channel
-         .as_deref()
-         .and_then(|channel| channel.parse::<u64>().ok())
-         .and_then(|channel| here_guild::guild(&database, channel))
-         .map(|guild| guild.to_string());
+            .unwrap_or_default()
+      };
+      let saved = || selected().channel_id?.parse::<u64>().ok();
+      let holder = |channel| here_guild::guild(&database, channel);
+      let mut channel = drawn.or_else(saved);
+      let mut guild = channel.and_then(holder);
+      // A place without a message box leaves the last drawn one's channel, and
+      // the server list knows better. Favorites is no server to it.
+      if let Some(server) = folder_toggle::selected_server()
+         && server != guild
+         && (server.is_some() || !selected().favorites)
+      {
+         channel = saved().filter(|&channel| holder(channel) == server);
+         guild = server;
+      }
       Here {
-         channel,
-         guild,
-         me:      meta("me")
-            .and_then(|raw| serde_json::from_str::<Me>(&raw).ok())
-            .map(|me| me.id),
+         channel: channel.map(|channel| channel.to_string()),
+         guild:   guild.map(|guild| guild.to_string()),
+         me:      store::current_user(&files).map(|me| me.to_string()),
       }
    }
 
@@ -3037,7 +3042,60 @@ fn in_discord(url: &str) -> bool {
    }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+const DIRECT_MESSAGES: &str = "discord://-/channels/@me";
+
+/// Goes from a server to Direct Messages with Discord's own shortcut, which
+/// takes no second Discord to pass a link on. False outside servers, where the
+/// shortcut goes back to one, and when the last try went nowhere.
+#[cfg(any(windows, target_os = "linux"))]
+fn leave_server() -> bool {
+   #[cfg(x86_desktop)]
+   {
+      use std::time::{
+         Duration,
+         Instant,
+      };
+
+      /// Longer than Discord takes to draw the other page.
+      const LEAVING: Duration = Duration::from_secs(1);
+      static TRIED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+
+      let mut tried = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
+      let Some(Some(server)) = folder_toggle::selected_server() else {
+         *tried = None;
+         return false;
+      };
+      if let Some((last, at)) = tried.take()
+         && last == server
+      {
+         if at.elapsed() < LEAVING {
+            // Still on its way, and a second press would come back.
+            *tried = Some((last, at));
+            return true;
+         }
+         if at.elapsed() < LEAVING * 4 {
+            return false;
+         }
+      }
+      *tried = Some((server, Instant::now()));
+      // Off this thread, which may be the one the window draws on.
+      std::thread::spawn(|| {
+         if gpui_actions::dispatch("nav::TogglePreviousGuild").is_err() {
+            let _ = open_in_phoenix(DIRECT_MESSAGES);
+         }
+      });
+      true
+   }
+   #[cfg(not(x86_desktop))]
+   false
+}
+
 fn open_url(url: &str) -> Result<(), UiRefusal> {
+   #[cfg(any(windows, target_os = "linux"))]
+   if url == DIRECT_MESSAGES && leave_server() {
+      return Ok(());
+   }
    #[cfg(any(windows, target_os = "linux"))]
    if in_discord(url) {
       return open_in_phoenix(url);
