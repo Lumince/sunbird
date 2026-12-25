@@ -772,15 +772,16 @@ pub mod buttons {
    const ACCOUNT_ICON: f32 = 20.0;
    const ACCOUNT_PAD: f32 = 6.0;
    const ACCOUNT_GAP: f32 = 8.0;
-   /// The chat bar's icons sit 2.5rem apart, so they follow Discord's zoom:
-   /// 1.25rem boxes with 1.25rem between ours, and less before the emoji
-   /// button, whose element is wider than its icon.
+   /// What the GIF picker's buttons measure, whose row is laid out in rems.
    pub const ICON_REMS: f32 = 1.25;
-   const GAP_REMS: f32 = 1.25;
-   const EMOJI_GAP_REMS: f32 = 0.875;
+   /// The chat bar's icons sit 40px apart: 20px boxes with 20px between ours,
+   /// and less before the emoji button, whose element is wider than its icon.
+   const BAR_ICON: f32 = 20.0;
+   const BAR_GAP: f32 = 20.0;
+   const EMOJI_GAP: f32 = 14.0;
    /// The bar puts less before the emoji button's wrapper than between its
-   /// other buttons, measured 0.375rem short.
-   const LEAD_REMS: f32 = 0.375;
+   /// other buttons, measured 6px short.
+   const LEAD: f32 = 6.0;
    /// `CursorStyle::PointingHand`.
    const CURSOR_POINTING_HAND: u8 = 5;
 
@@ -871,18 +872,18 @@ pub mod buttons {
          return;
       };
       style_div(&mut div, |s| {
-         s.lengths(&s.at.gap, gpui_rems(EMOJI_GAP_REMS));
+         s.lengths(&s.at.gap, chrome_length(EMOJI_GAP));
          s.set(s.at.align_items, ALIGN_CENTER);
       });
       let Some(mut ours) = h_row(0.0, false) else {
          return;
       };
       style_div(&mut ours, |s| {
-         s.lengths(&s.at.gap, gpui_rems(GAP_REMS));
-         s.length(s.at.padding[3], gpui_rems(LEAD_REMS));
+         s.lengths(&s.at.gap, chrome_length(BAR_GAP));
+         s.length(s.at.padding[3], chrome_length(LEAD));
       });
       for button in buttons.iter() {
-         if let Some(cell) = icon_button(button, gpui_rems(ICON_REMS), None) {
+         if let Some(cell) = icon_button(button, chrome_length(BAR_ICON), None) {
             ours = push_cell(ours, cell, button, "sunbird-composer");
          }
       }
@@ -893,9 +894,9 @@ pub mod buttons {
       crate::health::slot_drawn(phoenix_runtime::MountSlot::ComposerActions);
    }
 
-   /// `px` at 100% zoom as the account row's own buttons are sized: with
-   /// Discord's zoom and without its chat font size, which rems carry too.
-   fn account_length(px: f32) -> u64 {
+   /// `px` at 100% zoom as Discord sizes the buttons of its chat bar and account
+   /// row: with its zoom and without its chat font size, which rems carry too.
+   fn chrome_length(px: f32) -> u64 {
       crate::headers::chrome_scaled(px).map_or_else(|| gpui_rems(px / 16.0), gpui_px)
    }
 
@@ -909,17 +910,17 @@ pub mod buttons {
       }
       let mut ours = h_row(0.0, false)?;
       style_div(&mut ours, |s| {
-         s.lengths(&s.at.gap, account_length(ACCOUNT_GAP));
+         s.lengths(&s.at.gap, chrome_length(ACCOUNT_GAP));
          s.set(s.at.align_items, ALIGN_CENTER);
          if pad_right {
-            s.length(s.at.padding[1], account_length(ACCOUNT_GAP));
+            s.length(s.at.padding[1], chrome_length(ACCOUNT_GAP));
          }
       });
       for button in buttons.iter() {
          if let Some(cell) = icon_button(
             button,
-            account_length(ACCOUNT_ICON),
-            Some(account_length(ACCOUNT_PAD)),
+            chrome_length(ACCOUNT_ICON),
+            Some(chrome_length(ACCOUNT_PAD)),
          ) {
             ours = push_cell(ours, cell, button, "sunbird-account");
          }
