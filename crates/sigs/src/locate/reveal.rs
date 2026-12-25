@@ -32,17 +32,28 @@ use crate::{
       rail::borrows,
       rows::decode,
    },
-   one,
    only,
 };
 
 /// The chat pane's source, which holds the jump to a message.
 const PANE_SOURCE: &str = "chat/history_pane.rs";
+/// The chat pane's source for edits.
+const EDIT_SOURCE: &str = "chat/pane_edit.rs";
 /// The list state's source.
 const LIST_SOURCE: &str = "virtual_list/state.rs";
 /// The list's number for an alignment that scrolls no further than it takes,
 /// and not at all for a row in view.
 const NEAREST: u64 = 3;
+/// What a list that never follows its end holds in place of whether it does.
+const NEVER: u64 = 2;
+/// The most steps up to the store of the setter for following the end.
+const SETTER: usize = 12;
+/// `pin + PIN_TOP` holds how far below the top of the chat the message was,
+/// the first of four `f32`s.
+pub const PIN_TOP: usize = 0x8;
+/// `pin + PIN_KIND` holds a bool, or [`NO_PIN`] while nothing is pinned.
+pub const PIN_KIND: usize = 0x18;
+pub const NO_PIN: u8 = 2;
 /// The most steps from the entity lookup to the call for its rows, with a type
 /// check between them.
 const TYPE_CHECK: usize = 26;
@@ -67,6 +78,14 @@ pub struct MessageReveal {
    pub list:           usize,
    /// `row + id` holds a row's message id, `row` its `Rc` allocation.
    pub id:             usize,
+   /// `*list + follows` holds 1 while the list stays at its end as rows grow.
+   pub follows:        usize,
+   /// `fn(list: &VirtualListState, follow: bool)`, which sets that, and with
+   /// `true` drops a scroll that waits.
+   pub follow:         usize,
+   /// `pane + pin` holds the id of the message being edited, which the pane
+   /// keeps where it was in view as the edit box opens. See [`PIN_KIND`].
+   pub pin:            usize,
 }
 
 pub fn message_reveal(ix: &Index<'_>, row: &MessageRow) -> Found<MessageReveal> {
@@ -90,14 +109,18 @@ pub fn message_reveal(ix: &Index<'_>, row: &MessageRow) -> Found<MessageReveal> 
             .filter_map(|callee| list_field(ix, &ix.func(callee).ok()?, get)),
       );
    }
+   let (reveal, follows) = reveal(ix)?;
    Ok(MessageReveal {
-      reveal: reveal(ix)?,
+      reveal,
       entity_map_get: get,
       app_entities: fields.layout.app_entities,
       model: only(models, "the chat pane's rows")?,
       rows: only(accessors, "the rows' field")?,
       list: only(lists, "the rows' list")?,
       id,
+      follows,
+      follow: follow(ix, follows)?,
+      pin: pin(ix)?,
    })
 }
 
@@ -275,14 +298,15 @@ fn counts_owner(ix: &Index<'_>, step: &Step, list: Reg) -> bool {
 }
 
 /// `VirtualListState`'s scroll to a row, which stores a request for the next
-/// draw: a kind, the row, a zero offset and an alignment.
-fn reveal(ix: &Index<'_>) -> Found<usize> {
+/// draw: a kind, the row, a zero offset and an alignment. It then has the list
+/// no longer follow its end, unless it never does.
+fn reveal(ix: &Index<'_>) -> Found<(usize, usize)> {
    let found = ix
       .source(LIST_SOURCE)
       .iter()
-      .filter(|func| {
-         let Some((_, true, state)) = borrows(ix, func.start) else {
-            return false;
+      .filter_map(|func| {
+         let (_, true, state) = borrows(ix, func.start)? else {
+            return None;
          };
          let steps = func.steps();
          let stores = |wanted: &dyn Fn(Value) -> bool, at, width| {
@@ -291,15 +315,103 @@ fn reveal(ix: &Index<'_>) -> Found<usize> {
                   if base == state && offset == at && size == width && wanted(value))
             })
          };
-         steps.iter().any(|step| {
+         let requests = steps.iter().any(|step| {
             matches!(step.op, Op::Store { value: Value::Imm(1), base, offset, size: 8 }
                if base == state
                   && stores(&|value| matches!(value, Value::Reg(_)), offset + 8, 8)
                   && stores(&|value| value == Value::Imm(0), offset + 16, 8)
                   && stores(&|value| value == Value::Imm(NEAREST), offset + 24, 1))
+         });
+         let follows = steps.iter().find_map(|step| match step.op {
+            Op::CmpMem {
+               base,
+               offset,
+               size: 1,
+               value: NEVER,
+            } if base == state && stores(&|value| value == Value::Imm(0), offset, 1) => {
+               usize::try_from(offset).ok()
+            },
+            _ => None,
+         })?;
+         requests.then_some((func.start, follows))
+      })
+      .collect();
+   only(found, "the list's scroll to a row")
+}
+
+/// `VirtualListState`'s setter of the field at `follows`.
+fn follow(ix: &Index<'_>, follows: usize) -> Found<usize> {
+   let given = ix.isa.arg(1).ok_or("no second argument")?;
+   let found = ix
+      .source(LIST_SOURCE)
+      .iter()
+      .filter(|func| {
+         borrows(ix, func.start).is_some_and(|(_, mutable, state)| {
+            mutable
+               && func.head(SETTER).iter().any(|step| {
+                  matches!(step.op, Op::Store { value: Value::Reg(value), base, offset, size: 1 }
+                     if value == given
+                        && base == state
+                        && usize::try_from(offset) == Ok(follows))
+               })
          })
       })
       .map(|func| func.start)
-      .collect::<Vec<_>>();
-   one("the list's scroll to a row", &found)
+      .collect();
+   only(found, "the list's follow setter")
+}
+
+/// The pane's field with the message kept in place: the start of an edit
+/// stores four `f32`s and a bool, and the pane stores [`NO_PIN`] over that bool
+/// when the user scrolls.
+fn pin(ix: &Index<'_>) -> Found<usize> {
+   let edits = ix.source(EDIT_SOURCE);
+   let clears = |kind: isize| {
+      edits.iter().any(|func| {
+         func.steps().iter().any(|step| {
+            matches!(step.op, Op::Store { value: Value::Imm(value), offset, size: 1, .. }
+               if value == u64::from(NO_PIN) && offset == kind)
+         })
+      })
+   };
+   let mut found = Vec::new();
+   for func in edits.iter() {
+      let steps = func.steps();
+      let floats = steps
+         .iter()
+         .filter_map(|step| float_store(ix, step))
+         .collect::<Vec<_>>();
+      found.extend(steps.iter().filter_map(|step| {
+         let Op::Store {
+            value: Value::Reg(_),
+            base,
+            offset: kind,
+            size: 1,
+         } = step.op
+         else {
+            return None;
+         };
+         let pin = usize::try_from(kind).ok()?.checked_sub(PIN_KIND)?;
+         // The first is stored a few bytes at a time.
+         (PIN_TOP + 4..PIN_KIND)
+            .step_by(4)
+            .all(|at| floats.contains(&(base, pin + at)))
+            .then(|| clears(kind).then_some(pin))?
+      }));
+   }
+   only(found, "the message an edit keeps in place")
+}
+
+/// The field `step` stores an `f32` in.
+fn float_store(ix: &Index<'_>, step: &Step) -> Option<(Reg, usize)> {
+   if !matches!(step.native, Native::X86(iced_x86::Mnemonic::Movss | iced_x86::Mnemonic::Movd)) {
+      return None;
+   }
+   let insn = decode(ix, step)?;
+   (insn.op0_kind() == iced_x86::OpKind::Memory && insn.memory_index() == iced_x86::Register::None)
+      .then_some(())?;
+   Some((
+      x86_reg(insn.memory_base())?,
+      usize::try_from(insn.memory_displacement64()).ok()?,
+   ))
 }
