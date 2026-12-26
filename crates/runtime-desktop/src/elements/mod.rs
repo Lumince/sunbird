@@ -93,6 +93,7 @@ pub mod lens;
 mod gray;
 mod paint;
 mod path;
+mod region;
 #[cfg(all(windows, x86_desktop))]
 pub mod sharp;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -791,11 +792,16 @@ fn publish(change: impl FnOnce(&mut Published) -> bool) -> bool {
 /// taken back: Discord keeps the fonts it looked up, and may look for their
 /// family again.
 fn fonts(faces: &[Face], file: &str, home: Option<&Path>) -> Fonts {
-   let themes = home.map(|home| home.join("themes"));
+   let themes = home.and_then(|home| home.join("themes").canonicalize().ok());
    let contained = |url: &str| {
       let themes = themes.as_deref()?;
-      let path = fs::canonicalize(themes.join(url)).ok()?;
-      path.starts_with(fs::canonicalize(themes).ok()?).then_some(path)
+      let folder = file.split_once('/').map_or("", |(folder, _)| folder);
+      let base = themes.join(folder);
+      if !base.starts_with(themes) || Path::new(url).is_absolute() {
+         return None;
+      }
+      let path = fs::canonicalize(base.join(url)).ok()?;
+      path.starts_with(&base).then_some(path)
    };
    let families = |url: &str| {
       let path = contained(url).ok_or_else(|| format!("no font file {url} in the themes folder"))?;
@@ -1410,6 +1416,15 @@ mod tests {
       let css = "@font-face { font-family: \"gg sans\"; src: url(\"fonts/g.ttf\"); }";
       let elements = Arc::new(ThemeSpec::parse_css(css).elements());
       apply(Some(&elements), "t", Some(&home));
+      flush(ThemeMode::Dark);
+      assert_eq!(crate::gpui_font::theme().0, "Geneva");
+      apply(Some(&elements), "other/theme.css", Some(&home));
+      flush(ThemeMode::Dark);
+      assert_eq!(crate::gpui_font::theme().0, "");
+      std::fs::create_dir_all(home.join("themes/pack/fonts")).expect("theme folder");
+      std::fs::copy("/System/Library/Fonts/Geneva.ttf", home.join("themes/pack/fonts/g.ttf"))
+         .expect("a font in the theme folder");
+      apply(Some(&elements), "pack/theme.css", Some(&home));
       flush(ThemeMode::Dark);
       assert_eq!(crate::gpui_font::theme().0, "Geneva");
       reset();
