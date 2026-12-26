@@ -66,6 +66,7 @@ mod no_profile_themes;
 mod no_reply_mention;
 mod no_telemetry;
 mod notification_volume;
+mod picture_in_picture;
 mod pin_dms;
 mod preview_message;
 mod questify;

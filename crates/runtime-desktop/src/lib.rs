@@ -93,6 +93,8 @@ mod looks;
 pub mod mana_theme;
 mod managed;
 mod markup;
+#[cfg(all(windows, x86_desktop))]
+mod media_pip;
 mod members;
 mod message;
 #[cfg(x86_desktop)] mod message_fade;
@@ -688,6 +690,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
    feature("sound_volume", || sound_volume::install(&image, &ix));
+   #[cfg(all(windows, x86_desktop))]
+   feature("media_pip", || media_pip::install(&image, &ix));
    feature("custom_sounds", || custom_sounds::install(&image, &ix));
    #[cfg(windows)]
    feature("idle_timeout", idle_timeout::windows::install);
@@ -1475,6 +1479,7 @@ impl Platform for Desktop {
          Tweak::IdleTimeout(minutes) => Hold::IdleTimeout(minutes),
          Tweak::NoHaptics => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::NoF1 => Hold::NoF1,
+         Tweak::MediaPip => Hold::MediaPip,
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)

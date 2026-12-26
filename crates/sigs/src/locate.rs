@@ -76,6 +76,8 @@ pub mod image;
 #[cfg(desktop_locators)]
 pub mod macos;
 #[cfg(desktop_locators)]
+pub mod media_pip;
+#[cfg(desktop_locators)]
 pub mod media_viewer;
 #[cfg(desktop_locators)]
 pub mod message;
@@ -2052,6 +2054,20 @@ pub const LOCATORS: &[Locator] = &[
          sounds::play(ix)
             .and_then(|play| hookable(ix, play))
             .map(|play| format!("play {play}"))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "media picture in picture",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format != phoenix_hook::image::Format::Pe
+            || ix.isa == crate::index::Isa::Aarch64
+         {
+            return Ok("Windows x86-64 only".to_owned());
+         }
+         media_pip::media_pip(ix)
+            .map(|at| format!("answer {:#x}, setting {:#x}", at.answer, at.setting))
       },
    },
    #[cfg(desktop_locators)]

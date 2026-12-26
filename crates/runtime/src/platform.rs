@@ -247,6 +247,10 @@ pub enum Tweak {
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
    StreamCodecs(crate::codecs::Preferences),
+   /// Videos and sounds in chat keep playing in Discord's own floating player
+   /// once scrolled away or left, which it ships turned off. Windows x86-64
+   /// only.
+   MediaPip,
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
 }
@@ -357,6 +361,7 @@ impl FromStr for Tweak {
          "spotify-keep-activity-when-idle" => Self::SpotifyKeepActivityWhenIdle,
          "spotify-free-listen-along" => Self::SpotifyFreeListenAlong,
          "unlock-stream-quality" => Self::UnlockStreamQuality,
+         "media-pip" => Self::MediaPip,
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,

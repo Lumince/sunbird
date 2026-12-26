@@ -174,6 +174,9 @@ names! {
       SpotifyFreeListenAlong = "spotify-free-listen-along",
       /// Go Live offers its Nitro and boost tiers (1080p, 1440p, Source, 60 FPS).
       UnlockStreamQuality = "unlock-stream-quality",
+      /// Videos and sounds in chat keep playing in Discord's own floating player once scrolled
+      /// away or left, which it ships turned off. Windows x86-64 only.
+      MediaPip = "media-pip",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",
