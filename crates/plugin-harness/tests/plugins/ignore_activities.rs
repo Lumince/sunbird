@@ -40,7 +40,7 @@ fn sent(app: &App) -> Option<Vec<String>> {
       json["d"]["activities"]
          .as_array()?
          .iter()
-         .filter_map(|activity| activity["name"].as_str().map(str::to_owned))
+         .map(|activity| activity["name"].as_str().unwrap().to_owned())
          .collect(),
    )
 }

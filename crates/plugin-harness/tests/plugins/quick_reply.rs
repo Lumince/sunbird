@@ -58,6 +58,23 @@ scenario!(sending_starts_over_from_the_newest, |app| {
    assert_eq!(started(app), ["901 Reply", "900 Reply", "902 Reply"]);
 });
 
+scenario!(saving_an_edit_starts_over_from_the_newest, |app| {
+   let channel = app.dm().open().id();
+   let mine = |id| Message::new(id).in_channel(channel).by(app.me());
+   arrive(app, &mine(900));
+   arrive(app, &mine(901));
+   let up = Keys::new("up").ctrl().shift();
+   app.press_in_app(&up);
+   app.press_in_app(&up);
+   let _ = app.receive(
+      Event::MessageUpdate,
+      &mine(900).edited("2026-12-26T12:00:00+00:00"),
+   );
+   app.press_in_app(&up);
+
+   assert_eq!(started(app), ["901 Edit", "900 Edit", "901 Edit"]);
+});
+
 scenario!(skips_deleted_messages, |app| {
    let channel = app.dm().open().id();
    let last = Message::new(902).in_channel(channel);

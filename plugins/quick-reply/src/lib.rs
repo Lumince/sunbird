@@ -233,7 +233,7 @@ struct QuickReply;
    platform: ["windows-x86_64", "linux-x86_64", "macos"],
    grants: [gateway],
    description: "Replies with Ctrl+Up and Ctrl+Down (Command on macOS), and edits your messages with Shift held too",
-   version: "1.0.1",
+   version: "1.0.2",
    author: "Lumince",
    tags: Hook,
    enabled: false,
@@ -306,9 +306,14 @@ impl Plugin for QuickReply {
                .get("edited_timestamp")
                .is_some_and(|at| at.kind() == Kind::Text);
             STATE.with_borrow_mut(|state| {
-               state.picked = state.picked.filter(|picked| {
-                  !(edited && picked.gesture == Gesture::Edit && payload.id() == Some(picked.message))
-               });
+               let Some(saved) = state.picked.take_if(|picked| {
+                  edited && picked.gesture == Gesture::Edit && payload.id() == Some(picked.message)
+               }) else {
+                  return;
+               };
+               state
+                  .presses
+                  .retain(|press| press.channel != saved.channel || press.gesture != Gesture::Edit);
             });
             return;
          },
