@@ -2,7 +2,7 @@
 //!
 //! How it moves, and its pictures, are oneko.js's
 //! (<https://github.com/adryd325/oneko.js>), Copyright © 2022 adryd, under the
-//! MIT license.
+//! MIT license in `ONEKO-JS-LICENSE`.
 
 use std::cell::{
    Cell,
