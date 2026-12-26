@@ -1896,6 +1896,12 @@ impl App {
       RECORDER.looks()
    }
 
+   /// Whether the plugin has a page open.
+   #[must_use]
+   pub fn has_page(&self) -> bool {
+      RECORDER.page().is_some()
+   }
+
    /// The page the plugin has open.
    ///
    /// # Panics
