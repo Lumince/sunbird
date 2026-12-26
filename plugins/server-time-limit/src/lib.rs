@@ -763,7 +763,8 @@ fn timer_button(label: String, left: u64) -> Component {
    })
 }
 
-/// Shows the time left on `guild` under Home, or takes the button down.
+/// Shows the time left on `guild` beside its name, or takes the button down.
+/// Clients that can't draw it there have it under Home.
 fn show_timer(state: &mut State, guild: Option<u64>) {
    let left = guild
       .filter(|_| switch(SHOW_TIMER, true))
@@ -785,7 +786,11 @@ fn show_timer(state: &mut State, guild: Option<u64>) {
       return;
    }
    let mounted = Node::create(tag::TIMER, &timer_button(label, left))
-      .and_then(|node| mount(Slot::ServerList.name(), &node).map(|mounted| (node, mounted)));
+      .and_then(|node| {
+         mount(Slot::ServerHeader.name(), &node)
+            .or_else(|_| mount(Slot::ServerList.name(), &node))
+            .map(|mounted| (node, mounted))
+      });
    match mounted {
       Ok(timer) => state.timer = Some(timer),
       Err(err) => {
@@ -1615,7 +1620,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.4.2",
+   version: "1.5.0",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1625,7 +1630,7 @@ impl Plugin for ServerTimeLimit {
             key:         SHOW_TIMER.to_owned(),
             title:       "Time left button".to_owned(),
             description: Some(
-               "Shows the time left on the open server under Home in the server list (Desktop)"
+               "Shows the time left beside the open server's name (Desktop)"
                   .to_owned(),
             ),
             kind:        Kind::Switch(SwitchSpec {
