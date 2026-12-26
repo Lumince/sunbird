@@ -86,11 +86,9 @@ struct Press {
 #[derive(Default)]
 struct State {
    /// Presses in their order, so a slow read never lets a later one go first,
-   /// and whether they are being answered.
+   /// and whether they are being answered. Each stays until its read is done.
    presses:   VecDeque<Press>,
    answering: bool,
-   /// How many messages of yours came in.
-   sent:      u64,
    /// The author of each message that came in, by its id, for each chat. The
    /// cache can take a moment to have them.
    arrived:   HashMap<u64, BTreeMap<u64, u64>>,
@@ -163,12 +161,13 @@ fn next(ids: &[u64], from: Option<u64>, older: bool) -> Option<u64> {
 
 /// Answers the presses in the order they came.
 async fn answer() {
-   while let Some(press) = STATE.with_borrow_mut(|state| state.presses.pop_front()) {
-      let sent = || STATE.with_borrow(|state| state.sent);
-      let before = sent();
-      let messages = cached(press.channel).await;
-      // A message sent since then ended what the press was for.
-      if sent() == before {
+   let channel = || STATE.with_borrow(|state| state.presses.front().map(|press| press.channel));
+   while let Some(channel) = channel() {
+      let messages = cached(channel).await;
+      // Gone when you sent a message there meanwhile.
+      let press =
+         STATE.with_borrow_mut(|state| state.presses.pop_front_if(|press| press.channel == channel));
+      if let Some(press) = press {
          pick(press, messages);
       }
    }
@@ -234,7 +233,7 @@ struct QuickReply;
    platform: ["windows-x86_64", "linux-x86_64", "macos"],
    grants: [gateway],
    description: "Replies with Ctrl+Up and Ctrl+Down (Command on macOS), and edits your messages with Shift held too",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "Lumince",
    tags: Hook,
    enabled: false,
@@ -321,10 +320,10 @@ impl Plugin for QuickReply {
       let sent = payload.author().is_some() && payload.author() == current_user();
       let message = replyable(&payload.json());
       STATE.with_borrow_mut(|state| {
-         state.sent += u64::from(sent);
-         // Sending ends the reply or edit that was picked.
-         if sent && state.picked.is_some_and(|picked| picked.channel == channel) {
-            state.picked = None;
+         // Sending ends the reply or edit that was picked, and the presses for it.
+         if sent {
+            state.presses.retain(|press| press.channel != channel);
+            state.picked = state.picked.filter(|picked| picked.channel != channel);
          }
          let Some((id, author)) = message else {
             return;

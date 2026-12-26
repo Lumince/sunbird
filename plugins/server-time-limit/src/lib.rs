@@ -922,6 +922,14 @@ async fn notice(guild: u64) {
    mute_until_midnight(guild).await;
 
    let name = guild_name(guild).await;
+   // Extra time may have been added meanwhile.
+   let still = STATE.with_borrow_mut(|state| {
+      state.noticing = blocked(state, guild);
+      state.noticing
+   });
+   if !still {
+      return;
+   }
    let (limit, note) = STATE.with_borrow(|state| {
       (
          state.config.limit(guild).unwrap_or(0),
@@ -1669,7 +1677,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.5.3",
+   version: "1.5.4",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1712,9 +1720,14 @@ impl Plugin for ServerTimeLimit {
          },
       ]);
 
-      let config = storage::get(CONFIG)
-         .and_then(|text| Config::parse(&text))
-         .unwrap_or_default();
+      let config = storage::get(CONFIG);
+      // Nothing saved yet and a failed read look the same, but only after a
+      // failed one is a write refused. Going on without the limits would save
+      // over them later.
+      if config.is_none() && !save_config(&Config::default()) {
+         return Err("the saved limits couldn't be read".to_owned());
+      }
+      let config = config.and_then(|text| Config::parse(&text)).unwrap_or_default();
       let usage = storage::get(USAGE)
          .and_then(|text| Usage::parse(&text))
          .filter(|usage| usage.day == today())
