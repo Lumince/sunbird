@@ -1,6 +1,6 @@
 [package]
 name              = "server-time-limit"
-version           = "1.5.2"
+version           = "1.5.3"
 edition.workspace = true
 publish.workspace = true
 

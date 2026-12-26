@@ -234,6 +234,9 @@ struct Row {
    id:    u32,
    guild: u64,
    card:  Node,
+   /// The limit it was listed with, which the server's menu may tighten while
+   /// the settings are open.
+   saved: Option<u64>,
    limit: String,
    extra: String,
 }
@@ -361,6 +364,7 @@ impl Edit {
          id,
          guild,
          card,
+         saved: limit,
          limit: initial,
          extra: String::new(),
       });
@@ -601,21 +605,27 @@ fn roll_day(state: &mut State) -> bool {
       day,
       ..Usage::default()
    };
+   // Yesterday's last second isn't today's.
+   state.last = now();
+   state.carry = 0;
    true
 }
 
-/// Whether the options were saved.
-fn save_config(config: &Config) -> bool {
-   storage::set(CONFIG, &config.to_json())
-      .inspect_err(|err| write(Level::Warn, &format!("saving the options: {}", err.name())))
+/// Whether the host took `json`. An error can also be about an earlier write
+/// that failed, and then the new value is kept and written with it.
+fn store(key: &str, json: &str) -> bool {
+   storage::set(key, json)
+      .inspect_err(|err| write(Level::Warn, &format!("saving the {key}: {}", err.name())))
       .is_ok()
+      || storage::get(key).as_deref() == Some(json)
 }
 
-/// Whether today's time was saved.
+fn save_config(config: &Config) -> bool {
+   store(CONFIG, &config.to_json())
+}
+
 fn save_usage(usage: &Usage) -> bool {
-   storage::set(USAGE, &usage.to_json())
-      .inspect_err(|err| write(Level::Warn, &format!("saving today's time: {}", err.name())))
-      .is_ok()
+   store(USAGE, &usage.to_json())
 }
 
 fn switch(key: &str, default: bool) -> bool {
@@ -822,7 +832,8 @@ fn tick(state: &mut State, place: &Place) -> Tick {
    let mut elapsed = at.saturating_sub(state.last);
    state.last = at;
    if roll_day(state) {
-      state.carry = 0;
+      elapsed = 0;
+      state.unsaved = 0;
       save_usage(&state.usage);
    }
 
@@ -834,6 +845,9 @@ fn tick(state: &mut State, place: &Place) -> Tick {
       // What the server before it was open for isn't this one's.
       state.carry = 0;
       elapsed = 0;
+      if state.unsaved > 0 && save_usage(&state.usage) {
+         state.unsaved = 0;
+      }
    }
    show_timer(state, guild);
    let Some(guild) = guild.filter(|&guild| state.config.limit(guild).is_some()) else {
@@ -863,9 +877,8 @@ fn tick(state: &mut State, place: &Place) -> Tick {
    show_timer(state, Some(guild));
 
    state.unsaved += u32::try_from(seconds).unwrap_or(SAVE_EVERY);
-   if after == 0 || state.unsaved >= SAVE_EVERY {
+   if (after == 0 || state.unsaved >= SAVE_EVERY) && save_usage(&state.usage) {
       state.unsaved = 0;
-      save_usage(&state.usage);
    }
    if after == 0 {
       Tick::Block(guild)
@@ -1547,10 +1560,12 @@ fn save_options(state: &mut State) -> Option<Vec<u64>> {
       }
    }
    for row in &edit.rows {
-      if let Ok(limit) = row.limit.trim().parse::<u64>() {
+      if let Ok(limit) = row.limit.trim().parse::<u64>()
+         && row.saved != Some(limit)
+      {
          config.limits.insert(row.guild.to_string(), limit);
-         touched.push(row.guild);
       }
+      touched.push(row.guild);
    }
    // Checking one trims it too.
    let passcode = edit.passcode.trim();
@@ -1654,7 +1669,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.5.2",
+   version: "1.5.3",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1758,7 +1773,13 @@ impl Plugin for ServerTimeLimit {
          .and_then(|json| json.get("afk"))
          .and_then(|afk| afk.boolean())
       {
-         STATE.with_borrow_mut(|state| state.away = afk);
+         STATE.with_borrow_mut(|state| {
+            // The second in which it changes counts for neither.
+            if std::mem::replace(&mut state.away, afk) != afk {
+               state.last = now();
+               state.carry = 0;
+            }
+         });
       }
       SendVerdict::Keep
    }
