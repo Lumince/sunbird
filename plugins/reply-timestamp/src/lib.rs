@@ -2,11 +2,18 @@
 //! `ReplyTimestamp`, next to the reply's author. A message's id tells its time,
 //! so this works for one that is deleted or not loaded too.
 
-use std::cell::RefCell;
+use std::cell::{
+   Cell,
+   RefCell,
+};
 
 use sunbird::plugin::{
    entities::Message,
    host::local_offset,
+   log::{
+      Level,
+      write,
+   },
    stores::drawn_message,
    ui::{
       Decorator,
@@ -30,13 +37,9 @@ struct Options {
    hours24: bool,
 }
 
-#[derive(Clone, Copy, sunbird_sdk::Tag)]
-enum Hook {
-   /// A reply arrow.
-   Arrow,
-   Time,
-}
-
+/// After message-latency's icon and text, which are 0 and 1, so neither pair is
+/// split.
+const PRIORITY: i32 = 2;
 const DISCORD_EPOCH: u64 = 1_420_070_400_000;
 const DAY: i64 = 86_400;
 /// Discord's message type for a reply.
@@ -48,7 +51,9 @@ const MONTHS: [&str; 12] = [
 ];
 
 thread_local! {
-   static HEADER: RefCell<Vec<Decorator>> = const { RefCell::new(Vec::new()) };
+   static HEADER: RefCell<Option<Decorator>> = const { RefCell::new(None) };
+   /// Whether the log already says that times can't be shown.
+   static WARNED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The message `message` replies to.
@@ -57,12 +62,17 @@ fn replied_to(message: &Message) -> Option<u64> {
    (kind == REPLY).then(|| message.reply_to()).flatten()
 }
 
-/// When message `id` was sent, in seconds of local time.
-fn sent_at(id: u64) -> i64 {
+/// When message `id` was sent, in seconds of local time, or none when the time
+/// zone can't be read.
+fn sent_at(id: u64) -> Option<i64> {
    let at = (id >> 22) + DISCORD_EPOCH;
    #[expect(clippy::cast_possible_wrap, reason = "a time in seconds")]
    let secs = (at / 1000) as i64;
-   secs + i64::from(local_offset(at).unwrap_or(0))
+   let offset = local_offset(at);
+   if offset.is_none() && !WARNED.replace(true) {
+      write(Level::Warn, "no times are shown: the time zone can't be read");
+   }
+   Some(secs + i64::from(offset?))
 }
 
 /// The year, month (from 0) and day `days` after 1970 began, by Howard
@@ -113,48 +123,43 @@ struct ReplyTimestamp;
    description: "Shows when the message a reply answers was sent",
    version: "1.0.0",
    author: "Lumince",
-   tags: Hook,
    enabled: false,
 )]
 impl Plugin for ReplyTimestamp {
    async fn init() -> Result<(), String> {
-      let header = [Hook::Arrow, Hook::Time]
-         .into_iter()
-         .zip(0..)
-         .map(|(hook, priority)| decorate(hook.into(), Decoration::MessageHeader.name(), priority))
-         .collect::<Result<Vec<_>, _>>()?;
-      HEADER.set(header);
+      HEADER.set(Some(decorate(0, Decoration::MessageHeader.name(), PRIORITY)?));
       Ok(())
    }
 
    async fn setting_changed(_key: OptionsKey, _options: Options) {
       HEADER.with_borrow(|header| {
-         for decorator in header {
+         if let Some(decorator) = header {
             decorator.invalidate(None);
          }
       });
    }
 
-   fn render(tag: Hook, id: u64) -> Option<Rendered> {
+   fn render(_tag: u32, id: u64) -> Option<Rendered> {
       let replied = replied_to(&drawn_message(id)?)?;
-      let piece = match tag {
-         Hook::Arrow => Piece {
-            text:  String::new(),
-            color: None,
-            icons: vec![Glyph {
-               art:   GlyphArt::Svg(ARROW.to_owned()),
-               color: Some(MUTED),
-               uri:   None,
-            }],
-         },
-         Hook::Time => Piece {
-            text:  time(sent_at(replied), sent_at(id), Options::load().hours24),
-            color: Some(MUTED),
-            icons: Vec::new(),
-         },
+      let text = time(sent_at(replied)?, sent_at(id)?, Options::load().hours24);
+      let arrow = Glyph {
+         art:   GlyphArt::Svg(ARROW.to_owned()),
+         color: Some(MUTED),
+         uri:   None,
       };
       Some(Rendered {
-         pieces: vec![piece],
+         pieces: vec![
+            Piece {
+               text:  String::new(),
+               color: None,
+               icons: vec![arrow],
+            },
+            Piece {
+               text,
+               color: Some(MUTED),
+               icons: Vec::new(),
+            },
+         ],
          tint:   None,
       })
    }

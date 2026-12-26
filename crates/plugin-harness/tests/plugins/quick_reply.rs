@@ -35,10 +35,13 @@ scenario!(shift_edits_only_my_messages, |app| {
    let channel = app.dm().open().id();
    arrive(app, &Message::new(900).in_channel(channel).by(app.me()));
    arrive(app, &Message::new(901).in_channel(channel));
+   arrive(app, &Message::new(902).in_channel(channel).by(app.me()));
 
-   app.press_in_app(&Keys::new("up").ctrl().shift());
+   for key in ["up", "up", "down"] {
+      app.press_in_app(&Keys::new(key).ctrl().shift());
+   }
 
-   assert_eq!(started(app), ["900 Edit"]);
+   assert_eq!(started(app), ["902 Edit", "900 Edit", "902 Edit"]);
 });
 
 scenario!(sending_starts_over_from_the_newest, |app| {
@@ -53,4 +56,22 @@ scenario!(sending_starts_over_from_the_newest, |app| {
    app.press_in_app(&up);
 
    assert_eq!(started(app), ["901 Reply", "900 Reply", "902 Reply"]);
+});
+
+scenario!(skips_deleted_messages, |app| {
+   let channel = app.dm().open().id();
+   let last = Message::new(902).in_channel(channel);
+   for id in [900, 901] {
+      arrive(app, &Message::new(id).in_channel(channel));
+   }
+   arrive(app, &last);
+   let _ = app.receive(Event::MessageDelete, &last);
+   app.gateway_json(
+      Event::MessageDeleteBulk,
+      &format!(r#"{{"ids":["901"],"channel_id":"{channel}"}}"#),
+   );
+
+   app.press_in_app(&Keys::new("up").ctrl());
+
+   assert_eq!(started(app), ["900 Reply"]);
 });

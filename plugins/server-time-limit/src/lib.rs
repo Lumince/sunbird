@@ -815,7 +815,7 @@ enum Tick {
 
 fn tick(state: &mut State, place: &Place) -> Tick {
    let at = now();
-   let elapsed = at.saturating_sub(state.last);
+   let mut elapsed = at.saturating_sub(state.last);
    state.last = at;
    if roll_day(state) {
       state.carry = 0;
@@ -827,6 +827,9 @@ fn tick(state: &mut State, place: &Place) -> Tick {
       // Opened just now, so a blocked one is left without a wait.
       state.inside = guild;
       state.left = 0;
+      // What the server before it was open for isn't this one's.
+      state.carry = 0;
+      elapsed = 0;
    }
    show_timer(state, guild);
    let Some(guild) = guild.filter(|&guild| state.config.limit(guild).is_some()) else {
@@ -1524,6 +1527,8 @@ fn save_options(state: &mut State) -> Option<Vec<u64>> {
       return None;
    }
    let edit = state.edit.take()?;
+   // Midnight may have passed since the last tick, and extra time is today's.
+   roll_day(state);
    let mut touched = Vec::new();
    for guild in edit.removed {
       if state.config.limits.remove(&guild.to_string()).is_some() {
@@ -1620,7 +1625,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.5.0",
+   version: "1.5.1",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {

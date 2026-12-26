@@ -12,10 +12,6 @@ use sunbird::plugin::{
       intercept,
    },
    json::Value,
-   log::{
-      Level,
-      write,
-   },
 };
 use sunbird_sdk::SendOp;
 
@@ -25,7 +21,7 @@ struct Options {
       key = "ignored",
       title = "Activities to hide",
       description = "One per line: the name others see, like Minecraft, or the application's id. \
-                     Case doesn't matter",
+                     Case doesn't matter. Changes show the next time Discord updates your status",
       default = "",
       multiline
    )]
@@ -134,15 +130,9 @@ struct IgnoreActivities;
 )]
 impl Plugin for IgnoreActivities {
    async fn init() -> Result<(), String> {
-      match intercept(0, SendOp::PresenceUpdate.op()) {
-         Ok(hook) => HOOK.with_borrow_mut(|held| *held = Some(hook)),
-         Err(err) => {
-            write(
-               Level::Warn,
-               &format!("presence updates can't be changed: {err:?}"),
-            )
-         },
-      }
+      let hook = intercept(0, SendOp::PresenceUpdate.op())
+         .map_err(|err| format!("status updates can't be changed: {err:?}"))?;
+      HOOK.set(Some(hook));
       Ok(())
    }
 

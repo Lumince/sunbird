@@ -1734,14 +1734,14 @@ impl Platform for Desktop {
       let drawn = composer::input::drawn_channel();
       #[cfg(not(any(x86_desktop, arm64_desktop)))]
       let drawn = None::<u64>;
-      let selected = || {
+      let selected = std::cell::LazyCell::new(|| {
          store::meta(&database, "selected")
             .ok()
             .flatten()
             .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
             .unwrap_or_default()
-      };
-      let saved = || selected().channel_id?.parse::<u64>().ok();
+      });
+      let saved = || selected.channel_id.as_deref()?.parse::<u64>().ok();
       let holder = |channel| here_guild::guild(&database, channel);
       let mut channel = drawn.or_else(saved);
       let mut guild = channel.and_then(holder);
@@ -1749,7 +1749,7 @@ impl Platform for Desktop {
       // the server list knows better. Favorites is no server to it.
       if let Some(server) = folder_toggle::selected_server()
          && server != guild
-         && (server.is_some() || !selected().favorites)
+         && (server.is_some() || !selected.favorites)
       {
          channel = saved().filter(|&channel| holder(channel) == server);
          guild = server;
@@ -1757,7 +1757,7 @@ impl Platform for Desktop {
       Here {
          channel: channel.map(|channel| channel.to_string()),
          guild:   guild.map(|guild| guild.to_string()),
-         me:      store::current_user(&files).map(|me| me.to_string()),
+         me:      store::user_of(database.clone()).map(|me| me.to_string()),
       }
    }
 
@@ -3103,37 +3103,50 @@ const DIRECT_MESSAGES: &str = "discord://-/channels/@me";
 fn leave_server() -> bool {
    #[cfg(x86_desktop)]
    {
-      use std::time::{
-         Duration,
-         Instant,
+      use std::{
+         sync::atomic::{
+            AtomicBool,
+            Ordering,
+         },
+         time::{
+            Duration,
+            Instant,
+         },
       };
 
       /// Longer than Discord takes to draw the other page.
       const LEAVING: Duration = Duration::from_secs(1);
       static TRIED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+      /// A press waits for the window to take it, and a second one would come
+      /// back.
+      static PRESSING: AtomicBool = AtomicBool::new(false);
 
+      if PRESSING.load(Ordering::Acquire) {
+         return true;
+      }
       let mut tried = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
       let Some(Some(server)) = folder_toggle::selected_server() else {
          *tried = None;
          return false;
       };
-      if let Some((last, at)) = tried.take()
+      if let Some((last, at)) = *tried
          && last == server
+         && at.elapsed() < LEAVING * 4
       {
-         if at.elapsed() < LEAVING {
-            // Still on its way, and a second press would come back.
-            *tried = Some((last, at));
-            return true;
-         }
-         if at.elapsed() < LEAVING * 4 {
-            return false;
-         }
+         // Within the first second it may still be drawing the other page.
+         return at.elapsed() < LEAVING;
       }
-      *tried = Some((server, Instant::now()));
+      drop(tried);
       // Off this thread, which may be the one the window draws on.
-      std::thread::spawn(|| {
-         if gpui_actions::dispatch("nav::TogglePreviousGuild").is_err() {
-            let _ = open_in_phoenix(DIRECT_MESSAGES);
+      PRESSING.store(true, Ordering::Release);
+      std::thread::spawn(move || {
+         let pressed = gpui_actions::dispatch("nav::TogglePreviousGuild");
+         *TRIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((server, Instant::now()));
+         PRESSING.store(false, Ordering::Release);
+         if pressed.is_err()
+            && let Err(err) = open_in_phoenix(DIRECT_MESSAGES)
+         {
+            log::warn!("can't go to direct messages: {err:?}");
          }
       });
       true

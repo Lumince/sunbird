@@ -84,7 +84,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`picture-in-picture`](plugins/picture-in-picture) | Keeps a video or sound from chat playing in a small floating player when you scroll past it or switch channels (Windows and Linux) |
 | [`preview-message`](plugins/preview-message) | Adds a button by the message box that shows how the message you are typing will look, as your other plugins would send it, without sending it |
 | [`quick-delete`](plugins/quick-delete) | Adds a message action that deletes your message without asking to confirm |
-| [`quick-reply`](plugins/quick-reply) | Replies with Ctrl+Up and Ctrl+Down, and edits your messages with Shift held too (Desktop) |
+| [`quick-reply`](plugins/quick-reply) | Replies with Ctrl+Up and Ctrl+Down (Command on macOS), and edits your messages with Shift held too (Desktop) |
 | [`send-timestamps`](plugins/send-timestamps) | Turns a time you send in backticks into a Discord timestamp |
 | [`silent-message-toggle`](plugins/silent-message-toggle) | Sends messages without notifying anyone, from a chat bar button, when they start with a prefix, or always |
 | [`silent-typing`](plugins/silent-typing) | Prevents Discord from sending typing indicators |

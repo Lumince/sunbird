@@ -4,6 +4,7 @@ use std::{
       BTreeMap,
       HashMap,
       HashSet,
+      VecDeque,
    },
 };
 
@@ -49,7 +50,9 @@ enum Hook {
    EditOlder,
    EditNewer,
    Created,
+   Updated,
    Deleted,
+   DeletedMany,
 }
 
 /// Messages of a chat to pick from, the newest ones.
@@ -72,8 +75,22 @@ struct Picked {
    at:      u64,
 }
 
+/// A shortcut press that is still to be answered.
+#[derive(Clone, Copy)]
+struct Press {
+   channel: u64,
+   gesture: Gesture,
+   older:   bool,
+}
+
 #[derive(Default)]
 struct State {
+   /// Presses in their order, so a slow read never lets a later one go first,
+   /// and whether they are being answered.
+   presses:   VecDeque<Press>,
+   answering: bool,
+   /// How many messages of yours came in.
+   sent:      u64,
    /// The author of each message that came in, by its id, for each chat. The
    /// cache can take a moment to have them.
    arrived:   HashMap<u64, BTreeMap<u64, u64>>,
@@ -144,8 +161,35 @@ fn next(ids: &[u64], from: Option<u64>, older: bool) -> Option<u64> {
    }
 }
 
-async fn pick(channel: u64, gesture: Gesture, older: bool) {
-   let mut messages = cached(channel).await;
+/// Answers the presses in the order they came.
+async fn answer() {
+   while let Some(press) = STATE.with_borrow_mut(|state| state.presses.pop_front()) {
+      let sent = || STATE.with_borrow(|state| state.sent);
+      let before = sent();
+      let messages = cached(press.channel).await;
+      // A message sent since then ended what the press was for.
+      if sent() == before {
+         pick(press, messages);
+      }
+   }
+}
+
+fn forget(state: &mut State, message: u64) {
+   for arrived in state.arrived.values_mut() {
+      arrived.remove(&message);
+   }
+   if state.deleted.len() >= CHATS * KEPT {
+      state.deleted.clear();
+   }
+   state.deleted.insert(message);
+}
+
+fn pick(press: Press, mut messages: BTreeMap<u64, u64>) {
+   let Press {
+      channel,
+      gesture,
+      older,
+   } = press;
    let me = current_user();
    let at = now();
    let (ids, from) = STATE.with_borrow(|state| {
@@ -187,9 +231,9 @@ async fn pick(channel: u64, gesture: Gesture, older: bool) {
 struct QuickReply;
 
 #[sunbird_sdk::plugin(
-   platform: "desktop",
+   platform: ["windows-x86_64", "linux-x86_64", "macos"],
    grants: [gateway],
-   description: "Replies with Ctrl+Up and Ctrl+Down, and edits your messages with Shift held too",
+   description: "Replies with Ctrl+Up and Ctrl+Down (Command on macOS), and edits your messages with Shift held too",
    version: "1.0.0",
    author: "Lumince",
    tags: Hook,
@@ -204,7 +248,9 @@ impl Plugin for QuickReply {
       };
       let hooks = vec![
          subscribe(Hook::Created.into(), Event::MessageCreate.name(), all)?,
+         subscribe(Hook::Updated.into(), Event::MessageUpdate.name(), all)?,
          subscribe(Hook::Deleted.into(), Event::MessageDelete.name(), all)?,
+         subscribe(Hook::DeletedMany.into(), Event::MessageDeleteBulk.name(), all)?,
       ];
       let mut shortcuts = Vec::new();
       for (hook, key, shift) in [
@@ -224,6 +270,9 @@ impl Plugin for QuickReply {
             Err(err) => write(Level::Warn, &format!("no {key} shortcut: {}", err.name())),
          }
       }
+      if shortcuts.is_empty() {
+         return Err("none of the shortcuts could be added".to_owned());
+      }
       STATE.with_borrow_mut(|state| {
          state.hooks = hooks;
          state.shortcuts = shortcuts;
@@ -232,16 +281,39 @@ impl Plugin for QuickReply {
    }
 
    async fn gateway_event(tag: Hook, payload: &Payload) {
-      if tag == Hook::Deleted {
-         if let Some(message) = payload.id() {
+      match tag {
+         Hook::Deleted => {
+            if let Some(message) = payload.id() {
+               STATE.with_borrow_mut(|state| forget(state, message));
+            }
+            return;
+         },
+         Hook::DeletedMany => {
+            let ids = payload.json().get("ids").map(|ids| ids.items());
             STATE.with_borrow_mut(|state| {
-               if state.deleted.len() >= CHATS * KEPT {
-                  state.deleted.clear();
+               for id in ids.unwrap_or_default() {
+                  if let Some(id) = id.text().and_then(|id| id.parse().ok()) {
+                     forget(state, id);
+                  }
                }
-               state.deleted.insert(message);
             });
-         }
-         return;
+            return;
+         },
+         Hook::Updated => {
+            // Saving an edit ends it. A link's preview updates a message too, but
+            // only an edit is given a time.
+            let edited = payload
+               .json()
+               .get("edited_timestamp")
+               .is_some_and(|at| at.kind() == Kind::Text);
+            STATE.with_borrow_mut(|state| {
+               state.picked = state.picked.filter(|picked| {
+                  !(edited && picked.gesture == Gesture::Edit && payload.id() == Some(picked.message))
+               });
+            });
+            return;
+         },
+         _ => {},
       }
       let Some(channel) = payload.channel() else {
          return;
@@ -249,6 +321,7 @@ impl Plugin for QuickReply {
       let sent = payload.author().is_some() && payload.author() == current_user();
       let message = replyable(&payload.json());
       STATE.with_borrow_mut(|state| {
+         state.sent += u64::from(sent);
          // Sending ends the reply or edit that was picked.
          if sent && state.picked.is_some_and(|picked| picked.channel == channel) {
             state.picked = None;
@@ -279,8 +352,19 @@ impl Plugin for QuickReply {
          Hook::ReplyNewer => (Gesture::Reply, false),
          Hook::EditOlder => (Gesture::Edit, true),
          Hook::EditNewer => (Gesture::Edit, false),
-         Hook::Created | Hook::Deleted => return,
+         Hook::Created | Hook::Updated | Hook::Deleted | Hook::DeletedMany => return,
       };
-      pick(channel, gesture, older).await;
+      let answering = STATE.with_borrow_mut(|state| {
+         state.presses.push_back(Press {
+            channel,
+            gesture,
+            older,
+         });
+         std::mem::replace(&mut state.answering, true)
+      });
+      if !answering {
+         answer().await;
+         STATE.with_borrow_mut(|state| state.answering = false);
+      }
    }
 }
