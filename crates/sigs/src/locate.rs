@@ -2258,8 +2258,7 @@ pub const LOCATORS: &[Locator] = &[
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(avatar_zoom::X86_ONLY.to_owned())
          } else {
-            media_pip::media_pip(ix)
-               .map(|at| format!("answer {:#x}, setting {:#x}", at.answer, at.setting))
+            media_pip::media_pip(ix).map(|at| format!("{at:x?}"))
          }
       },
    },
