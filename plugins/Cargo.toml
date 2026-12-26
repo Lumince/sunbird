@@ -6,6 +6,7 @@ members  = [
   "anonymise-file-names",
   "audio-spectrum",
   "better-folders",
+  "better-youtube-embeds",
   "bigger-stream-preview",
   "block-keywords",
   "blur-nsfw",
