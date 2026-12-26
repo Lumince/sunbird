@@ -333,13 +333,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "friends-since"
-version = "1.0.0"
-dependencies = [
- "sunbird-sdk",
-]
-
-[[package]]
 name = "game-activity-toggle"
 version = "1.2.0"
 dependencies = [
@@ -929,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "server-time-limit"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "sunbird-sdk",
 ]

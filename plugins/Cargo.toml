@@ -42,7 +42,6 @@ members  = [
   "fix-images-quality",
   "fix-spotify-embeds",
   "font-changer",
-  "friends-since",
   "game-activity-toggle",
   "gif-names",
   "gif-paste",

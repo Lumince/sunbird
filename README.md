@@ -100,7 +100,6 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | Plugin | What it does |
 |---|---|
 | [`auto-dnd-while-playing`](plugins/auto-dnd-while-playing) | Sets you to Do Not Disturb while you play a game, and puts your status back after (Desktop) |
-| [`friends-since`](plugins/friends-since) | Shows when you became friends with someone, in their profile on phones and in the menu on them on Desktop |
 | [`global-badges`](plugins/global-badges) | Shows user badges from other Discord client mods on profiles |
 | [`member-count`](plugins/member-count) | Shows how many members a server has, and how many are online, in its tooltip in the server list (Desktop) |
 | [`muted-voice-preview`](plugins/muted-voice-preview) | Shows avatars from voice channels you can see when you hover over a muted server (Desktop) |
