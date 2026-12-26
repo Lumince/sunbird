@@ -404,6 +404,13 @@ fn pill(button: &Button) -> Option<RawDiv> {
    Some(pill)
 }
 
+/// Tells the plugin of button `id` it was pressed.
+pub fn pressed(id: u64) {
+   if let Some(tx) = worker() {
+      let _ = tx.send(id);
+   }
+}
+
 /// A press on a button. It is zero-sized, so the button's id rides in its data
 /// pointer, which GPUI never reads or frees.
 static PRESS_VTBL: RcFnVtbl = RcFnVtbl {
@@ -428,11 +435,8 @@ unsafe fn press(
    _app: *mut u8,
 ) {
    let _ = panic::catch_unwind(|| {
-      if phase == modal::PHASE_BUBBLE
-         && modal::hovered(hitbox, window)
-         && let Some(tx) = worker()
-      {
-         let _ = tx.send(data as u64);
+      if phase == modal::PHASE_BUBBLE && modal::hovered(hitbox, window) {
+         pressed(data as u64);
       }
    });
 }

@@ -22,7 +22,10 @@ impl TryFrom<MountSlot> for MobileSlot {
          MountSlot::ComposerActions => Ok(Self::Composer),
          MountSlot::HeaderActions => Ok(Self::Header),
          MountSlot::GifPicker => Ok(Self::GifPicker),
-         MountSlot::ServerList | MountSlot::AccountActions | MountSlot::DmHeaderActions => {
+         MountSlot::ServerList
+         | MountSlot::ServerHeader
+         | MountSlot::AccountActions
+         | MountSlot::DmHeaderActions => {
             Err(UiRefusal::NotOnThisPlatform)
          },
       }

@@ -128,6 +128,8 @@ pub mod scroll;
 #[cfg(desktop_locators)]
 pub mod selectable;
 #[cfg(desktop_locators)]
+pub mod server_header;
+#[cfg(desktop_locators)]
 pub mod server_tooltip;
 #[cfg(desktop_locators)]
 pub mod settings;
@@ -1481,6 +1483,19 @@ pub const LOCATORS: &[Locator] = &[
       name:     "message row",
       families: DESKTOP,
       run:      |ix| message::message_row(ix).map(|row| format!("{row:x?}")),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "server header",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            Ok("arm64 not supported yet".to_owned())
+         } else {
+            server_header::name_append(ix, gpui::gpui(ix)?.div_into_any)
+               .map(|site| format!("name added @ {site:#x}"))
+         }
+      },
    },
    #[cfg(desktop_locators)]
    Locator {

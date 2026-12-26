@@ -107,6 +107,8 @@ pub enum MountSlot {
    /// In the Direct Messages header, beside Discord's own controls.
    /// Desktop only.
    DmHeaderActions,
+   /// Beside the open server's name, above its channels. Desktop only.
+   ServerHeader,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

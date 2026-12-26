@@ -135,6 +135,7 @@ mod rows;
 mod safe_mode;
 mod scrolling;
 mod selectable;
+mod server_header;
 mod server_icon;
 mod server_list;
 mod server_tooltip;
@@ -686,6 +687,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("server_tooltip", || server_tooltip::install(&image, &ix));
    feature("folder_icons", || folder_icons::install(&image, &ix));
    feature("server_list", || server_list::install(&image, &ix));
+   feature("server_header", || server_header::install(&image, &ix));
    feature("dm_list", || dm_list::install(&image, &ix));
    feature("avatar_viewer", || avatar_viewer::install(&image, &ix));
    feature("timestamps", || timestamps::install(&image, &ix));
@@ -1218,6 +1220,7 @@ impl Platform for Desktop {
          MountSlot::AccountActions => buttons::account_hooked(),
          MountSlot::HeaderActions => toolbar::ready(),
          MountSlot::ServerList => server_list::ready(),
+         MountSlot::ServerHeader => server_header::ready(),
          MountSlot::GifPicker => gif_picker::buttons_ready(),
          MountSlot::DmHeaderActions => dm_list::ready(),
       };
@@ -1290,6 +1293,9 @@ impl Platform for Desktop {
                ghost: button.style == ButtonStyle::Ghost,
             });
          },
+         Some(MountSlot::ServerHeader) => {
+            server_header::set(server_header::Button { id, label, tint });
+         },
          Some(MountSlot::GifPicker) => gif_picker::set_button(
             buttons::Button {
                id,
@@ -1314,6 +1320,7 @@ impl Platform for Desktop {
          Some(MountSlot::ComposerActions | MountSlot::AccountActions) => buttons::remove(&[id]),
          Some(MountSlot::HeaderActions) => toolbar::remove(id),
          Some(MountSlot::ServerList) => server_list::remove(&[id]),
+         Some(MountSlot::ServerHeader) => server_header::remove(id),
          Some(MountSlot::GifPicker) => gif_picker::remove(id),
          Some(MountSlot::DmHeaderActions) => dm_list::remove_header_button(id),
          None => folder_icons::remove(id),

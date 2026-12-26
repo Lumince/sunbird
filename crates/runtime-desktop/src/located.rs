@@ -491,6 +491,12 @@ pub static SELECTION_COPY: Locator<usize> =
    Locator::new("selectable::copy_selection", |ix| selectable::copy_selection(ix));
 pub static RAIL_LIST: Locator<List> = Locator::new("rail::list", |ix| rail::list(ix));
 pub static RAIL_ITEM: Locator<usize> = Locator::new("rail::item", |ix| rail::item(ix));
+pub static SERVER_HEADER: Locator<usize> = Locator::new("server_header::name_append", |ix| {
+   if ix.isa == phoenix_sigs::index::Isa::Aarch64 {
+      return Err("not located on arm64".to_owned());
+   }
+   locate::server_header::name_append(ix, GPUI.get(ix)?.div_into_any)
+});
 pub static RAIL_FOLDERS: Locator<rail::Folders> =
    Locator::new("rail::folders", |ix| rail::folders(ix));
 pub static FOLDER_TRANSITION: Locator<usize> =
@@ -688,6 +694,7 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &SELECTABLE,
       &SELECTION_COPY,
       &RAIL_ITEM,
+      &SERVER_HEADER,
       &RAIL_FOLDERS,
       &DISMISS_STACK,
       &CHANNEL_SIDEBAR,

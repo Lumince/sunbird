@@ -472,6 +472,8 @@ names! {
       AccountActions = "account-actions",
       HeaderActions = "header-actions",
       ServerList = "server-list",
+      /// Beside the open server's name, above its channels, on Desktop.
+      ServerHeader = "server-header",
       GifPicker = "gif-picker",
       SettingsPage = "settings-page",
       /// In the Direct Messages header, beside Discord's own controls, on Desktop.
