@@ -203,7 +203,7 @@ impl Config {
    }
 }
 
-#[derive(Default, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
+#[derive(Clone, Default, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
 struct Usage {
    /// The local day this counts, `YYYY-MM-DD`.
    day:   String,
@@ -545,6 +545,8 @@ struct State {
 thread_local! {
    static STATE: RefCell<State> = RefCell::default();
    static STARTED: Cell<bool> = const { Cell::new(false) };
+   /// The settings are being put together, so a second press opens no others.
+   static OPENING: Cell<bool> = const { Cell::new(false) };
 }
 
 // Day and usage.
@@ -602,16 +604,18 @@ fn roll_day(state: &mut State) -> bool {
    true
 }
 
-fn save_config(config: &Config) {
-   if let Err(err) = storage::set(CONFIG, &config.to_json()) {
-      write(Level::Warn, &format!("saving the options: {}", err.name()));
-   }
+/// Whether the options were saved.
+fn save_config(config: &Config) -> bool {
+   storage::set(CONFIG, &config.to_json())
+      .inspect_err(|err| write(Level::Warn, &format!("saving the options: {}", err.name())))
+      .is_ok()
 }
 
-fn save_usage(usage: &Usage) {
-   if let Err(err) = storage::set(USAGE, &usage.to_json()) {
-      write(Level::Warn, &format!("saving today's time: {}", err.name()));
-   }
+/// Whether today's time was saved.
+fn save_usage(usage: &Usage) -> bool {
+   storage::set(USAGE, &usage.to_json())
+      .inspect_err(|err| write(Level::Warn, &format!("saving today's time: {}", err.name())))
+      .is_ok()
 }
 
 fn switch(key: &str, default: bool) -> bool {
@@ -1209,6 +1213,14 @@ fn check_gate(state: &mut State) -> bool {
 // The settings.
 
 async fn show_options() {
+   if OPENING.replace(true) {
+      return;
+   }
+   load_options().await;
+   OPENING.set(false);
+}
+
+async fn load_options() {
    let limits: Vec<(u64, u64)> = STATE.with_borrow(|state| {
       state
          .config
@@ -1503,13 +1515,14 @@ fn validate(edit: &Edit, has_passcode: bool) -> Option<&'static str> {
    if edit.access != "passcode" {
       return None;
    }
-   if edit.passcode != edit.confirm {
+   let passcode = edit.passcode.trim();
+   if passcode != edit.confirm.trim() {
       return Some("Passcodes don't match.");
    }
-   if !edit.passcode.is_empty() && edit.passcode.chars().count() < 4 {
+   if !passcode.is_empty() && passcode.chars().count() < 4 {
       return Some("Passcodes must be at least 4 characters.");
    }
-   if edit.passcode.is_empty() && !has_passcode {
+   if passcode.is_empty() && !has_passcode {
       return Some("Set a passcode first.");
    }
    None
@@ -1526,35 +1539,51 @@ fn save_options(state: &mut State) -> Option<Vec<u64>> {
       toast(&format!("Not saved: {problem}"));
       return None;
    }
-   let edit = state.edit.take()?;
-   // Midnight may have passed since the last tick, and extra time is today's.
-   roll_day(state);
+   let mut config = state.config.clone();
    let mut touched = Vec::new();
-   for guild in edit.removed {
-      if state.config.limits.remove(&guild.to_string()).is_some() {
-         touched.push(guild);
+   for guild in &edit.removed {
+      if config.limits.remove(&guild.to_string()).is_some() {
+         touched.push(*guild);
       }
    }
    for row in &edit.rows {
-      let key = row.guild.to_string();
       if let Ok(limit) = row.limit.trim().parse::<u64>() {
-         state.config.limits.insert(key.clone(), limit);
+         config.limits.insert(row.guild.to_string(), limit);
          touched.push(row.guild);
       }
-      if let Ok(extra) = row.extra.trim().parse::<u64>() {
-         *state.usage.bonus.entry(key).or_default() += extra * 60;
-      }
    }
-   if edit.access == "passcode" && !edit.passcode.is_empty() {
-      state.config.passcode = sha256::hex(&edit.passcode);
+   // Checking one trims it too.
+   let passcode = edit.passcode.trim();
+   if edit.access == "passcode" && !passcode.is_empty() {
+      config.passcode = sha256::hex(passcode);
    }
-   state.config.access = edit.access;
-   state.config.difficulty = edit.difficulty;
-   state.config.message = edit.message;
-   state.config.mute = edit.mute;
-   state.config.lock = edit.lock;
-   save_config(&state.config);
-   save_usage(&state.usage);
+   config.access.clone_from(&edit.access);
+   config.difficulty.clone_from(&edit.difficulty);
+   config.message.clone_from(&edit.message);
+   config.mute = edit.mute;
+   config.lock = edit.lock;
+   let extras = edit
+      .rows
+      .iter()
+      .filter_map(|row| Some((row.guild.to_string(), row.extra.trim().parse::<u64>().ok()?)))
+      .collect::<Vec<_>>();
+   // Midnight may have passed since the last tick, and extra time is today's.
+   roll_day(state);
+   let mut usage = state.usage.clone();
+   for (key, extra) in extras {
+      *usage.bonus.entry(key).or_default() += extra * 60;
+   }
+   // What wasn't saved stays typed in, and extra time counts only once it is.
+   let saved = save_config(&config) && {
+      state.config = config;
+      save_usage(&usage)
+   };
+   if !saved {
+      toast("The settings couldn't be saved");
+      return None;
+   }
+   state.usage = usage;
+   state.edit = None;
    // The plugin's own mutes are kept with today's usage, so they're checked
    // too.
    touched.extend(
@@ -1625,7 +1654,7 @@ struct ServerTimeLimit;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, gateway_send],
    description: "Sets daily time limits for servers. Once a server's time is used up, it's blocked until midnight",
-   version: "1.5.1",
+   version: "1.5.2",
    author: "Lumince",
 )]
 impl Plugin for ServerTimeLimit {
@@ -1760,17 +1789,23 @@ impl Plugin for ServerTimeLimit {
             .limit(id)
             .is_some_and(|current| minutes > current)
          {
-            return false;
+            return None;
          }
-         state.config.limits.insert(id.to_string(), minutes);
-         save_config(&state.config);
-         true
+         let mut config = state.config.clone();
+         config.limits.insert(id.to_string(), minutes);
+         let saved = save_config(&config);
+         if saved {
+            state.config = config;
+         }
+         Some(saved)
       });
-      if set {
+      if set == Some(true) {
          toast(&format!("Limited to {}", preset_label(minutes)));
          if STATE.with_borrow(|state| blocked(state, id)) {
             mute_until_midnight(id).await;
          }
+      } else if set == Some(false) {
+         toast("The limit couldn't be saved");
       } else {
          toast("Raise or remove limits in the Server Time Limit settings");
       }

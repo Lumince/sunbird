@@ -96,3 +96,29 @@ scenario!(
       ]);
    }
 );
+
+scenario!(opens_with_a_passcode_typed_with_a_space, |app| {
+   let says = |words: &str| app.page().texts().iter().any(|text| text.contains(words));
+   app.setting("options").press();
+   if says("Solve this problem") {
+      let page = app.page();
+      let texts = page.texts();
+      let shown = texts.iter().find_map(|text| text.strip_suffix(" = ?")).expect("a problem");
+      let (a, rest) = shown.split_once(" × ").expect("a product");
+      let (b, c) = rest.split_once(" + ").expect("a sum");
+      let [a, b, c] = [a, b, c].map(|number| number.parse::<u32>().unwrap());
+      page.type_text(0, &(a * b + c).to_string());
+      press(app, "OK");
+   }
+   app.page().pick(0, "passcode");
+   for input in [1, 2] {
+      app.page().type_text(input, "hunter22 ");
+   }
+   press(app, "Save");
+
+   app.setting("options").press();
+   assert!(says("Enter your passcode"));
+   app.page().type_text(0, "hunter22");
+   press(app, "OK");
+   assert!(says("Server limits"));
+});
