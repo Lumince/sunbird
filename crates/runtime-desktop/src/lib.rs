@@ -1603,7 +1603,9 @@ impl Platform for Desktop {
 
       #[derive(serde::Deserialize)]
       struct Selected {
-         channel_id: String,
+         channel_id: Option<String>,
+         #[serde(default)]
+         favorites: bool,
       }
 
       let Some(database) = phoenix_runtime::state()
@@ -1616,19 +1618,25 @@ impl Platform for Desktop {
       #[cfg(not(any(x86_desktop, arm64_desktop)))]
       let drawn = None::<u64>;
       let meta = |key| store::meta(&database, key).ok().flatten();
-      let channel = drawn.map(|channel| channel.to_string()).or_else(|| {
-         meta("selected")
-            .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
-            .map(|selected| selected.channel_id)
+      let selected = std::cell::LazyCell::new(|| {
+         meta("selected").and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
       });
-      let guild = channel
-         .as_deref()
-         .and_then(|channel| channel.parse::<u64>().ok())
-         .and_then(|channel| here_guild::guild(&database, channel))
-         .map(|guild| guild.to_string());
+      let saved = || selected.as_ref()?.channel_id.as_deref()?.parse::<u64>().ok();
+      let holder = |channel| here_guild::guild(&database, channel);
+      let mut channel = drawn.or_else(saved);
+      let mut guild = channel.and_then(holder);
+      // Friends has no composer. Ignore the last server drawn there, but
+      // keep a server channel opened through Favorites.
+      if guild.is_some()
+         && folder_toggle::no_server_selected()
+         && !selected.as_ref().is_some_and(|page| page.favorites)
+      {
+         channel = saved().filter(|&id| holder(id).is_none());
+         guild = None;
+      }
       Here {
-         channel,
-         guild,
+         channel: channel.map(|id| id.to_string()),
+         guild:   guild.map(|id| id.to_string()),
          me:      meta("me")
             .and_then(|raw| serde_json::from_str::<Me>(&raw).ok())
             .map(|me| me.id),
@@ -1843,7 +1851,10 @@ impl Platform for Desktop {
    }
 
    fn open_url(&self, url: &str) -> Result<(), UiRefusal> {
-      open_url(url)
+      open_url(url).map_err(|err| {
+         log::warn!("open URL: {err}");
+         UiRefusal::Failed
+      })
    }
 
    fn discord_texts(&self, asked: &[(String, String)]) -> Vec<String> {
@@ -2875,28 +2886,28 @@ fn install_update(
    })
 }
 
-fn open_url(url: &str) -> Result<(), UiRefusal> {
-   // Windows may route discord:// to another client. Phoenix forwards a link
-   // passed on its command line to the running window.
-   #[cfg(windows)]
-   if is_page_link(url) {
-      return std::env::current_exe()
+fn open_url(url: &str) -> Result<(), phoenix_ui_desktop::Error> {
+   // The system handler may belong to a different client. Phoenix forwards
+   // page links on its command line to its running window.
+   if url == "discord://-/channels/@me" || cfg!(windows) && is_page_link(url) {
+      let child = std::env::current_exe()
          .and_then(|exe| std::process::Command::new(exe).arg(url).spawn())
-         .map(drop)
-         .map_err(|err| {
-            log::warn!("open a page link: {err}");
-            UiRefusal::Failed
-         });
+         .map_err(|err| phoenix_ui_desktop::Error::Platform { message: err.to_string() })?;
+      // On Unix the child must be reaped. Some builds wait until Discord exits.
+      #[cfg(unix)]
+      std::thread::spawn(move || {
+         let mut child = child;
+         let _ = child.wait();
+      });
+      #[cfg(not(unix))]
+      drop(child);
+      return Ok(());
    }
-   phoenix_ui_desktop::open_url(url).map_err(|err| {
-      log::warn!("open URL: {err}");
-      UiRefusal::Failed
-   })
+   phoenix_ui_desktop::open_url(url)
 }
 
 /// Whether `url` names a page in Discord, like a message or a profile, and
 /// holds nothing else a command line could take another way.
-#[cfg(windows)]
 fn is_page_link(url: &str) -> bool {
    url.strip_prefix("discord://-/").is_some_and(|page| {
       !page.is_empty()

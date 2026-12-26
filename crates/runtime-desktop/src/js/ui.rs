@@ -3816,7 +3816,7 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
                ),
             ));
          }
-         phoenix_ui_desktop::open_url(&url)
+         crate::open_url(&url)
             .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))
       })?,
    )?;
