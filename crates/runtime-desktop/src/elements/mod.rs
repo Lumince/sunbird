@@ -562,6 +562,10 @@ pub fn header_clicks() -> bool {
    crate::double_click::wasm_clicks() && supported()
 }
 
+fn measure_icons() -> bool {
+   (crate::double_click::wasm_clicks() || crate::context_menu::toolbar_secondary()) && supported()
+}
+
 fn measure_composer() -> bool {
    crate::composer::room::active() && supported()
 }
@@ -592,7 +596,7 @@ fn hooks(sheet: Option<&Sheet>) -> [(&'static Hook, bool); 8] {
       // Painting tells where the icons in message headers are.
       (
          quad,
-         ending(Target::Box) || lens || row || header_clicks() || measure_composer(),
+         ending(Target::Box) || lens || row || measure_icons() || measure_composer(),
       ),
       (&paint::LOTTIE, ending(Target::Icon)),
    ]
@@ -899,7 +903,7 @@ impl Flushed {
          lensing(),
          crate::voice_preview::wanted(),
          gradient::wanted(),
-         header_clicks(),
+         measure_icons(),
          measure_composer(),
       );
       let paints_changed = std::mem::replace(&mut self.paints, paints) != paints;

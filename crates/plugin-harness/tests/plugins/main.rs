@@ -5,6 +5,7 @@
 //! [`plugin_harness::Paths::from_env`] reads them, which
 //! `scripts/test-plugins.nu` sets up.
 
+mod active_account_badge;
 mod add_attachments;
 mod always_animate;
 mod always_expand_roles;

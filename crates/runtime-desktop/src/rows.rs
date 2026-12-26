@@ -29,7 +29,8 @@ fn needs_message() -> bool {
    if crate::role_colors::reads_rows() {
       return true;
    }
-   crate::double_click::active()
+   crate::context_menu::active(phoenix_runtime::MenuTarget::MessageToolbar) != 0
+      || crate::double_click::active()
       || crate::accessories::active()
       || crate::members::HEADERS.active()
       || crate::media_actions::active()
