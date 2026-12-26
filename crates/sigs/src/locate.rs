@@ -624,6 +624,17 @@ fn on_profiles_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) -> 
    }
 }
 
+/// `found` as text on the builds whose names are drawn in role colors, and a
+/// note elsewhere.
+#[cfg(desktop_locators)]
+fn on_role_colors_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) -> Found<String> {
+   if (ix.isa, ix.image.format) == (Isa::Aarch64, phoenix_hook::image::Format::MachO) {
+      found()
+   } else {
+      on_profiles_target(ix, found)
+   }
+}
+
 /// `found` as text where element rules run, and a note elsewhere.
 #[cfg(desktop_locators)]
 fn on_elements_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) -> Found<String> {
@@ -1016,7 +1027,10 @@ pub const LOCATORS: &[Locator] = &[
       name:     "mention style",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
+         on_role_colors_target(ix, || {
+            if ix.isa == Isa::Aarch64 {
+               return role_colors::mention_runs(ix).map(|found| format!("{found:x?}"));
+            }
             role_colors::mention_style(ix).map(|found| format!("{found:x?}"))
          })
       },
@@ -1039,7 +1053,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "member list role header",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
+         on_role_colors_target(ix, || {
             let text = header::node_text(ix, &header::message_header(ix)?)?;
             role_colors::member_group(ix, text.color).map(|found| format!("{found:x?}"))
          })
@@ -1050,7 +1064,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "voice user name",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
+         on_role_colors_target(ix, || {
             role_colors::voice_name(ix).map(|found| format!("{found:x?}"))
          })
       },
@@ -1060,7 +1074,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "reactor name",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
+         on_role_colors_target(ix, || {
             role_colors::reactor_name(ix).map(|found| format!("{found:x?}"))
          })
       },
@@ -1070,7 +1084,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "poll voter name",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
+         on_role_colors_target(ix, || {
             role_colors::voter_name(ix).map(|found| format!("{found:x?}"))
          })
       },
@@ -2903,10 +2917,12 @@ pub const LOCATORS: &[Locator] = &[
          let registry = ix.registry()?;
          let id = registry.id("READY").ok_or("the registry has no READY")?;
          let source = ready::source_of(ix, registry.entry(id).handler)?;
+         let dispatch = source.dispatch.map(|addr| hookable(ix, addr)).transpose()?;
          Ok(format!(
-            "{} (text {})",
+            "{} (text {}{})",
             hookable(ix, source.handler)?,
-            hookable(ix, source.text)?
+            hookable(ix, source.text)?,
+            dispatch.map_or_else(String::new, |addr| format!(", dispatch {addr}"))
          ))
       },
    },
@@ -3062,13 +3078,26 @@ pub fn windows_restart_script_for(prefix: &str) -> String {
 /// Where [`WINDOWS_RESTART_SCRIPT`] sits, under either of
 /// [`WINDOWS_RESTART_PREFIXES`], read from the image alone.
 #[cfg(desktop_locators)]
-pub fn windows_restart_script(image: &Image<'_>) -> Found<usize> {
+pub fn windows_restart_script(image: &Image<'_>) -> Found<Option<usize>> {
    let found = WINDOWS_RESTART_PREFIXES
       .into_iter()
       .flat_map(|prefix| image.find_data(windows_restart_script_for(prefix).as_bytes()))
       .collect::<Vec<_>>();
-   crate::one("Windows restart script", &found)
+   // Earlier builds have both paths, so the native flag alone must not hide a
+   // changed script.
+   let named = [&b"ZED_RESTART_"[..], b"GPUI_RESTART_"];
+   if found.is_empty()
+      && named.iter().all(|name| image.find_data(name).is_empty())
+      && !image.find_data(RELAUNCH_FLAG).is_empty()
+   {
+      return Ok(None);
+   }
+   crate::one("Windows restart script", &found).map(Some)
 }
+
+/// Ctrl+R launches `Discord.exe --phoenix-relaunch <pid>` on Windows.
+#[cfg(desktop_locators)]
+pub const RELAUNCH_FLAG: &[u8] = b"--phoenix-relaunch";
 
 /// Which of [`WINDOWS_RESTART_PREFIXES`] the script at `at` uses.
 #[cfg(desktop_locators)]
@@ -4348,9 +4377,14 @@ fn stack_arity_where(
 /// an SSE instruction, which [`stack_arity`] leaves out.
 #[cfg(desktop_locators)]
 pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
-   const PASSED: usize = 10;
+   passes_on_limit(ix, func, 10)
+}
+
+/// [`passes_on`] for a hook that passes on only `passed` arguments.
+#[cfg(desktop_locators)]
+fn passes_on_limit(ix: &Index<'_>, func: &Func<'_>, passed: usize) -> Found<()> {
    match places(ix, func) {
-      Some(arity) if arity > PASSED => {
+      Some(arity) if arity > passed => {
          Err(format!(
             "{func:?} takes {arity} arguments, more than a hook passes on"
          ))
@@ -4552,6 +4586,20 @@ mod tests {
       arm64,
       image,
    };
+
+   #[test]
+   fn windows_restart_distinguishes_a_removed_script_from_a_changed_one() {
+      let locate = |data: &[u8]| {
+         super::windows_restart_script(&image(phoenix_hook::image::Format::Pe, data.to_vec()))
+      };
+      let flag = super::RELAUNCH_FLAG;
+      let script = super::WINDOWS_RESTART_SCRIPT.as_bytes();
+      assert_eq!(locate(flag), Ok(None));
+      assert_eq!(locate(&[script, flag].concat()), Ok(Some(BASE)));
+      assert!(locate(&[b"ZED_RESTART_PID", flag].concat()).is_err());
+      assert!(locate(&[script, script].concat()).is_err());
+      assert!(locate(b"unrelated").is_err());
+   }
 
    #[test]
    fn reads_the_build_date_from_the_sentry_release() {

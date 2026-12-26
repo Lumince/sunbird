@@ -1,4 +1,10 @@
-use std::cell::RefCell;
+use std::{
+   cell::RefCell,
+   collections::{
+      HashMap,
+      HashSet,
+   },
+};
 
 use sunbird::plugin::{
    gateway::{
@@ -13,6 +19,7 @@ use sunbird::plugin::{
       now,
       sleep,
    },
+   json::Value,
    storage,
    ui::{
       VoiceStatus,
@@ -21,25 +28,25 @@ use sunbird::plugin::{
 };
 use sunbird_sdk::Event;
 
-/// The call the timer is on as `channel started`, so reloading the plugin
-/// during a call goes on from the same start.
-const CALL: &str = "call";
+/// The calls as `user channel started` triples, so reloading the plugin during
+/// a call goes on from the same start.
+const CALLS: &str = "calls";
 
 #[derive(Default)]
 struct State {
-   hooks:   Vec<Subscription>,
-   status:  Option<VoiceStatus>,
-   me:      Option<u64>,
-   /// READY's voice session. A voice state for another session is another
-   /// device's call.
-   session: Option<String>,
-   channel: Option<u64>,
-   /// When the current call started, 0 outside one. A tick loop stops once it
-   /// no longer matches.
-   started: u64,
-   /// Whether the call is one kept from before the plugin loaded, which a READY
-   /// means is from before Discord started.
-   kept:    bool,
+   hooks:    Vec<Subscription>,
+   status:   Option<VoiceStatus>,
+   me:       Option<u64>,
+   /// Each signed-in account's READY session. A voice state for another
+   /// session is another device's call.
+   sessions: HashMap<u64, String>,
+   /// Active call `(channel, started)` per logged-in account.
+   calls:    HashMap<u64, (u64, u64)>,
+   /// Accounts whose call was kept from before the plugin loaded, which their
+   /// READY means is from before Discord started.
+   kept:     HashSet<u64>,
+   /// Generation of the running tick loop, incremented when the shown call changes.
+   tick:     u64,
 }
 
 thread_local! {
@@ -57,51 +64,94 @@ fn format(ms: u64) -> String {
    }
 }
 
-/// Moves to `channel`, and returns when the call started if a new one did.
-fn follow(state: &mut State, channel: Option<u64>, session: Option<String>) -> Option<u64> {
+fn active_user(state: &State) -> Option<u64> {
+   current_user().or(state.me)
+}
+
+fn sync_display(state: &mut State) -> Option<(u64, u64)> {
+   state.tick += 1;
+   let started = active_user(state)
+      .and_then(|me| state.calls.get(&me))
+      .map(|&(_, started)| started);
+   if let Some(since) = started {
+      Some((state.tick, since))
+   } else {
+      if let Some(status) = &state.status {
+         status.update(None);
+      }
+      None
+   }
+}
+
+/// Keeps the calls for the next load, or forgets them once all ended.
+fn keep(state: &State) {
+   if state.calls.is_empty() {
+      storage::delete(CALLS);
+      return;
+   }
+   let calls = state
+      .calls
+      .iter()
+      .map(|(user, (channel, started))| format!("{user} {channel} {started}"))
+      .collect::<Vec<_>>()
+      .join(" ");
+   let _ = storage::set(CALLS, &format!("\"{calls}\""));
+}
+
+/// The calls [`keep`] wrote.
+fn kept(text: &str) -> HashMap<u64, (u64, u64)> {
+   let words = text
+      .trim_matches('"')
+      .split(' ')
+      .map_while(|word| word.parse().ok())
+      .collect::<Vec<u64>>();
+   words
+      .chunks_exact(3)
+      .map(|call| (call[0], (call[1], call[2])))
+      .collect()
+}
+
+/// Updates one voice state entry and returns `(tick, since)` if the shown
+/// timer should start or restart.
+fn update_voice(state: &mut State, entry: &Value) -> Option<(u64, u64)> {
+   let user = entry.get("user_id").and_then(|id| id.unsigned())?;
+   let front = active_user(state);
+   if Some(user) != front && !state.sessions.contains_key(&user) {
+      return None;
+   }
+   let channel = entry.get("channel_id").and_then(|id| id.unsigned());
+   let session = entry.get("session_id").and_then(|id| id.text());
    // You have one voice state, so a call another device took ends this one.
-   // A plugin loaded after READY doesn't know the session.
-   let channel = if state.session.is_some() && session.is_some() && session != state.session {
+   let known = state.sessions.get(&user);
+   let channel = if session.is_some()
+      && known.is_some_and(|known| session.as_deref() != Some(known.as_str()))
+   {
       None
    } else {
       channel
    };
-   state.kept = false;
-   if channel == state.channel {
+   state.kept.remove(&user);
+   if channel == state.calls.get(&user).map(|&(ch, _)| ch) {
       return None;
    }
-   state.channel = channel;
-   state.started = if channel.is_some() { now() } else { 0 };
-   keep(state);
-   if state.started == 0 {
-      if let Some(status) = &state.status {
-         status.update(None);
-      }
-      return None;
-   }
-   Some(state.started)
-}
-
-/// Keeps the call for the next load, or forgets it once it ended.
-fn keep(state: &State) {
-   match state.channel {
-      Some(channel) => {
-         let _ = storage::set(CALL, &format!("\"{channel} {}\"", state.started));
+   match channel {
+      Some(ch) => {
+         state.calls.insert(user, (ch, now()));
       },
-      None => storage::delete(CALL),
+      None => {
+         state.calls.remove(&user);
+      },
    }
+   keep(state);
+   if Some(user) != front {
+      return None;
+   }
+   sync_display(state)
 }
 
-/// The channel and start [`keep`] wrote.
-fn kept(text: &str) -> Option<(u64, u64)> {
-   let (channel, started) = text.trim_matches('"').split_once(' ')?;
-   Some((channel.parse().ok()?, started.parse().ok()?))
-}
-
-/// Draws the time since `since` every second until the call it is of ends.
-async fn count(since: u64) {
+async fn run_timer(tick: u64, since: u64) {
    while STATE.with_borrow(|state| {
-      let live = state.started == since;
+      let live = state.tick == tick;
       if live && let Some(status) = &state.status {
          status.update(Some(&format(now().saturating_sub(since))));
       }
@@ -117,9 +167,9 @@ struct CallTimer;
 #[sunbird_sdk::plugin(
    platform: "desktop",
    grants: [gateway],
-   description: "Shows elapsed time under the voice channel name (Desktop, after a restart)",
-   version: "0.4.1",
-   min_sunbird: "2026.12.19.1221",
+   description: "Shows elapsed time under the voice channel name (Desktop)",
+   version: "0.4.2",
+   min_sunbird: "2026.12.24.1300",
    author: "pieter0101",
 )]
 impl Plugin for CallTimer {
@@ -130,29 +180,43 @@ impl Plugin for CallTimer {
          author:  None,
       };
       let status = add_voice_status()?;
-      let hooks = vec![
+      let mut hooks = vec![
          subscribe(0, Event::Ready.name(), all)?,
          subscribe(0, Event::VoiceStateUpdate.name(), all)?,
       ];
+      if let Ok(batch) = subscribe(0, Event::VoiceStateUpdateBatch.name(), all) {
+         hooks.push(batch);
+      }
 
-      let since = STATE.with_borrow_mut(|state| {
+      let next = STATE.with_borrow_mut(|state| {
          state.hooks = hooks;
          state.status = Some(status);
          state.me = current_user();
-         let (channel, started) = storage::get(CALL).as_deref().and_then(kept)?;
-         state.channel = Some(channel);
-         state.started = started;
-         state.kept = true;
-         Some(started)
+         state.calls = storage::get(CALLS).as_deref().map(kept).unwrap_or_default();
+         state.kept = state.calls.keys().copied().collect();
+         sync_display(state)
       });
-      if let Some(since) = since {
-         defer(0, since);
+      if next.is_some() {
+         defer(0, 0);
       }
       Ok(())
    }
 
-   async fn deferred(_tag: u32, since: u64) {
-      count(since).await;
+   async fn deferred(_tag: u32, _value: u64) {
+      let next = STATE.with_borrow_mut(sync_display);
+      if let Some((tick, since)) = next {
+         run_timer(tick, since).await;
+      }
+   }
+
+   async fn account_switched(user: u64) {
+      let next = STATE.with_borrow_mut(|state| {
+         state.me = Some(user);
+         sync_display(state)
+      });
+      if let Some((tick, since)) = next {
+         run_timer(tick, since).await;
+      }
    }
 
    async fn gateway_event(_tag: u32, payload: &Payload) {
@@ -163,34 +227,43 @@ impl Plugin for CallTimer {
             .and_then(|user| user.get("id"))
             .and_then(|id| id.unsigned());
          let session = json.get("session_id").and_then(|id| id.text());
-         STATE.with_borrow_mut(|state| {
-            state.me = me.or(state.me);
-            state.session = session;
-            if std::mem::take(&mut state.kept) {
-               state.channel = None;
-               state.started = 0;
-               keep(state);
-               if let Some(status) = &state.status {
-                  status.update(None);
+         let next = STATE.with_borrow_mut(|state| {
+            if let Some(me) = me {
+               if state.me.is_none() {
+                  state.me = Some(me);
+               }
+               if let Some(session) = session {
+                  state.sessions.insert(me, session);
+               }
+               if state.kept.remove(&me) && state.calls.remove(&me).is_some() {
+                  keep(state);
+                  return sync_display(state);
                }
             }
+            None
          });
+         if let Some((tick, since)) = next {
+            run_timer(tick, since).await;
+         }
          return;
       }
 
-      let user = json.get("user_id").and_then(|id| id.unsigned());
-      let channel = json.get("channel_id").and_then(|id| id.unsigned());
-      let session = json.get("session_id").and_then(|id| id.text());
-      let Some(since) = STATE.with_borrow_mut(|state| {
-         if user.is_none() || user != state.me {
-            return None;
+      let next = STATE.with_borrow_mut(|state| {
+         if let Some(states) = json.get("voice_states") {
+            let mut next = None;
+            for entry in states.items() {
+               if let Some(found) = update_voice(state, &entry) {
+                  next = Some(found);
+               }
+            }
+            next
+         } else {
+            update_voice(state, &json)
          }
-         follow(state, channel, session)
-      }) else {
-         return;
-      };
-
-      count(since).await;
+      });
+      if let Some((tick, since)) = next {
+         run_timer(tick, since).await;
+      }
    }
 }
 
@@ -199,8 +272,10 @@ mod tests {
    use super::*;
 
    #[test]
-   fn reads_back_the_kept_call() {
-      assert_eq!(kept("\"500 1700000000000\""), Some((500, 1_700_000_000_000)));
-      assert_eq!(kept("\"500\""), None);
+   fn reads_back_the_kept_calls() {
+      let calls = kept("\"1 500 1700000000000 2 600 1700000000001\"");
+      assert_eq!(calls.len(), 2);
+      assert_eq!(calls[&1], (500, 1_700_000_000_000));
+      assert!(kept("\"500\"").is_empty());
    }
 }

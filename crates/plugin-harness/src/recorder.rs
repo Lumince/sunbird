@@ -131,8 +131,8 @@ struct State {
    /// What the plugins registered and have not taken back.
    kept:     BTreeSet<String>,
    host:     Host,
-   /// Menu rows by the menu they sit in, with their labels.
-   actions:  Vec<(MenuTarget, String, u64)>,
+   /// Menu rows by the menu they sit in, with their labels and registered children.
+   actions:  Vec<(MenuTarget, String, Vec<String>, u64)>,
    /// Where the rows asked to go, by the side of Discord's own row.
    places:   BTreeMap<u64, (MenuSide, String)>,
    /// Buttons on message media, with their labels.
@@ -456,7 +456,7 @@ impl Recorder {
             .iter()
             .rev()
             .find(|(known, ..)| *known == menu)
-            .map(|(_, label, id)| (*id, label.clone()))
+            .map(|(_, label, _, id)| (*id, label.clone()))
       })
    }
 
@@ -467,7 +467,7 @@ impl Recorder {
             .actions
             .iter()
             .filter(|(known, ..)| *known == menu)
-            .map(|(_, label, id)| (*id, label.clone()))
+            .map(|(_, label, _, id)| (*id, label.clone()))
             .collect()
       })
    }
@@ -475,6 +475,17 @@ impl Recorder {
    /// The side of Discord's own row that `action` asked to be on.
    pub fn place(&self, action: u64) -> Option<(MenuSide, String)> {
       self.with(|state| state.places.get(&action).cloned())
+   }
+
+   /// The submenu labels registered on action `id`.
+   pub fn action_children(&self, id: u64) -> Vec<String> {
+      self.with(|state| {
+         state
+            .actions
+            .iter()
+            .find(|(.., known)| *known == id)
+            .map_or_default(|(_, _, children, _)| children.clone())
+      })
    }
 
    /// The ids of the media buttons labeled `label`, oldest first.
@@ -857,7 +868,8 @@ impl Platform for Recorder {
 
    fn query(&self, database: &Path, sql: &str, args: &[String]) -> Result<Rows, StoreError> {
       record(format!("query {sql}"));
-      let after = if sql.contains("FROM messages") {
+      let messages = sql.contains("FROM messages");
+      let after = if messages {
          self
             .with(|state| state.query.take())
             .map(|[before, after]| {
@@ -871,6 +883,11 @@ impl Platform for Recorder {
       let result = self.with(|state| {
          if database.ends_with(format!("{ACCOUNT}/cache.sqlite")) {
             state.discord.save(database)?;
+            // This read sees the snapshot already on disk. Make the row
+            // available to the next reader before releasing the lock.
+            if messages && let Some((key, value)) = state.discord.late_message.take() {
+               state.discord.cached.insert(key, value);
+            }
          }
          phoenix_runtime::store::sqlite(database, sql, args)
       });
@@ -1274,9 +1291,16 @@ impl Platform for Recorder {
 
       self.keep(format!("action {}", action.id));
       self.with(|state| {
-         state
-            .actions
-            .push((action.target, action.row.label.clone(), action.id));
+         state.actions.push((
+            action.target,
+            action.row.label.clone(),
+            action
+               .children
+               .iter()
+               .map(|choice| choice.label.clone())
+               .collect(),
+            action.id,
+         ));
       });
       Ok(())
    }
@@ -1286,7 +1310,7 @@ impl Platform for Recorder {
          state
             .actions
             .iter()
-            .any(|(target, _, action)| *action == id && *target == MenuTarget::Message)
+            .any(|(target, .., action)| *action == id && *target == MenuTarget::Message)
       });
       self.asked(format!("place_action {id} {side:?} {row}"), |host| {
          if host.desktop() {
@@ -1367,6 +1391,7 @@ impl Platform for Recorder {
    }
 
    fn show_voice_status(&self, id: u64, text: Option<&str>) {
+      record(format!("show_voice_status {id:?} {text:?}"));
       self.set(format!("voice status {id}"), text.is_some());
       self.with(|state| {
          if let Some(text) = text {
@@ -1467,7 +1492,7 @@ impl Platform for Recorder {
       record(format!("action_removed {action:?}"));
       self.free(&format!("action {}", action.id));
       self.with(|state| {
-         state.actions.retain(|(_, _, id)| *id != action.id);
+         state.actions.retain(|(.., id)| *id != action.id);
          state.places.remove(&action.id);
       });
    }
@@ -1739,14 +1764,18 @@ impl Platform for Recorder {
       })
    }
 
-   fn choose(
+   fn open_choice(
       &self,
       title: Option<&str>,
       message: Option<&str>,
       options: &[ChoiceSpec],
-   ) -> Result<Option<u32>, UiRefusal> {
+   ) -> Result<phoenix_runtime::OpenChoice, UiRefusal> {
       record(format!("choose {title:?} {message:?} {options:?}"));
-      Ok(self.with(|state| state.picks.pop_front()))
+      let pick = self.with(|state| state.picks.pop_front());
+      Ok(phoenix_runtime::OpenChoice {
+         wait:    Box::new(move || Ok(pick)),
+         dismiss: Box::new(|| {}),
+      })
    }
 
    fn page_control(&self, control: PageControl) -> Result<(), UiRefusal> {

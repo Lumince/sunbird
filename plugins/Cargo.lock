@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "call-timer"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "ignore-calls"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -499,6 +499,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "magnet-links"
+version = "0.1.1"
+dependencies = [
+ "sunbird-sdk",
 ]
 
 [[package]]

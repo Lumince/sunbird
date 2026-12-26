@@ -79,8 +79,7 @@ type RenderFn = unsafe extern "C" fn(
    u8,
    usize,
 ) -> usize;
-/// [`RenderFn`] with the byte 101686 adds before the context.
-type RenderWideFn = unsafe extern "C" fn(
+type WideRenderFn = unsafe extern "C" fn(
    usize,
    usize,
    *const u8,
@@ -127,7 +126,7 @@ static ACCESSORY: OnceLock<AccessoryFn> = OnceLock::new();
 static ANIMATED: OnceLock<AnimatedFn> = OnceLock::new();
 static EXTENSION: OnceLock<ExtensionFn> = OnceLock::new();
 static RENDER: OnceLock<RenderFn> = OnceLock::new();
-static RENDER_WIDE: OnceLock<RenderWideFn> = OnceLock::new();
+static WIDE_RENDER: OnceLock<WideRenderFn> = OnceLock::new();
 static CLICK: OnceLock<ClickFn> = OnceLock::new();
 static CLICK_POINTER: OnceLock<ClickPointerFn> = OnceLock::new();
 static VIDEO_RENDER: OnceLock<VideoRenderFn> = OnceLock::new();
@@ -182,31 +181,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    crate::headers::locate_zoom(ix);
    // Installation runs before Discord starts its threads, and each locator
    // checks the ABI its detour below takes.
-   if found.render_wide {
-      // SAFETY: the renderer reads exactly eighteen arguments, three of them
-      // floats, a byte flag in the thirteenth, and the MediaItem animation.
-      if let Some(orig) = unsafe {
-         crate::hook_sret(
-            image,
-            found.render,
-            render_wide as *const () as usize,
-            "favorite media render",
-         )
-      } {
-         let _ = RENDER_WIDE.set(orig);
-      }
-   // SAFETY: the renderer reads exactly seventeen arguments, three of them
-   // floats, a byte flag in the thirteenth, and the MediaItem animation.
-   } else if let Some(orig) = unsafe {
-      crate::hook_sret(
-         image,
-         found.render,
-         render as *const () as usize,
-         "favorite media render",
-      )
-   } {
-      let _ = RENDER.set(orig);
-   }
+   install_render(image, &found);
    match found.click_flag {
       // SAFETY: the wrapper tied to the renderer's inverted playback flag
       // takes a builder, that byte, and a pointer to its captures.
@@ -293,6 +268,30 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
+fn install_render(image: &Image<'static>, found: &FavoriteMedia) {
+   // SAFETY: both signatures use three floats and playback at argument 13.
+   // The locator checks the extra byte before the final context on Win64.
+   unsafe {
+      if found.render_extra_flag {
+         if let Some(orig) = crate::hook_sret(
+            image,
+            found.render,
+            render_wide as *const () as usize,
+            "favorite media render",
+         ) {
+            let _ = WIDE_RENDER.set(orig);
+         }
+      } else if let Some(orig) = crate::hook_sret(
+         image,
+         found.render,
+         render as *const () as usize,
+         "favorite media render",
+      ) {
+         let _ = RENDER.set(orig);
+      }
+   }
+}
+
 fn install_video(image: &Image<'static>, found: &FavoriteMedia) {
    let Some(video) = &found.video else {
       log::warn!("favorite video: not located on this build, inline players get no star");
@@ -349,7 +348,7 @@ pub fn ready() -> bool {
    ORIGINAL.get().is_some()
       && (ANIMATED.get().is_some() || EXTENSION.get().is_some())
       && ACCESSORY.get().is_some()
-      && (RENDER.get().is_some() || RENDER_WIDE.get().is_some())
+      && (RENDER.get().is_some() || WIDE_RENDER.get().is_some())
       && (CLICK.get().is_some() || CLICK_POINTER.get().is_some())
       && gpui::allocator().is_some()
 }
@@ -765,16 +764,8 @@ extern "C" fn render(
    a16: u8,
    context: usize,
 ) -> usize {
-   let media = Media {
-      id: index,
-      item,
-      context: context as *const u8,
-      width,
-      height,
-   };
-   rendering(media, play, |play| {
-      // SAFETY: forwards Discord's arguments, with playback requested only
-      // for a still image whose animation is its own URL.
+   render_media(index, item, width, height, play, context, |play| {
+      // SAFETY: forwards every argument in the original seventeen-slot order.
       unsafe {
          RENDER.wait()(
             message, index, item, width, height, scale, a7, a8, a9, a10, a11, a12, play, a14, a15,
@@ -804,17 +795,10 @@ extern "C" fn render_wide(
    a17: u8,
    context: usize,
 ) -> usize {
-   let media = Media {
-      id: index,
-      item,
-      context: context as *const u8,
-      width,
-      height,
-   };
-   rendering(media, play, |play| {
-      // SAFETY: as in `render`, with the extra byte forwarded as it came.
+   render_media(index, item, width, height, play, context, |play| {
+      // SAFETY: forwards the Win64 byte in slot 17 and the context in slot 18.
       unsafe {
-         RENDER_WIDE.wait()(
+         WIDE_RENDER.wait()(
             message, index, item, width, height, scale, a7, a8, a9, a10, a11, a12, play, a14, a15,
             a16, a17, context,
          )
@@ -822,20 +806,33 @@ extern "C" fn render_wide(
    })
 }
 
-/// Runs the renderer with `media` recorded for this thread and playback
-/// requested for a still image whose animation is its own URL.
-fn rendering(media: Media, play: u8, call: impl FnOnce(u8) -> usize) -> usize {
+fn render_media(
+   index: usize,
+   item: *const u8,
+   width: f32,
+   height: f32,
+   play: u8,
+   context: usize,
+   render: impl FnOnce(u8) -> usize,
+) -> usize {
    let play = if play == 0
-      && !media.item.is_null()
+      && !item.is_null()
       && ENABLED.load(Ordering::Acquire)
-      && FOUND.get().is_some_and(|found| promoted_image(media.item, found))
+      && FOUND.get().is_some_and(|found| promoted_image(item, found))
    {
       1
    } else {
       play
    };
+   let media = Media {
+      id: index,
+      item,
+      context: context as *const u8,
+      width,
+      height,
+   };
    let outer = RENDERING_MEDIA.replace(Some(media));
-   let result = call(play);
+   let result = render(play);
    RENDERING_MEDIA.set(outer);
    result
 }

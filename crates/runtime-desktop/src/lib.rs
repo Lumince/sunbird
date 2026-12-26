@@ -6,6 +6,7 @@
 
 mod accessories;
 mod activity;
+mod app_icon;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod autoscroll;
 #[cfg(x86_desktop)]
@@ -128,7 +129,7 @@ mod recovery;
 mod redraw;
 #[cfg(windows)]
 mod restart;
-#[cfg(x86_desktop)]
+#[cfg(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64")))]
 mod role_colors;
 mod roles;
 mod rows;
@@ -158,6 +159,7 @@ mod stream_audio;
 #[cfg(all(windows, x86_desktop))]
 mod stream_source;
 mod super_reactions;
+mod theme_links;
 mod timestamps;
 #[cfg(target_os = "linux")]
 mod titlebar;
@@ -665,7 +667,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("message_toolbar", || message_toolbar::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("message_folds", || folds::install(&image, &ix));
-   #[cfg(x86_desktop)]
+   #[cfg(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64")))]
    feature("role_colors", || role_colors::install(&image, &ix));
    feature("profile_roles", || roles::install(&ix));
    feature("members", || members::install(&image, &ix));
@@ -809,9 +811,15 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
                // SAFETY: `found` is of this client, whose threads have not
                // started, and `hook` returns the trampoline.
                unsafe {
-                  phoenix_runtime::pending_delete::install(found, |target, detour| {
+                  phoenix_runtime::pending_delete::install(&found, |target, detour| {
                      hook::<usize>(&image, target, detour, "pending delete hook failed")
                   });
+                  #[cfg(all(windows, x86_desktop))]
+                  if let pending::Replay::Inline(sites) = &found.replay {
+                     phoenix_runtime::pending_delete::install_replay(sites, |site, detour| {
+                        hook_call::<usize>(&image, site, detour, "pending replay hook failed")
+                     });
+                  }
                }
             },
             Err(err) => {
@@ -1208,6 +1216,31 @@ impl Platform for Desktop {
       clients::runs(user)
    }
 
+   fn signed_in(&self) -> Vec<u64> {
+      let Some(state) = phoenix_runtime::state() else {
+         return Vec::new();
+      };
+      let front = phoenix_runtime::account::current_user().filter(|&user| clients::runs(user));
+      let mut users = front.into_iter().collect::<Vec<_>>();
+      for user in phoenix_runtime::store::listed_accounts(&state.files_dir()) {
+         if !users.contains(&user) && clients::runs(user) {
+            users.push(user);
+         }
+      }
+      users
+   }
+
+   fn discord_as(
+      &self,
+      user: u64,
+      method: &str,
+      path: &str,
+      headers: Vec<(String, String)>,
+      body: Vec<u8>,
+   ) -> Result<Response, DiscordError> {
+      discord::send_as(user, method, path, headers, body)
+   }
+
    fn mount_button(
       &self,
       _plugin: &str,
@@ -1345,6 +1378,18 @@ impl Platform for Desktop {
       shortcuts::release_wasm(id);
    }
 
+   fn voice_status(&self) -> Result<(), UiRefusal> {
+      if elements::supports_voice_status() {
+         Ok(())
+      } else {
+         Err(UiRefusal::NotFoundInThisBuild)
+      }
+   }
+
+   fn show_voice_status(&self, id: u64, text: Option<&str>) {
+      elements::voice_status(id, text);
+   }
+
    #[cfg(target_os = "windows")]
    fn add_global_shortcut(&self, id: u64, shortcut: ShortcutSpec) -> Result<(), UiRefusal> {
       shortcuts::global::hold(shortcuts::global::Holder::Wasm(id), shortcut).map_err(|refused| {
@@ -1395,18 +1440,6 @@ impl Platform for Desktop {
 
    fn remove_sprite(&self, id: u64) {
       sprites::remove(id);
-   }
-
-   fn voice_status(&self) -> Result<(), UiRefusal> {
-      if elements::supports_voice_status() {
-         Ok(())
-      } else {
-         Err(UiRefusal::NotFoundInThisBuild)
-      }
-   }
-
-   fn show_voice_status(&self, id: u64, text: Option<&str>) {
-      elements::voice_status(id, text);
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {
@@ -2042,6 +2075,7 @@ impl Platform for Desktop {
          }
       }
       std::thread::spawn(discord_version::check);
+      app_icon::start();
       match phoenix_ui_desktop::claim_links() {
          Ok(()) | Err(phoenix_ui_desktop::Error::Unsupported) => {},
          Err(err) => log::info!("discord links stay with Discord: {err}"),
@@ -2058,6 +2092,9 @@ impl Platform for Desktop {
             phoenix_runtime::update::check_and_notify();
             recovery::refresh_launcher();
          });
+      }
+      if config.update_themes {
+         std::thread::spawn(theme_links::update_all);
       }
       if !health::snapshot().critical_failures().is_empty() {
          recovery::start();
@@ -2342,12 +2379,12 @@ impl Platform for Desktop {
       info
    }
 
-   fn choose(
+   fn open_choice(
       &self,
       title: Option<&str>,
       message: Option<&str>,
       options: &[ChoiceSpec],
-   ) -> Result<Option<u32>, UiRefusal> {
+   ) -> Result<phoenix_runtime::OpenChoice, UiRefusal> {
       let body = message.map(|text| {
          modal::ModalSection::Text {
             title: None,
@@ -2364,8 +2401,15 @@ impl Platform for Desktop {
          })
          .collect();
       let title = title.unwrap_or("Sunbird").to_owned();
-      let picked = modal::ask(title, body, items, Duration::from_secs(600));
-      Ok(u32::try_from(picked).ok())
+      let choice = modal::open_choice(title, body, items);
+      let dialog = Arc::clone(&choice);
+      Ok(phoenix_runtime::OpenChoice {
+         wait:    Box::new(move || {
+            let picked = modal::wait_for_choice(&choice, Duration::from_secs(600));
+            Ok(u32::try_from(picked).ok())
+         }),
+         dismiss: Box::new(move || modal::dismiss_choice(&dialog)),
+      })
    }
 
    fn page_control(&self, control: PageControl) -> Result<(), UiRefusal> {
@@ -3108,7 +3152,7 @@ fn open_url(url: &str) -> Result<(), UiRefusal> {
       return open_in_phoenix(url);
    }
    phoenix_ui_desktop::open_url(url).map_err(|err| {
-      log::warn!("open {url}: {err}");
+      log::warn!("open URL: {err}");
       UiRefusal::Failed
    })
 }

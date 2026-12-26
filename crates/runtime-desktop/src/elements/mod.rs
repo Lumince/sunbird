@@ -375,7 +375,11 @@ pub fn voice_status(id: u64, text: Option<&str>) {
       .and_then(|text| text.lines().next())
       .filter(|line| !line.is_empty())
    {
-      lines.insert(id, line.chars().take(64).collect());
+      let line = line.chars().take(64).collect::<String>();
+      if lines.get(&id) == Some(&line) {
+         return;
+      }
+      lines.insert(id, line);
    } else if lines.remove(&id).is_none() {
       return;
    }
@@ -557,6 +561,10 @@ pub fn header_clicks() -> bool {
    crate::double_click::wasm_clicks() && supported()
 }
 
+fn measure_composer() -> bool {
+   crate::composer::room::active() && supported()
+}
+
 /// Every hook, in the order of [`Found::targets`], and whether `sheet` needs
 /// it.
 fn hooks(sheet: Option<&Sheet>) -> [(&'static Hook, bool); 8] {
@@ -583,7 +591,7 @@ fn hooks(sheet: Option<&Sheet>) -> [(&'static Hook, bool); 8] {
       // Painting tells where the icons in message headers are.
       (
          quad,
-         ending(Target::Box) || lens || row || header_clicks(),
+         ending(Target::Box) || lens || row || header_clicks() || measure_composer(),
       ),
       (&paint::LOTTIE, ending(Target::Icon)),
    ]
@@ -824,8 +832,8 @@ struct Flushed {
    /// Whether the hooks went in for the debug shell.
    recording:  bool,
    /// Extra paints needed outside a theme: grayscale, the lens, voice previews,
-   /// gradients and clicks on message headers.
-   paints:     (bool, bool, bool, bool, bool),
+   /// gradients, clicks on message headers and the message box.
+   paints:     (bool, bool, bool, bool, bool, bool),
    /// Whether they went in for the body's padding.
    padding:    bool,
 }
@@ -886,6 +894,7 @@ impl Flushed {
          crate::voice_preview::wanted(),
          gradient::wanted(),
          header_clicks(),
+         measure_composer(),
       );
       let paints_changed = std::mem::replace(&mut self.paints, paints) != paints;
       let padding = padding();

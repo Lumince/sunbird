@@ -38,11 +38,19 @@ use super::{
 pub(super) const SERVER_INVITE: &str = "https://discord.gg/HuJbSbZctZ";
 
 pub(super) fn general_tab(b: &Builder, overview: RawDiv) -> RawDiv {
-   sections(b, vec![
-      overview,
-      section(b, "Developer", developer_rows(b)),
-      section(b, "Startup", startup_rows(b)),
-   ])
+   let mut parts = vec![overview, section(b, "Developer", developer_rows(b))];
+   if crate::composer::room::supported() {
+      parts.push(section(b, "Chat", vec![b.switch_row(
+         "sunbird-wide-composer",
+         "Expand long drafts",
+         Some("Use the full width below plugin buttons when your message wraps."),
+         crate::config::load().wide_composer,
+         Action::SetWideComposer,
+      )]));
+   }
+   parts.push(section(b, "Startup", startup_rows(b)));
+   parts.push(section(b, "Appearance", vec![appearance_row(b)]));
+   sections(b, parts)
 }
 
 /// Discord's staff switches, Sunbird's developer mode, and the runtime
@@ -146,6 +154,50 @@ fn startup_rows(b: &Builder) -> Vec<RawDiv> {
       Action::SetStartupSetting(|config, on| config.auto_update = on),
    ));
    rows
+}
+
+/// The app icon: what is on, and the buttons that change it.
+fn appearance_row(b: &Builder) -> RawDiv {
+   use crate::config::AppIcon;
+
+   let icon = crate::config::load().icon;
+   let mut card = b.v_stack(8.0);
+   card = b.push_div(
+      card,
+      b.text_block("App Icon", &crate::app_icon::description()),
+   );
+   let mut buttons = b.h_row(8.0, false);
+   buttons = b.push_button(
+      buttons,
+      "sunbird-icon-choose",
+      "Choose Image",
+      BtnVariant::Secondary,
+      BtnSize::Medium,
+      Action::ChooseAppIcon,
+   );
+   // Only the Dock's default is Sunbird's mark, so only there is Discord's a
+   // choice of its own.
+   if cfg!(target_os = "macos") && icon != AppIcon::Discord {
+      buttons = b.push_button(
+         buttons,
+         "sunbird-icon-discord",
+         "Use Discord's",
+         BtnVariant::Secondary,
+         BtnSize::Medium,
+         Action::ResetAppIcon(AppIcon::Discord),
+      );
+   }
+   if icon != AppIcon::Default {
+      buttons = b.push_button(
+         buttons,
+         "sunbird-icon-reset",
+         "Reset",
+         BtnVariant::Secondary,
+         BtnSize::Medium,
+         Action::ResetAppIcon(AppIcon::Default),
+      );
+   }
+   b.push_div(card, buttons)
 }
 
 /// Sunbird's own update check and Discord's on Windows and Linux, then the

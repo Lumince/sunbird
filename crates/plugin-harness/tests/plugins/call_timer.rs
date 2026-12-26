@@ -1,5 +1,6 @@
 use plugin_harness::{
    Change,
+   Event,
    scenario,
 };
 
@@ -68,5 +69,29 @@ scenario!(drops_a_call_from_before_discord_started, |app| {
    app.restart();
    app.change(Change::SignedIn);
 
+   assert_eq!(app.voice_status(), None);
+});
+
+scenario!(keeps_timing_after_another_account_sends_ready, |app| {
+   app.change(Change::SignedIn);
+   app.gateway_json(
+      Event::Ready,
+      r#"{"user":{"id":"42"},"session_id":"other-account"}"#,
+   );
+   app.change(Change::Voice {
+      user:    app.me(),
+      channel: Some(500),
+   });
+
+   let timer = app.voice_status().expect("the timer is drawn");
+   assert!(timer.starts_with("00:0"), "{timer}");
+
+   app.gateway_json(
+      Event::VoiceStateUpdate,
+      &format!(
+         r#"{{"user_id":"{}","channel_id":"500","session_id":"other-device"}}"#,
+         app.me()
+      ),
+   );
    assert_eq!(app.voice_status(), None);
 });

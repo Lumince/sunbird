@@ -229,6 +229,14 @@ pub enum SpotifyError {
 /// The wait for the shortcut [`Platform::record_shortcut`] started recording.
 pub type ShortcutWait = Box<dyn FnOnce() -> Option<ShortcutSpec> + Send>;
 
+pub type ChoiceWait = Box<dyn FnOnce() -> Result<Option<u32>, UiRefusal>>;
+
+/// A choice that can be dismissed while its caller waits off the UI thread.
+pub struct OpenChoice {
+   pub wait:    ChoiceWait,
+   pub dismiss: Box<dyn FnOnce() + Send>,
+}
+
 /// Why the platform could not do what a wasm plugin asked.
 #[derive(Clone, Copy, Debug)]
 pub enum UiRefusal {
@@ -590,7 +598,7 @@ pub enum SoundSource {
 }
 
 /// Where a wasm plugin's decorator draws, and what an item's id names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Decoration {
    /// Under a message's content, by message id.
    MessageContent,
@@ -656,6 +664,8 @@ pub struct Glyph {
 /// One run of what a wasm decorator drew. Colors are 32-bit ARGB.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
+   /// Position in the plugin's list before empty runs were skipped.
+   pub index: u32,
    pub text:  String,
    pub color: Option<u32>,
    pub icons: Vec<Glyph>,
@@ -672,6 +682,13 @@ pub struct VoicePreview {
    pub channel: u64,
    pub participants: Vec<u64>,
    pub total: u32,
+}
+
+/// A press on a piece of a registered message decorator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecorationHit {
+   pub decorator: u64,
+   pub piece:     u32,
 }
 
 /// What one wasm decorator drew for one item.
@@ -1690,6 +1707,29 @@ pub trait Platform: Sync {
       self.only_account(user)
    }
 
+   /// Every account a client runs signed in as, the one in front first.
+   /// Where the platform keeps one account, that one.
+   fn signed_in(&self) -> Vec<u64> {
+      crate::account::current_user().into_iter().collect()
+   }
+
+   /// [`Platform::discord`] as `user`, in front or not, on a platform that
+   /// keeps several accounts signed in. Elsewhere only the account in front.
+   fn discord_as(
+      &self,
+      user: u64,
+      method: &str,
+      path: &str,
+      headers: Vec<(String, String)>,
+      body: Vec<u8>,
+   ) -> Result<Response, DiscordError> {
+      if crate::account::current_user() == Some(user) {
+         self.discord(method, path, headers, body)
+      } else {
+         Err(DiscordError::NoSession)
+      }
+   }
+
    /// The OS and CPU plugins are matched against, as `std::env::consts`
    /// names them.
    fn host(&self) -> (&'static str, &'static str) {
@@ -1858,6 +1898,13 @@ pub trait Platform: Sync {
 
    fn remove_shortcut(&self, _id: u64) {}
 
+   /// Whether the voice connection panel can show an extra line.
+   fn voice_status(&self) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   fn show_voice_status(&self, _id: u64, _text: Option<&str>) {}
+
    /// Like [`Self::add_shortcut`] for wasm shortcut `id`, but in any app and
    /// also without Ctrl or Alt, and the focused app still gets the key.
    fn add_global_shortcut(&self, _id: u64, _shortcut: ShortcutSpec) -> Result<(), UiRefusal> {
@@ -1893,13 +1940,6 @@ pub trait Platform: Sync {
    fn place_sprite(&self, _id: u64, _at: (f32, f32), _cell: (u32, u32)) {}
 
    fn remove_sprite(&self, _id: u64) {}
-
-   /// Whether the voice connection panel can show an extra line.
-   fn voice_status(&self) -> Result<(), UiRefusal> {
-      Err(UiRefusal::NotOnThisPlatform)
-   }
-
-   fn show_voice_status(&self, _id: u64, _text: Option<&str>) {}
 
    /// Whether this platform can draw wasm user panels now.
    fn user_panels(&self) -> Result<(), UiRefusal> {
@@ -2140,6 +2180,12 @@ pub trait Platform: Sync {
       None
    }
 
+   /// Message `id` as JSON, as the client fetched it, for messages its cache
+   /// does not store. Asked once the cache has none.
+   fn fetched_message(&self, _id: u64) -> Option<Arc<str>> {
+      None
+   }
+
    /// Asks every visible window for a frame, for a native library drawing
    /// something that moves.
    fn request_frames(&self) {}
@@ -2168,10 +2214,20 @@ pub trait Platform: Sync {
    /// Discord's UI threads.
    fn choose(
       &self,
+      title: Option<&str>,
+      message: Option<&str>,
+      options: &[ChoiceSpec],
+   ) -> Result<Option<u32>, UiRefusal> {
+      (self.open_choice(title, message, options)?.wait)()
+   }
+
+   /// Publish the dialog before returning, without waiting for an answer.
+   fn open_choice(
+      &self,
       _title: Option<&str>,
       _message: Option<&str>,
       _options: &[ChoiceSpec],
-   ) -> Result<Option<u32>, UiRefusal> {
+   ) -> Result<OpenChoice, UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }
 

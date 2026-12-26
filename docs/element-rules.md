@@ -118,3 +118,9 @@ What the hooks need is located as Discord starts, but a hook goes in only while 
 ## Phones
 
 Android and iOS have no element IDs, so the rules a plugin adds (`add-element-rules`) match accessibility IDs instead, with a level for each view without one, as here for a container without an ID. Two declarations apply: a container's `background`, and an `svg` rule's `color`, which goes to an image's tint and a Rive icon's `fill`. A view whose worklet animates its background, like a switch's knob, takes the color in its motion slots. Phoenix's own values come back when the plugin lets the rules go, so a prop Phoenix never set is left alone. Only rules outside mode blocks apply, and each selector needs an ID without `*`, since the views it names are where the rules look. The rules reach eight levels below a view whose ID they name: `#Deafen > div > div:last-child > div > div { background: #a855f7; }` paints the knob of the voice panel's Deafen switch.
+
+## Updates
+
+On desktop, turn on **Auto-update themes** in **Sunbird → Themes** to check HTTPS links when Discord starts. This switch is off by default and works independently of **Auto-update Sunbird on launch**. Reinstall older themes from their links once so Sunbird can remember the source.
+
+Raise `@version` with each release. Sunbird replaces a theme only when the link serves a newer version and the local file is unchanged. It keeps the user's `@param` choices and leaves separate fonts and images alone.
