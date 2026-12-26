@@ -66,6 +66,7 @@ members  = [
   "no-reply-mention",
   "notification-volume",
   "one-ping-per-dm",
+  "picture-in-picture",
   "pin-dms",
   "preview-message",
   "questify",
