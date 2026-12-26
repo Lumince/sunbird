@@ -64,6 +64,7 @@ names! {
       PresenceUpdate = "PRESENCE_UPDATE",
       MessageCreate = "MESSAGE_CREATE",
       MessageUpdate = "MESSAGE_UPDATE",
+      MessageAck = "MESSAGE_ACK",
       MessageDelete = "MESSAGE_DELETE",
       MessageDeleteBulk = "MESSAGE_DELETE_BULK",
       GuildCreate = "GUILD_CREATE",
@@ -276,6 +277,14 @@ pub fn quick_reactions(count: u8) -> String {
 #[must_use]
 pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
+}
+
+/// Suppress a message's desktop alert on Windows x86-64.
+///
+/// Take this tweak in the message's `rewrite` handler, before Discord checks for alerts.
+#[must_use]
+pub fn silence_alert(message: u64) -> String {
+   format!("silence-alert-{message}")
 }
 
 /// Preferences for the next stream. The host validates the codec names.

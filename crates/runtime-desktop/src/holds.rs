@@ -64,6 +64,7 @@ pub enum Hold {
    SuperReactions,
    QuickReactions(u8),
    SoundVolume(u8),
+   SilentAlert(u64),
    Sound(u16, Clip),
    IdleTimeout(u16),
    HiddenGift,
@@ -112,6 +113,7 @@ impl Hold {
          Self::SuperReactions => "super reactions",
          Self::QuickReactions(_) => "quick reactions",
          Self::SoundVolume(_) => "sound volume",
+         Self::SilentAlert(_) => "message alerts",
          Self::Sound(..) => "sounds",
          Self::IdleTimeout(_) => "idle timeout",
          Self::HiddenGift => "gift button",
@@ -194,6 +196,16 @@ fn note(owner: &str, hold: &Hold, taken: bool) {
    }
 }
 
+/// Whether the message in Discord's channel/message pair has a silent hold.
+#[cfg(all(windows, x86_desktop))]
+pub fn silent_alert(ids: [u64; 2]) -> bool {
+   HELD
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .iter()
+      .any(|entry| matches!(entry.hold, Hold::SilentAlert(id) if ids.contains(&id)))
+}
+
 /// Takes `hold` for plugin `owner`, or `None` where this build lacks it.
 pub fn take(owner: &str, hold: Hold) -> Option<u64> {
    let taken = match hold {
@@ -246,6 +258,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::VoiceSpectrum | Hold::VoiceWave => false,
       Hold::QuickReactions(_) => reactions::ready(),
       Hold::SoundVolume(_) => sound_volume::ready(),
+      #[cfg(all(windows, x86_desktop))]
+      Hold::SilentAlert(_) => crate::message_alerts::ready(),
+      #[cfg(not(all(windows, x86_desktop)))]
+      Hold::SilentAlert(_) => false,
       Hold::Sound(..) => crate::custom_sounds::ready(),
       Hold::IdleTimeout(_) => idle_timeout::ready(),
       Hold::HiddenGift => composer::hide_gift(true),
@@ -344,6 +360,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenRow(_)
          | Hold::NoF1
          | Hold::SoundVolume(_)
+         | Hold::SilentAlert(_)
          | Hold::Sound(..)
          | Hold::IdleTimeout(_)
          | Hold::HiddenCount(_)
