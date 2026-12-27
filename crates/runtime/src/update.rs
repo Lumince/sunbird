@@ -45,9 +45,11 @@ use crate::{
 pub const VERSION: &str = env!("PHOENIX_VERSION");
 pub const SITE: &str = "https://sunbird.tools/";
 /// This fork's latest release, never Sunbird's own site: the two builds would
-/// replace each other's loader and plugins. A release holds every file side by
-/// side, with no `plugins/` folder (`scripts/release.ps1`).
+/// replace each other's loader and plugins (`scripts/release.ps1`).
 pub const ASSETS: &str = "https://github.com/Lumince/sunbird/releases/latest/download/";
+/// The release that only holds the plugins and their list, so the latest one
+/// shows just what people download.
+pub const PLUGINS: &str = "https://github.com/Lumince/sunbird/releases/download/plugins/";
 /// The branch's copy, read while the release has no `discord.json`
 /// ([`discord_builds`]) and always by phones ([`Channel::android_builds`]).
 pub const DISCORD_BUILDS: &str =
@@ -675,7 +677,7 @@ pub fn catalog_now() -> Catalog {
 }
 
 fn load_catalog() -> Catalog {
-   let fetched = crate::fetch::get(&format!("{}index.json", assets()))
+   let fetched = crate::fetch::get(&format!("{PLUGINS}index.json"))
       .map_err(|err| err.to_string())
       .and_then(|body| serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string()));
    let mut releases = crate::plugin_registry::fetch();
@@ -725,8 +727,7 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
    }
    let format = item.map_or(Format::Js, |entry| entry.format);
    crate::install(&format!(
-      "{}{name}.{}",
-      assets(),
+      "{PLUGINS}{name}.{}",
       format.extension()
    ))
 }
@@ -984,7 +985,12 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
 }
 
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
-   crate::fetch::get(&format!("{}{asset}", assets()))
+   let base = if asset.ends_with(".wasm") || asset.ends_with(".js") {
+      PLUGINS.to_owned()
+   } else {
+      assets()
+   };
+   crate::fetch::get(&format!("{base}{asset}"))
       .map_err(|err| format!("download {asset}: {err}"))
 }
 

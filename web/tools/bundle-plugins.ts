@@ -12,7 +12,7 @@
 //   libphoenix-{arm64,armv7}.so and libshadowhook_nothing-{arm64,armv7}.so. The site job adds
 //   libphoenix-ios.dylib from the macOS ios workflow.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32 } from 'node:zlib';
 
@@ -153,7 +153,10 @@ const packPlugins = (): string => {
 const manifests = args[0] === '--packed' ? readFileSync(args[1], 'utf8') : packPlugins();
 for (const line of manifests.split('\n').filter(Boolean)) {
   const { name, manifest }: Packed = JSON.parse(line);
-  if (manifest.unlisted && !dev) continue;
+  if (manifest.unlisted && !dev) {
+    if (release) rmSync(`${out}${name}.wasm`);
+    continue;
+  }
   wasm.push(name);
   if (manifest.version) versions[name] = manifest.version;
   if (manifest['min-discord']) minDiscord[name] = manifest['min-discord'];
