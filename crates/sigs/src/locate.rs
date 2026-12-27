@@ -76,6 +76,8 @@ pub mod http;
 #[cfg(desktop_locators)]
 pub mod image;
 #[cfg(desktop_locators)]
+pub mod jump_gate;
+#[cfg(desktop_locators)]
 pub mod macos;
 #[cfg(desktop_locators)]
 pub mod media_viewer;
@@ -2098,6 +2100,19 @@ pub const LOCATORS: &[Locator] = &[
       name:     "voice message samples",
       families: DESKTOP,
       run:      |ix| on_profiles_target(ix, || hookable(ix, sounds::voice_read(ix)?)),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "jump gate",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format != phoenix_hook::image::Format::Pe
+            || ix.isa == crate::index::Isa::Aarch64
+         {
+            return Ok("Windows x86-64 only".to_owned());
+         }
+         jump_gate::prompts(ix).map(|patches| format!("{patches:x?}"))
+      },
    },
    #[cfg(desktop_locators)]
    Locator {

@@ -78,6 +78,7 @@ pub enum Hold {
    NativeTitlebar,
    NoMessageFade,
    RoleColors(RoleColorPlace),
+   NoUnblockToJump,
    CtrlEnterSend,
    GifPaste,
    ExpandedMessageToolbar,
@@ -136,6 +137,7 @@ impl Hold {
          Self::RoleColors(RoleColorPlace::VoiceUsers) => "voice user role colors",
          Self::RoleColors(RoleColorPlace::Reactors) => "reactor role colors",
          Self::RoleColors(RoleColorPlace::PollVoters) => "poll voter role colors",
+         Self::NoUnblockToJump => "jump prompt",
          Self::CtrlEnterSend => "message box keys",
          Self::GifPaste => "GIF picker",
          Self::ActiveAccountBadge => "active account badge",
@@ -243,6 +245,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::RoleColors(place) => crate::role_colors::ready(place),
       #[cfg(not(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64"))))]
       Hold::RoleColors(_) => false,
+      #[cfg(all(windows, x86_desktop))]
+      Hold::NoUnblockToJump => crate::jump_gate::acquire(),
+      #[cfg(not(all(windows, x86_desktop)))]
+      Hold::NoUnblockToJump => false,
       #[cfg(any(x86_desktop, target_os = "macos"))]
       Hold::CtrlEnterSend => crate::ctrl_enter::ready(),
       #[cfg(not(any(x86_desktop, target_os = "macos")))]
@@ -334,6 +340,10 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          },
          Hold::StayAfterForward => forward::release(),
          Hold::OpenUnloadedUsers => user_link::release(),
+         #[cfg(all(windows, x86_desktop))]
+         Hold::NoUnblockToJump => crate::jump_gate::release(),
+         #[cfg(not(all(windows, x86_desktop)))]
+         Hold::NoUnblockToJump => {},
          Hold::ExpandRoles => roles::release(),
          #[cfg(all(target_os = "linux", x86_desktop))]
          Hold::WheelLineHeight => wheel::release(),

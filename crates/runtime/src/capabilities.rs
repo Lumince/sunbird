@@ -111,6 +111,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::MiddleClickAutoscroll
          | Tweak::NoAnimationMessageFade
          | Tweak::RoleColors(_)
+         | Tweak::NoUnblockToJump
          | Tweak::CtrlEnterSend
          | Tweak::GifPaste
          | Tweak::ExpandedMessageToolbar
@@ -158,7 +159,10 @@ impl Tweak {
          {
             Err(UiRefusal::NotOnThisPlatform)
          },
-         Self::ExpandedMessageToolbar | Self::ActiveAccountBadge | Self::SilenceAlert(_)
+         Self::ExpandedMessageToolbar
+         | Self::ActiveAccountBadge
+         | Self::SilenceAlert(_)
+         | Self::NoUnblockToJump
             if (os, arch) != ("windows", "x86_64") =>
          {
             Err(UiRefusal::NotOnThisPlatform)
