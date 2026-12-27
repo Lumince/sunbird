@@ -208,6 +208,8 @@ pub enum Error {
    PluginGitHubPage { url: String },
    #[error("{url}: the gist has {found} .js files, link one with its #file- anchor")]
    PluginGist { url: String, found: usize },
+   #[error("{0}")]
+   PluginArchive(String),
    #[error("{name}: plugin files are .js or .wasm files")]
    PluginFile { name: String },
    #[error("{name}: the download is a web page, not a plugin")]

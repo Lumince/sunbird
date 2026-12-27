@@ -1257,6 +1257,7 @@ dependencies = [
  "sha2 0.11.3",
  "wasmparser 0.264.0",
  "wasmtime",
+ "zip",
 ]
 
 [[package]]

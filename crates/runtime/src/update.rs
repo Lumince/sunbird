@@ -19,6 +19,7 @@ use std::{
    io::{
       self,
       ErrorKind,
+      Read as _,
    },
    path::{
       Path,
@@ -30,6 +31,10 @@ use std::{
       PoisonError,
    },
    thread,
+   time::{
+      Duration,
+      Instant,
+   },
 };
 
 use crate::{
@@ -47,9 +52,11 @@ pub const SITE: &str = "https://sunbird.tools/";
 /// This fork's latest release, never Sunbird's own site: the two builds would
 /// replace each other's loader and plugins (`scripts/release.ps1`).
 pub const ASSETS: &str = "https://github.com/Lumince/sunbird/releases/latest/download/";
-/// The release that only holds the plugins and their list, so the latest one
-/// shows just what people download.
-pub const PLUGINS: &str = "https://github.com/Lumince/sunbird/releases/download/plugins/";
+/// Every plugin and their list, `index.json`, in one release file.
+const PLUGINS: &str = "plugins.zip";
+/// How long one download of it serves, so updating several plugins takes one.
+const PLUGINS_KEPT: Duration = Duration::from_secs(60);
+static ARCHIVE: Mutex<Option<(Instant, Vec<u8>)>> = Mutex::new(None);
 /// The branch's copy, read while the release has no `discord.json`
 /// ([`discord_builds`]) and always by phones ([`Channel::android_builds`]).
 pub const DISCORD_BUILDS: &str =
@@ -677,8 +684,7 @@ pub fn catalog_now() -> Catalog {
 }
 
 fn load_catalog() -> Catalog {
-   let fetched = crate::fetch::get(&format!("{PLUGINS}index.json"))
-      .map_err(|err| err.to_string())
+   let fetched = from_archive("index.json")
       .and_then(|body| serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string()));
    let mut releases = crate::plugin_registry::fetch();
    let fetched = if releases.names.is_empty() {
@@ -726,10 +732,9 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
       return Err(crate::Error::LoaderOutdated { version });
    }
    let format = item.map_or(Format::Js, |entry| entry.format);
-   crate::install(&format!(
-      "{PLUGINS}{name}.{}",
-      format.extension()
-   ))
+   let file = format!("{name}.{}", format.extension());
+   let bytes = from_archive(&file).map_err(crate::Error::PluginArchive)?;
+   crate::add(name.to_owned(), bytes, &file, None)
 }
 
 /// Installs `item` from the catalog that lists it: the site's, or the
@@ -985,13 +990,38 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
 }
 
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
-   let base = if asset.ends_with(".wasm") || asset.ends_with(".js") {
-      PLUGINS.to_owned()
-   } else {
-      assets()
-   };
-   crate::fetch::get(&format!("{base}{asset}"))
+   if asset.ends_with(".wasm") || asset.ends_with(".js") {
+      return from_archive(asset);
+   }
+   crate::fetch::get(&format!("{}{asset}", assets()))
       .map_err(|err| format!("download {asset}: {err}"))
+}
+
+/// `file` from the latest release's [`PLUGINS`].
+fn from_archive(file: &str) -> Result<Vec<u8>, String> {
+   let mut kept = ARCHIVE.lock().unwrap_or_else(PoisonError::into_inner);
+   if let Some((at, bytes)) = &*kept
+      && at.elapsed() < PLUGINS_KEPT
+   {
+      return unpack(bytes, file);
+   }
+   let bytes = crate::fetch::get(&format!("{}{PLUGINS}", assets()))
+      .map_err(|err| format!("download {PLUGINS}: {err}"))?;
+   let unpacked = unpack(&bytes, file);
+   *kept = Some((Instant::now(), bytes));
+   unpacked
+}
+
+fn unpack(archive: &[u8], file: &str) -> Result<Vec<u8>, String> {
+   let failed = |err: &dyn std::fmt::Display| format!("{file} in {PLUGINS}: {err}");
+   let mut archive = zip::ZipArchive::new(io::Cursor::new(archive)).map_err(|err| failed(&err))?;
+   let entry = archive.by_name(file).map_err(|err| failed(&err))?;
+   let mut bytes = Vec::new();
+   entry
+      .take(crate::fetch::LIMIT as u64)
+      .read_to_end(&mut bytes)
+      .map_err(|err| failed(&err))?;
+   Ok(bytes)
 }
 
 fn verify_asset(asset: &str, magic: &[u8], expected: u32, bytes: &[u8]) -> Result<(), String> {
@@ -2011,6 +2041,19 @@ mod tests {
          .development_note()
          .unwrap();
       assert!(note.contains(r"(C:\src\phoenix.dll)"), "{note}");
+   }
+
+   #[test]
+   fn reads_plugins_from_the_release_archive() {
+      use std::io::Write as _;
+      let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+      zip.start_file("oneko.wasm", zip::write::SimpleFileOptions::default())
+         .unwrap();
+      zip.write_all(b"cat").unwrap();
+      let archive = zip.finish().unwrap().into_inner();
+      assert_eq!(unpack(&archive, "oneko.wasm").unwrap(), b"cat");
+      assert!(unpack(&archive, "other.wasm").is_err());
+      assert!(unpack(b"<html>", "oneko.wasm").is_err());
    }
 
    #[test]
