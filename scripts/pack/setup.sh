@@ -5,20 +5,20 @@
 #   sh setup.sh --discord <program>   use this Discord Phoenix program
 #   sh setup.sh --uninstall           remove what this script added
 #
-# Everything goes in the home folder, so it needs no root. Sunbird, and Discord
-# Phoenix when the pack has it, go in ~/.local/share/sunbird-pack, the plugins
-# in Sunbird's own folder, and "Discord (Sunbird)" in the app menu. The official
-# Sunbird and other Discord installs are left alone.
+# Everything goes in the home folder, so it needs no root: Sunbird in
+# ~/.local/share/sunbird, Discord Phoenix when the pack has it in
+# ~/.local/share/sunbird-pack, and "Sunbird" in the app menu. From then on it
+# updates itself from the fork's GitHub releases.
 set -eu
 
 pack=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 share=${XDG_DATA_HOME:-$HOME/.local/share}
 dest=$share/sunbird-pack
+own=$share/sunbird
 data=${LIBDISCORD_DATA_DIR:-$share/discord-phoenix}/sunbird
 conf=$data/launcher.conf
 entry=$share/applications/sunbird-pack.desktop
-# Left here when automatic updates were off before the first install, so
-# removing the pack doesn't turn them on.
+# Left by an older pack when automatic updates were off before it.
 was_off=$dest/auto-update-was-off
 
 die() {
@@ -99,15 +99,11 @@ done
 
 if [ -n "$uninstall" ]; then
    close "$(cat "$dest/discord-program" 2>/dev/null || true)"
-   if [ -d "$dest" ] && [ ! -e "$was_off" ] && updates_off; then
-      set_updates true
-      echo "Turned Sunbird's automatic updates back on."
-   fi
+   sh "$pack/sunbird-linux.sh" --uninstall
    rm -rf "$dest" "$entry"
    if command -v update-desktop-database >/dev/null 2>&1; then
       update-desktop-database "$share/applications" 2>/dev/null || true
    fi
-   echo "Removed $dest and its app menu entry."
    echo "The plugins, your login and your Discord data are still there."
    exit 0
 fi
@@ -118,15 +114,13 @@ case $(uname -m) in
    *) die "This pack is for x86-64 PCs, and this one is $(uname -m)." ;;
 esac
 # Linux splits the list of libraries to preload at both.
-case $dest in
-   *[\ :]*) die "Sunbird can't be loaded from $dest, because its path has a space or a colon. Set XDG_DATA_HOME to a folder without one." ;;
+case $own in
+   *[\ :]*) die "Sunbird can't be loaded from $own, because its path has a space or a colon. Set XDG_DATA_HOME to a folder without one." ;;
 esac
-[ -f "$pack/libphoenix.so" ] ||
-   die "libphoenix.so is missing. Unpack the whole archive, then run setup.sh from the unpacked folder."
+[ -f "$pack/libphoenix.so" ] && [ -f "$pack/version.txt" ] && [ -f "$pack/sunbird-linux.sh" ] ||
+   die "Part of the pack is missing. Unpack the whole archive, then run setup.sh from the unpacked folder."
 
-first=
-[ -f "$dest/libphoenix.so" ] || first=1
-mkdir -p "$dest"
+mkdir -p "$dest" "$own"
 
 if [ -z "$discord" ] && program "$pack/discord" >/dev/null; then
    close "$(program "$dest/discord" || true)"
@@ -166,47 +160,12 @@ close "$discord"
 echo "Using Discord Phoenix at $discord"
 
 # A running Discord has the library mapped, so it is replaced, not rewritten.
-cp "$pack/libphoenix.so" "$dest/libphoenix.so.new"
-mv -f "$dest/libphoenix.so.new" "$dest/libphoenix.so"
+cp "$pack/libphoenix.so" "$own/libphoenix.so.new"
+rm -f "$own/version"
+mv -f "$own/libphoenix.so.new" "$own/libphoenix.so"
+cp "$pack/version.txt" "$own/version"
 if [ -f "$pack/pack-info.txt" ]; then cp "$pack/pack-info.txt" "$dest/"; fi
 printf '%s\n' "$discord" >"$dest/discord-program"
-
-cat >"$dest/sunbird.new" <<'EOF'
-#!/bin/sh
-# Starts Discord Phoenix with this pack's Sunbird. Written by setup.sh.
-# --no-runtime starts it past the access gate without plugins.
-here=$(CDPATH='' cd -- "$(dirname -- "$(realpath "$0")")" && pwd)
-discord=$(cat "$here/discord-program")
-say() {
-   if command -v notify-send >/dev/null 2>&1; then notify-send -a Sunbird Sunbird "$1"; fi
-   echo "$1" >&2
-}
-if [ ! -x "$discord" ]; then
-   say "Discord Phoenix is no longer at $discord. Run the pack's setup.sh again."
-   exit 1
-fi
-while [ "${1:-}" = --no-runtime ]; do
-   export SUNBIRD_GATE_ONLY=1
-   shift
-done
-# A second Discord hands off to the running one and exits, so one running
-# without Sunbird would swallow this start.
-for exe in /proc/[0-9]*/exe; do
-   [ "$(readlink "$exe" 2>/dev/null)" = "$discord" ] || continue
-   pid=${exe#/proc/}
-   pid=${pid%/exe}
-   grep -q libphoenix "/proc/$pid/maps" 2>/dev/null && continue
-   kill "$pid" 2>/dev/null
-   for _ in 1 2 3 4 5 6 7 8 9 10; do
-      kill -0 "$pid" 2>/dev/null || break
-      sleep 0.5
-   done
-done
-export LD_PRELOAD="$here/libphoenix.so${LD_PRELOAD:+:$LD_PRELOAD}"
-exec "$discord" "$@"
-EOF
-chmod +x "$dest/sunbird.new"
-mv -f "$dest/sunbird.new" "$dest/sunbird"
 
 # Sunbird reads plugins from its own folder. Ones added by hand stay.
 count=0
@@ -218,37 +177,16 @@ for plugin in "$pack"/plugins/*.js "$pack"/plugins/*.wasm; do
 done
 echo "Copied $count plugins to $data/plugins."
 
-# Automatic updates would swap these plugins for the official ones.
-if updates_off; then
-   if [ -n "$first" ]; then : >"$was_off"; fi
-else
-   set_updates false
-   echo "Turned off Sunbird's automatic updates, so it keeps this build."
+# An older pack started its own copy of Sunbird and turned updates off, since
+# they came from Sunbird's site then.
+if [ -f "$dest/libphoenix.so" ]; then
+   if updates_off && [ ! -e "$was_off" ]; then set_updates true; fi
+   rm -f "$dest/libphoenix.so" "$dest/sunbird" "$dest/icon.svg" "$was_off" "$entry"
 fi
 
-cat >"$dest/icon.svg" <<'EOF'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <rect x="4" y="4" width="112" height="112" rx="26" fill="#2b2d31"/>
-  <circle cx="74" cy="36" r="17" fill="#f2b04e"/>
-  <path d="M16 82 C 35 56, 52 56, 63 74 C 74 56, 91 54, 105 66" fill="none" stroke="#f2f2f0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-EOF
-mkdir -p "$share/applications"
-cat >"$entry" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Discord (Sunbird)
-Comment=Discord with Sunbird
-Exec="$dest/sunbird" %U
-Icon=$dest/icon.svg
-StartupWMClass=com.discord.libdiscord
-Terminal=false
-Categories=Network;InstantMessaging;
-EOF
-if command -v update-desktop-database >/dev/null 2>&1; then
-   update-desktop-database "$share/applications" 2>/dev/null || true
-fi
+# The launcher and its menu entries, without downloading what is here already.
+sh "$pack/sunbird-linux.sh" --launcher-only "$discord" >/dev/null
 
 echo
-echo "Done. Open \"Discord (Sunbird)\" from your app menu, or run:"
-echo "  $dest/sunbird"
+echo "Done. Open \"Sunbird\" from your app menu, or run:"
+echo "  $own/sunbird"

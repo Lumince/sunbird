@@ -1968,15 +1968,16 @@ mod windows {
       crc:     u32,
    }
 
-   /// Downloads `phoenix.dll` when the wanted loader's version differs from
-   /// the one recorded beside it, or always with `force`. A running Discord keeps the old DLL mapped,
-   /// which Windows lets us rename but not overwrite.
+   /// Downloads `phoenix.dll` when the wanted loader is newer than the one
+   /// recorded beside it, or always with `force`. A pack can be ahead of the
+   /// latest release, and versions start with their date. A running Discord
+   /// keeps the old DLL mapped, which Windows lets us rename but not overwrite.
    fn update(source: &Source<'_>, home: &Path, dll: &Path, force: bool) -> misstep::Result<()> {
       let version = source.version;
       let stamp = home.join("version.txt");
       if !force
          && dll.is_file()
-         && fs::read_to_string(&stamp).is_ok_and(|have| have.trim() == version)
+         && fs::read_to_string(&stamp).is_ok_and(|have| have.trim() >= version)
       {
          return Ok(());
       }

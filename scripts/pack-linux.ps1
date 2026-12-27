@@ -7,7 +7,8 @@ with one script. Runs on Windows as well as Linux.
 Builds libphoenix.so (scripts/build-linux.ps1), bundles the plugins that run on
 Linux, takes a Discord Phoenix for Linux, and packs them with
 scripts/pack/setup.sh and a README. On the other PC, "sh setup.sh" puts
-everything in the home folder and adds "Discord (Sunbird)" to the app menu.
+everything in the home folder and adds "Sunbird" to the app menu. From then on
+that install updates itself from this fork's GitHub releases.
 
 The Discord Phoenix folder is the one that holds bin/discord-phoenix, as
 DiscordPhoenixPatcher writes with --platform linux. Without -Discord the newest
@@ -124,6 +125,10 @@ try {
    New-Item -ItemType Directory -Force $plugins | Out-Null
    Copy-Item $Lib (Join-Path $Stage "libphoenix.so")
    Copy-Text (Join-Path $PSScriptRoot "pack/setup.sh") (Join-Path $Stage "setup.sh")
+   Copy-Text (Join-Path $PSScriptRoot "sunbird-linux.sh") (Join-Path $Stage "sunbird-linux.sh")
+   $marker = [regex]::Match([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Lib)), 'phoenix-version:([\w.-]+);')
+   if (-not $marker.Success) { throw "$Lib carries no version" }
+   [IO.File]::WriteAllText((Join-Path $Stage "version.txt"), $marker.Groups[1].Value + "`n")
    Copy-Text (Join-Path $PSScriptRoot "pack/README-linux.txt") (Join-Path $Stage "README.txt")
 
    # Every plugin but the example and those made for other systems only.

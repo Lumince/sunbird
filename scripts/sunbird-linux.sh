@@ -395,8 +395,11 @@ if [ "\$from" = "\$base/\$loader" ] && [ -n "\$version" ] && [ -n "\$build" ] &&
       version= kept=1
    fi
 fi
+# A pack can be ahead of the latest release, and versions start with their date.
+have=\$(cat "\$home/version" 2>/dev/null)
+newest=\$(printf '%s\\n' "\$have" "\$version" | LC_ALL=C sort | tail -n 1)
 if [ -n "\$version" ] && { [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix.so" ] ||
-   [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; }; then
+   { [ "\$version" != "\$have" ] && [ "\$version" = "\$newest" ]; }; }; then
    # A captive portal's page would otherwise replace the loader, and ld.so
    # skips a preload it can't map, starting Discord without Sunbird.
    tmp=\$(mktemp "\$home/libphoenix.so.XXXXXX")

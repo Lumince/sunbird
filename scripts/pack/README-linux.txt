@@ -8,7 +8,7 @@ Install or update
 -----------------
 1. Unpack the whole archive, for example in your Downloads folder.
 2. Open a terminal in the Sunbird folder and run:  sh setup.sh
-3. Open "Discord (Sunbird)" from your app menu, and sign in to Discord the
+3. Open "Sunbird" from your app menu, and sign in to Discord the
    first time.
 
 If this pack doesn't include Discord Phoenix, install that first. setup.sh uses
@@ -20,12 +20,13 @@ added stay.
 
 What it puts where
 ------------------
-- Sunbird, and Discord Phoenix if the pack has it: ~/.local/share/sunbird-pack
+- Sunbird: ~/.local/share/sunbird
+- Discord Phoenix, if the pack has it: ~/.local/share/sunbird-pack
 - Plugins: ~/.local/share/discord-phoenix/sunbird/plugins
-- "Discord (Sunbird)" in the app menu
+- "Sunbird" in the app menu
 
-Automatic updates are turned off, so Sunbird keeps these plugins until a new
-pack comes.
+Sunbird updates itself after this, from github.com/Lumince/sunbird/releases, so
+you don't need a new pack each time.
 
 Remove it
 ---------
@@ -33,6 +34,6 @@ In the Sunbird folder, run:  sh setup.sh --uninstall
 The plugins and your Discord data stay.
 
 If Discord won't start with plugins, this starts it without them:
-  ~/.local/share/sunbird-pack/sunbird --no-runtime
+  ~/.local/share/sunbird/sunbird --no-runtime
 
 pack-info.txt says which build this is.
