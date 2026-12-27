@@ -6,9 +6,9 @@ use plugin_harness::scenario;
 
 const PARTS: [(&str, ToastPart); 4] = [
    ("header", ToastPart::Header),
-   ("reply", ToastPart::Reply),
    ("markRead", ToastPart::MarkRead),
    ("reactions", ToastPart::Reactions),
+   ("reply", ToastPart::Reply),
 ];
 
 scenario!(each_part_has_its_own_switch, |app| {

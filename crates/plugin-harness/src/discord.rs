@@ -533,9 +533,11 @@ impl Discord {
             system:        false,
          })?);
       }
-      for (id, server) in &self.servers {
+      for (index, (id, server)) in self.servers.iter().enumerate() {
          rows.push(Row::new(Table::Guilds, cache::key(*id), &cache::Guild {
-            properties:   cache::Properties {},
+            properties:   cache::Properties {
+               name: format!("server {}", index + 1),
+            },
             roles:        server
                .roles
                .iter()

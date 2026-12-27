@@ -142,7 +142,9 @@ pub struct Me {
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct Properties {}
+pub struct Properties {
+   pub name: String,
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Role {

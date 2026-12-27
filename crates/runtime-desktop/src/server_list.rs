@@ -28,12 +28,15 @@ use std::{
 use phoenix_hook::image::Image;
 use phoenix_sigs::locate::rail;
 
+use phoenix_themes::Color;
+
 use crate::{
    gpui::{
       self,
       RawAnyElement,
       RawDiv,
       RcFnVtbl,
+      SharedString,
       gpui_px,
       h_row,
       push_any,
@@ -47,6 +50,7 @@ use crate::{
    js,
    mana_theme::{
       color_to_hsla,
+      read_token,
       sunbird_palette,
    },
    modal,
@@ -100,6 +104,7 @@ const BUTTON_PX: f32 = 56.0;
 const FONT_PX: f32 = 11.0;
 /// The weight of "Find or start a conversation", which these look like.
 const MEDIUM: f32 = 500.0;
+const FONT: &str = "gg sans";
 
 static ORIGINAL: OnceLock<ItemFn> = OnceLock::new();
 static HEIGHTS: OnceLock<Heights> = OnceLock::new();
@@ -350,6 +355,11 @@ fn decorate(sret: *mut RawAnyElement) {
    crate::health::slot_drawn(phoenix_runtime::MountSlot::ServerList);
 }
 
+/// Discord's color called `name`, or `fallback` when it has none.
+fn token(name: &str, fallback: Color) -> [f32; 4] {
+   color_to_hsla(read_token(name).unwrap_or(fallback), None)
+}
+
 /// A small button like Discord's "Find or start a conversation", its label
 /// centered on the same surface, or on none for a ghost.
 fn pill(button: &Button) -> Option<RawDiv> {
@@ -366,7 +376,12 @@ fn pill(button: &Button) -> Option<RawDiv> {
          // On the pill, since a color of the label's own would hide the hover's.
          s.hsla(s.at.text_color, color_to_hsla(palette.text_muted, None));
       } else {
-         s.solid_background(color_to_hsla(palette.bg_surface, None));
+         s.solid_background(token("control-secondary-background-default", palette.bg_surface));
+         s.lengths(&s.at.border_widths, gpui::at_zoom(1.0));
+         s.hsla(
+            s.at.border_color,
+            token("control-secondary-border-default", palette.border),
+         );
       }
    });
    #[cfg(x86_desktop)]
@@ -380,15 +395,23 @@ fn pill(button: &Button) -> Option<RawDiv> {
       gpui::hover_background(
          &mut pill,
          &format!("sunbird-server-list-button-{}", button.id),
-         color_to_hsla(palette.bg_surface.mix(palette.text, 0.10), None),
+         token(
+            "control-secondary-background-hover",
+            palette.bg_surface.mix(palette.text, 0.10),
+         ),
       );
    }
    let mut label = raw_div()?;
    style_div(&mut label, |s| {
       s.length(s.at.font_size, gpui::at_zoom(FONT_PX));
       s.length(s.at.line_height, gpui::at_zoom(FONT_PX + 3.0));
+      // The server list sets no font, so text in it would take the system's.
+      s.shared_string(s.at.font_family, SharedString::from_static(FONT));
       if !button.ghost {
-         s.hsla(s.at.text_color, color_to_hsla(palette.text, None));
+         s.hsla(
+            s.at.text_color,
+            token("control-secondary-text-default", palette.text),
+         );
       }
       if let Some(field) = s.at.font_weight {
          // `Some(FontWeight(weight))`, laid out as `Some(f32)`.

@@ -52,7 +52,7 @@ scenario!(opens_server_details_and_switches_tabs, |app| {
    }
    app.press_server_action(server.id(), "Server Info");
    let page = app.page();
-   assert!(page.texts().contains(&"server 1"));
+   assert!(page.texts().contains(&"server 1"), "{:?}", page.texts());
 
    for (tab, expected) in [
       ("Friends", "Ada"),
