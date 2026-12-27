@@ -822,7 +822,9 @@ struct Mentions {
 
 #[derive(Serialize, Deserialize)]
 struct Upload {
-   filename: String,
+   filename:          String,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   uploaded_filename: Option<String>,
 }
 
 /// Something the client reads from Discord's API by itself.
@@ -894,7 +896,18 @@ impl Draft {
    #[must_use]
    pub fn attachment(mut self, filename: &str) -> Self {
       self.attachments.push(Upload {
-         filename: filename.to_owned(),
+         filename:          filename.to_owned(),
+         uploaded_filename: None,
+      });
+      self
+   }
+
+   /// With a file named `filename` attached, which went up as `uploaded`.
+   #[must_use]
+   pub fn uploaded_attachment(mut self, filename: &str, uploaded: &str) -> Self {
+      self.attachments.push(Upload {
+         filename:          filename.to_owned(),
+         uploaded_filename: Some(format!("key/{uploaded}")),
       });
       self
    }
@@ -1912,7 +1925,8 @@ impl App {
             .iter()
             .map(|filename| {
                Upload {
-                  filename: (*filename).to_owned(),
+                  filename:          (*filename).to_owned(),
+                  uploaded_filename: None,
                }
             })
             .collect(),

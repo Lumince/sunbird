@@ -1,4 +1,7 @@
-use plugin_harness::scenario;
+use plugin_harness::{
+   Draft,
+   scenario,
+};
 
 scenario!(gives_an_upload_ten_random_characters, |app| {
    let names = app.upload(&["holiday-in-rome.png"]);
@@ -75,4 +78,35 @@ scenario!(names_files_by_a_time_that_never_repeats, |app| {
       })
       .collect::<Vec<u64>>();
    assert!(times[0] < times[1], "{names:?}");
+});
+
+scenario!(leaves_the_file_types_you_list_alone, |app| {
+   app.setting("method").pick("consistent");
+   app.setting("keepTypes").text("zip, .APK tar.gz");
+
+   assert_eq!(
+      app.upload(&["mods.zip", "app.apk", "backup.tar.gz", "a.png", "unzip", "a.gz"]),
+      [
+         "mods.zip",
+         "app.apk",
+         "backup.tar.gz",
+         "image.png",
+         "image",
+         "image.gz"
+      ]
+   );
+});
+
+scenario!(sends_a_kept_name_as_it_was, |app| {
+   app.setting("keepTypes").text("zip");
+
+   let posted = app
+      .post(
+         Draft::new("")
+            .uploaded_attachment("my mods.zip", "my_mods.zip")
+            .uploaded_attachment("holiday.png", "abc.png"),
+      )
+      .expect("the message is sent");
+
+   assert_eq!(posted.attachments(), ["my mods.zip", "abc.png"]);
 });

@@ -67,6 +67,13 @@ struct Options {
       default = ""
    )]
    prefix:            String,
+   #[setting(
+      key = "keepTypes",
+      title = "File types to leave alone",
+      description = "Files of these types keep their names, like zip, apk",
+      default = ""
+   )]
+   keep_types:        String,
 }
 
 thread_local! {
@@ -162,6 +169,20 @@ fn extension(filename: &str) -> Option<&str> {
    Some(&filename[start..])
 }
 
+/// Whether `filename` ends in one of `types`, a list like `zip, .apk`.
+fn keeps_name(filename: &str, types: &str) -> bool {
+   let filename = filename.to_ascii_lowercase();
+   types
+      .split(|ch: char| ch == ',' || ch.is_whitespace())
+      .map(|kind| kind.trim_start_matches(['*', '.']).to_ascii_lowercase())
+      .filter(|kind| !kind.is_empty())
+      .any(|kind| {
+         filename
+            .strip_suffix(&kind)
+            .is_some_and(|stem| stem.ends_with('.'))
+      })
+}
+
 fn anonymise(filename: &str, options: &Options, rng: &mut Rng) -> String {
    let suffix = extension(filename)
       .filter(|suffix| !filename.starts_with(suffix))
@@ -191,7 +212,7 @@ fn anonymise_attachments(body: &Body, options: &Options, rng: &mut Rng) {
       let Some(filename) = attachment.filename() else {
          continue;
       };
-      if filename.is_empty() {
+      if filename.is_empty() || keeps_name(&filename, &options.keep_types) {
          continue;
       }
       let new = anonymise(&filename, options, rng);
@@ -199,7 +220,7 @@ fn anonymise_attachments(body: &Body, options: &Options, rng: &mut Rng) {
    }
 }
 
-fn rename_message_attachments(body: &Body) {
+fn rename_message_attachments(body: &Body, options: &Options) {
    for message in body.messages() {
       for attachment in message.attachments() {
          let Some(uploaded) = attachment.uploaded_filename() else {
@@ -208,6 +229,9 @@ fn rename_message_attachments(body: &Body) {
          let Some(filename) = attachment.filename() else {
             continue;
          };
+         if keeps_name(&filename, &options.keep_types) {
+            continue;
+         }
          let Some(name) = uploaded
             .rsplit('/')
             .next()
@@ -232,7 +256,7 @@ struct AnonymiseFileNames;
    settings: Options,
    grants: [discord_write],
    description: "Anonymises filenames of uploaded attachments while keeping their extensions",
-   version: "1.2.0",
+   version: "1.3.0",
    author: "sh-ayu, amaanq, RedBoardDev",
 )]
 impl Plugin for AnonymiseFileNames {
@@ -265,7 +289,7 @@ impl Plugin for AnonymiseFileNames {
             anonymise_attachments(body, &options, &mut rng);
          },
          Hook::Message | Hook::Edit => {
-            rename_message_attachments(body);
+            rename_message_attachments(body, &Options::load());
          },
       }
       discord_write_handler::RequestVerdict::Keep
