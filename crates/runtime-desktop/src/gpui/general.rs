@@ -685,7 +685,7 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
          && crate::update_is_staged(&found)
       {
          return (
-            format!("Sunbird {version} is ready. Restart to apply it."),
+            format!("Sunbird {} is ready. Restart to apply it.", update::shown(version)),
             "Restart Sunbird",
             BtnVariant::Primary,
             Action::RestartSunbird,
@@ -698,7 +698,8 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
          return (
             status.unwrap_or_else(|| {
                format!(
-                  "Sunbird {version} was installed, but the restart did not load it: {}.",
+                  "Sunbird {} was installed, but the restart did not load it: {}.",
+                  update::shown(version),
                   why.describe()
                )
             }),
@@ -724,6 +725,7 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
                } else {
                   " (restart to update)"
                };
+               let version = update::shown(version);
                format!("Plugin updates ready: {plugins} · Sunbird {version} available{hint}")
             },
          );
@@ -737,14 +739,14 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
       if let Some(version) = found.loader {
          if crate::recovery::installs_loader() {
             return (
-               status.unwrap_or_else(|| format!("Sunbird {version} is available.")),
+               status.unwrap_or_else(|| format!("Sunbird {} is available.", update::shown(&version))),
                "Apply Updates",
                BtnVariant::Primary,
                Action::ApplyUpdates,
             );
          }
          return (
-            format!("Sunbird {version} is available — restart Sunbird to update."),
+            format!("Sunbird {} is available — restart Sunbird to update.", update::shown(&version)),
             "Check for Updates",
             BtnVariant::Secondary,
             Action::CheckUpdates,

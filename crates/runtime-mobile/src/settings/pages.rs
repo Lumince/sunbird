@@ -85,7 +85,8 @@ pub fn main_sections(plugins: &[PluginInfo]) -> Vec<Tree> {
    #[cfg(target_os = "android")]
    sections.extend(app_icon_sections());
    sections.push(section("About", vec![
-      value_row("Version", phoenix_runtime::update::VERSION),
+      value_row("Version", phoenix_runtime::update::RELEASE),
+      value_row("Build", phoenix_runtime::update::VERSION),
       value_row("Runtime", "rquickjs"),
       value_row("Gateway hooks", "registry pointer swap"),
       // iOS hooks nothing inline: it swaps the bridge's vtable slots.
@@ -480,7 +481,7 @@ fn sunbird_item() -> Option<Tree> {
          heading(
             badge(Color::Muted.argb(), 0xFFFF_FFFF, 44.0, ICON_RELOAD),
             "Sunbird",
-            phoenix_runtime::update::VERSION,
+            phoenix_runtime::update::RELEASE,
             None,
          ),
          line(&status, Color::Warn.argb()),
@@ -488,7 +489,7 @@ fn sunbird_item() -> Option<Tree> {
    };
    let title = update.loader.as_ref().map_or_else(
       || "Plugin updates".to_owned(),
-      |version| format!("Sunbird {version}"),
+      |version| format!("Sunbird {}", phoenix_runtime::update::shown(version)),
    );
    // The IPA is signed, so iOS takes a new loader only from a reinstall.
    let reinstall = cfg!(target_os = "ios") && update.loader.is_some();

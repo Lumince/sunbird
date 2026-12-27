@@ -48,6 +48,9 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
+/// The release this build belongs to, `0.8.8.1`, for showing. [`VERSION`] is
+/// what updates compare.
+pub const RELEASE: &str = env!("PHOENIX_RELEASE");
 pub const SITE: &str = "https://sunbird.tools/";
 /// This fork's latest release, never Sunbird's own site: the two builds would
 /// replace each other's loader and plugins (`scripts/release.ps1`).
@@ -359,6 +362,9 @@ pub(crate) struct Site {
    #[serde(skip)]
    registry:        crate::plugin_registry::Releases,
    loader:          String,
+   /// The release's number, `0.8.8.1`.
+   #[serde(default)]
+   release:         Option<String>,
    #[serde(default)]
    loader_crcs:     BTreeMap<String, u32>,
    #[serde(default)]
@@ -540,6 +546,8 @@ static CATALOG: Mutex<Catalog> = Mutex::new(Catalog::Unfetched);
 static FOUND: Mutex<Option<Update>> = Mutex::new(None);
 /// The launchers' CRC-32s from the last `version.json`, kept apart from
 /// [`FOUND`] since a launcher refresh alone is no update to tell anyone about.
+/// The latest release's loader version and its number, from the last check.
+static LATEST: Mutex<Option<(String, String)>> = Mutex::new(None);
 static LAUNCHERS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
 /// What the last `version.json` keeps for the running Discord build, when
 /// the site's newest loader no longer runs on it.
@@ -895,6 +903,8 @@ fn query() -> Result<Option<Update>, String> {
       plugins.push(newer.name);
    }
    *LAUNCHERS.lock().unwrap_or_else(PoisonError::into_inner) = site.launcher_crcs;
+   *LATEST.lock().unwrap_or_else(PoisonError::into_inner) =
+      site.release.map(|release| (site.loader, release));
    let update = (loader.is_some() || !plugins.is_empty()).then_some(Update {
       loader,
       loader_crcs: site.loader_crcs,
@@ -969,6 +979,27 @@ pub fn check_blocking() -> Result<Option<Update>, String> {
 #[must_use]
 pub fn kept_loader() -> Option<DiscordLoader> {
    KEPT.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Loader `version` as people know it: its release's number where the last
+/// check gave one.
+#[must_use]
+pub fn shown(version: &str) -> String {
+   LATEST
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .as_ref()
+      .filter(|(loader, _)| loader == version)
+      .map_or_else(|| version.to_owned(), |(_, release)| release.clone())
+}
+
+/// The latest release's number, once a check read one.
+fn latest() -> Option<String> {
+   LATEST
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .as_ref()
+      .map(|(_, release)| release.clone())
 }
 
 /// The desktop launchers' CRC-32s from the last check, empty before one.
@@ -1120,13 +1151,16 @@ pub fn check_now() {
             let (line, toast) = loader_updates().development_note().map_or_else(
                || {
                   (
-                     format!("Sunbird {VERSION} is up to date."),
+                     format!("Sunbird {RELEASE} is up to date (build {VERSION})."),
                      "Sunbird is up to date",
                   )
                },
                |note| {
+                  let latest = latest().map_or_else(String::new, |release| {
+                     format!(" The latest release is {release}.")
+                  });
                   (
-                     format!("{note}. Plugins are up to date."),
+                     format!("{note}. Plugins are up to date.{latest}"),
                      "Plugins are up to date",
                   )
                },
@@ -1176,7 +1210,8 @@ pub fn apply() {
             return;
          }
          let msg = format!(
-            "Sunbird {version} is available, {}.",
+            "Sunbird {} is available, {}.",
+            shown(version),
             platform.loader_update_hint()
          );
          slot.finish(Some(msg.clone()));

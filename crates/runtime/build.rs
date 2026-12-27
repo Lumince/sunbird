@@ -51,4 +51,11 @@ fn main() {
       _ => version,
    };
    println!("cargo:rustc-env=PHOENIX_VERSION={version}");
+   // `scripts/release.ps1` sets the number its release gets, `0.8.8.1`.
+   println!("cargo:rerun-if-env-changed=SUNBIRD_RELEASE");
+   let release = std::env::var("SUNBIRD_RELEASE")
+      .ok()
+      .filter(|release| !release.is_empty())
+      .unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").expect("cargo sets it"));
+   println!("cargo:rustc-env=PHOENIX_RELEASE={release}");
 }

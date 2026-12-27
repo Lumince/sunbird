@@ -55,6 +55,20 @@ if (-not (git -C $RepoRoot branch -r --contains $commit)) {
    throw "This commit isn't on GitHub yet. Push it first."
 }
 
+$taken = @(git -C $RepoRoot ls-remote --tags origin | ForEach-Object { ($_ -split "refs/tags/")[1] })
+if ($LASTEXITCODE) { throw "Reading the tags on GitHub failed." }
+$tag = "v$Number"
+for ($n = 1; $taken -contains $tag; $n++) { $tag = "v$Number.$n" }
+# The number is built into Sunbird, so it can show it.
+$Numbered = Join-Path $Work "number.txt"
+if ($SkipBuild) {
+   if (-not (Test-Path $Numbered) -or (Get-Content $Numbered -Raw).Trim() -ne $tag) {
+      throw "The last build isn't $tag. Run this again without -SkipBuild."
+   }
+}
+$env:SUNBIRD_RELEASE = $tag.Substring(1)
+try {
+
 & (Join-Path $PSScriptRoot "pack-partner.ps1") -NoDiscord -SkipBuild:$SkipBuild
 if ($LASTEXITCODE) { throw "The build failed." }
 if (-not $WindowsOnly -and -not $SkipBuild) {
@@ -62,6 +76,11 @@ if (-not $WindowsOnly -and -not $SkipBuild) {
    & (Join-Path $PSScriptRoot "build-linux.ps1")
    Write-Host "Building for Android..."
    & (Join-Path $PSScriptRoot "phone.ps1") -LoaderOnly -Release
+}
+
+if (-not $SkipBuild) {
+   New-Item -ItemType Directory -Force $Work | Out-Null
+   Set-Content $Numbered $tag -Encoding ASCII
 }
 
 foreach ($dir in $Files, $Plugins) {
@@ -102,17 +121,13 @@ foreach ($file in Get-ChildItem $Files -File | Where-Object { $_.Name -like "*ph
    }
 }
 $all = @(Get-ChildItem $Files -File | ForEach-Object { $_.FullName })
-$taken = @(git -C $RepoRoot ls-remote --tags origin | ForEach-Object { ($_ -split "refs/tags/")[1] })
-if ($LASTEXITCODE) { throw "Reading the tags on GitHub failed." }
-$tag = "v$Number"
-for ($n = 1; $taken -contains $tag; $n++) { $tag = "v$Number.$n" }
 if (-not $Notes) {
-   $Notes = @("**Windows:** download Sunbird-pack.zip, unzip it and run Setup.cmd.")
+   $lines = @("**Windows:** download Sunbird-pack.zip, unzip it and run Setup.cmd.")
    if (-not $WindowsOnly) {
-      $Notes += "**Linux (x86-64), needs testers:** run ``curl -fsSL https://github.com/$Repo/releases/latest/download/install-discord.sh | sh``"
+      $lines += "**Linux (x86-64), needs testers:** run ``curl -fsSL https://github.com/$Repo/releases/latest/download/install-discord.sh | sh``"
    }
-   $Notes += "The other files are what installs update from. Build $version."
-   $Notes = $Notes -join "`n`n"
+   $lines += "The other files are what installs update from. Build $version."
+   $Notes = $lines -join "`n`n"
 }
 Write-Host ""
 Write-Host "Release $tag (build $version), $($all.Count) files: $Files"
@@ -123,4 +138,9 @@ if ($Publish) {
    Write-Host "Published $tag. Installs pick it up the next time they check."
 } else {
    Write-Host "Nothing was uploaded. To publish it: .\scripts\release.ps1 -SkipBuild -Publish"
+}
+
+} finally {
+   # Development builds from this window go by Cargo.toml again.
+   Remove-Item Env:SUNBIRD_RELEASE -ErrorAction SilentlyContinue
 }

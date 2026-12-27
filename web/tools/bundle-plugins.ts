@@ -225,7 +225,7 @@ if (existsSync(so)) {
   writeFileSync(
     release ? `${out}version.json` : fileURLToPath(new URL('../version.json', import.meta.url)),
     JSON.stringify(
-      { loader, loader_crcs, launcher_crcs, plugins, wasm_plugins, plugin_versions, plugin_min_discord, discord_loaders },
+      { loader, ...(release && { release: process.env.SUNBIRD_RELEASE }), loader_crcs, launcher_crcs, plugins, wasm_plugins, plugin_versions, plugin_min_discord, discord_loaders },
       null,
       2,
     ) + '\n',

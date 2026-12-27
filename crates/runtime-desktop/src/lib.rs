@@ -2190,7 +2190,8 @@ impl Platform for Desktop {
                   && !loader_is_installed(version)
                {
                   parts.push(format!(
-                     "Sunbird {version} did not apply: {}",
+                     "Sunbird {} did not apply: {}",
+                     phoenix_runtime::update::shown(version),
                      why.describe()
                   ));
                } else {
@@ -2201,7 +2202,10 @@ impl Platform for Desktop {
                   } else {
                      "restart to update"
                   };
-                  parts.push(format!("Sunbird {version} ({hint})"));
+                  parts.push(format!(
+                     "Sunbird {} ({hint})",
+                     phoenix_runtime::update::shown(version)
+                  ));
                }
             }
             if !update.plugins.is_empty() {
@@ -3042,7 +3046,8 @@ fn install_update(
 ) -> Result<String, String> {
    use phoenix_runtime::update;
 
-   let ready = format!("Updated to Sunbird {version}. Restart Sunbird to apply.");
+   let shown = update::shown(version);
+   let ready = format!("Updated to Sunbird {shown}. Restart Sunbird to apply.");
    if update_is_staged(update) {
       return Ok(ready);
    }
@@ -3051,7 +3056,7 @@ fn install_update(
       // restart installs together with it.
       #[cfg(any(windows, target_os = "linux"))]
       discord_update::stage_for_loader(&|step| slot.step(step))?;
-      slot.step(format!("Downloading Sunbird {version}..."));
+      slot.step(format!("Downloading Sunbird {shown}..."));
       recovery::install_loader(version, update)?;
       *INSTALLED_UPDATE
          .lock()
@@ -3083,7 +3088,7 @@ fn install_update(
       ready
    } else {
       format!(
-         "Updated loader to Sunbird {version}, but failed to stage {} plugin(s) ({}). Restart \
+         "Updated loader to Sunbird {shown}, but failed to stage {} plugin(s) ({}). Restart \
           Sunbird to apply.",
          failed_plugins.len(),
          failed_plugins.join("; ")
