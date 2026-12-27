@@ -47,6 +47,7 @@ struct CompactNotifications;
                  name, reply box, Mark As Read and emoji buttons. Each part has its own switch \
                  (Windows)",
    version: "1.0.0",
+   min_sunbird: "2026.12.27.2209",
    author: "Lumince",
    enabled: false,
 )]

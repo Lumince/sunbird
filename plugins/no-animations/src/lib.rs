@@ -36,7 +36,7 @@ struct NoAnimations;
    grants: [],
    description: "Turns off various Discord animations (Desktop)",
    version: "0.3.0",
-   min_sunbird: "2026.12.27.0302",
+   min_sunbird: "2026.12.27.2209",
    author: "sin-ack",
 )]
 impl Plugin for NoAnimations {}
