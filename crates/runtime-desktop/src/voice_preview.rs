@@ -470,13 +470,29 @@ fn close() {
    }
 }
 
+/// The preview of the icon at `point`, painted in `window`.
+#[cfg(any(x86_desktop, target_os = "macos", test))]
+fn icon_at(window: usize, point: [f32; 2]) -> Option<(Arc<VoicePreview>, Row)> {
+   ICONS.with_borrow(|icons| {
+      icons.values().find_map(|icon| {
+         if icon.window != window || !inside(icon.bounds?, point) {
+            return None;
+         }
+         Some((icon.preview.upgrade()?, icon.row))
+      })
+   })
+}
+
 /// # Safety
 /// The live GPUI `PlatformInput` before dispatch transfers ownership to
 /// Discord.
+///
+/// Whether the press was on an icon whose card is open, which shows its
+/// channel in place of what the row does.
 #[cfg(any(x86_desktop, target_os = "macos", test))]
-pub unsafe fn input(window: *mut c_void, event: *const u8) {
+pub unsafe fn input(window: *mut c_void, event: *const u8) -> bool {
    if event.is_null() {
-      return;
+      return false;
    }
    let window = window as usize;
    // SAFETY: the event starts with a u32 PlatformInput tag.
@@ -501,17 +517,10 @@ pub unsafe fn input(window: *mut c_void, event: *const u8) {
          .get()
          .is_some_and(|open| open.window == window && open.contains(x, y))
       {
-         return;
+         return false;
       }
-      let hit = ICONS.with_borrow(|icons| {
-         icons.values().find_map(|icon| {
-            if icon.window != window || !inside(icon.bounds?, [x, y]) {
-               return None;
-            }
-            let card = icon.preview.upgrade()?;
-            Some((card.user, card.decorator, icon.row))
-         })
-      });
+      let hit =
+         icon_at(window, [x, y]).map(|(card, row)| (card.user, card.decorator, row));
       let previous = CANDIDATE.get();
       close();
       if let Some((user, decorator, row)) = hit {
@@ -528,7 +537,29 @@ pub unsafe fn input(window: *mut c_void, event: *const u8) {
             row.place().redraw();
          }
       }
+   } else if tag == POINTER_INPUT.down {
+      // SAFETY: a mouse down holds its position and button here.
+      let (point, button) = unsafe {
+         (
+            event
+               .add(POINTER_INPUT.press_position)
+               .cast::<[f32; 2]>()
+               .read_unaligned(),
+            event.add(POINTER_INPUT.button).read(),
+         )
+      };
+      if button == crate::double_click::LEFT
+         && let Some(open) = OPEN.get()
+         && let Some((card, _)) = icon_at(window, point)
+         && open.window == window
+         && (open.user, open.decorator) == (card.user, card.decorator)
+      {
+         close();
+         launch(&card);
+         return true;
+      }
    }
+   false
 }
 
 // The decorator supplies the route, but only the host can name a clickable
@@ -788,6 +819,31 @@ fn open_channel(
    registered(url)
 }
 
+/// Shows the voice channel of `preview`, without joining it.
+fn launch(preview: &VoicePreview) {
+   const FAILURE: &str = "Could not open the voice channel.";
+   let url = link(preview);
+   let account = preview.account;
+   let launch = move || {
+      if phoenix_runtime::account::foreground_user() != Some(account) {
+         return;
+      }
+      #[cfg(windows)]
+      let current: Option<Opener> = Some(crate::open_in_phoenix);
+      #[cfg(not(windows))]
+      let current = None;
+      let registered = |target: &str| {
+         phoenix_ui_desktop::open_url_on_worker(target).map_err(|_| crate::UiRefusal::Failed)
+      };
+      if open_channel(&url, current, registered).is_err() {
+         phoenix_ui_desktop::toast(FAILURE);
+      }
+   };
+   if std::thread::Builder::new().spawn(launch).is_err() {
+      phoenix_ui_desktop::toast(FAILURE);
+   }
+}
+
 unsafe fn on_press(
    data: *const u8,
    event: *mut u8,
@@ -796,7 +852,6 @@ unsafe fn on_press(
    window: *const c_void,
    app: *mut u8,
 ) {
-   const FAILURE: &str = "Could not open the voice channel.";
    let _ = std::panic::catch_unwind(|| {
       if phase != modal::PHASE_BUBBLE
          || !crate::double_click::primary_press(event.cast())
@@ -817,27 +872,9 @@ unsafe fn on_press(
          return;
       }
       close();
-      let url = link(&preview);
       // SAFETY: this callback runs during the live App's input dispatch.
       unsafe { modal::stop_propagation(app) };
-      let launch = move || {
-         if phoenix_runtime::account::foreground_user() != Some(preview.account) {
-            return;
-         }
-         #[cfg(windows)]
-         let current: Option<Opener> = Some(crate::open_in_phoenix);
-         #[cfg(not(windows))]
-         let current = None;
-         let registered = |target: &str| {
-            phoenix_ui_desktop::open_url_on_worker(target).map_err(|_| crate::UiRefusal::Failed)
-         };
-         if open_channel(&url, current, registered).is_err() {
-            phoenix_ui_desktop::toast(FAILURE);
-         }
-      };
-      if std::thread::Builder::new().spawn(launch).is_err() {
-         phoenix_ui_desktop::toast(FAILURE);
-      }
+      launch(&preview);
    });
 }
 

@@ -8,6 +8,7 @@ use std::sync::{
    OnceLock,
    atomic::{
       AtomicBool,
+      AtomicU32,
       AtomicUsize,
       Ordering,
    },
@@ -80,8 +81,67 @@ pub fn set_wasm_active(active: bool) {
    WASM_ACTIVE.store(active, Ordering::Release);
 }
 
+/// Where the last left press was, in pixels from the window's left edge, as
+/// `f32` bits, or [`NOWHERE`].
+static PRESSED_AT: AtomicU32 = AtomicU32::new(NOWHERE);
+const NOWHERE: u32 = f32::NAN.to_bits();
+/// Whether the press before it was a right one, which opens a menu.
+static FROM_MENU: AtomicBool = AtomicBool::new(false);
+static RIGHT_BEFORE: AtomicBool = AtomicBool::new(false);
+
+/// Notes where a mouse press is.
+///
+/// # Safety
+///
+/// `event` is the live `PlatformInput` GPUI is about to dispatch.
+#[cfg(any(x86_desktop, target_os = "macos", test))]
+pub unsafe fn input(event: *const u8) {
+   use phoenix_sigs::locate::gpui::POINTER_INPUT;
+
+   // SAFETY: every `PlatformInput` starts with its `u32` tag.
+   if event.is_null() || unsafe { event.cast::<u32>().read_unaligned() } != POINTER_INPUT.down {
+      return;
+   }
+   // SAFETY: a mouse down holds its position and button here.
+   let (x, button) = unsafe {
+      (
+         event
+            .add(POINTER_INPUT.press_position)
+            .cast::<f32>()
+            .read_unaligned(),
+         event.add(POINTER_INPUT.button).read(),
+      )
+   };
+   let right = button == crate::double_click::RIGHT;
+   let right_before = RIGHT_BEFORE.swap(right, Ordering::Relaxed);
+   if button == crate::double_click::LEFT {
+      PRESSED_AT.store(x.to_bits(), Ordering::Relaxed);
+      FROM_MENU.store(right_before, Ordering::Relaxed);
+   }
+}
+
+/// Whether the last press can have been on a channel in the channel list. A
+/// join button elsewhere, like the one in Active Now, or in a menu closes on
+/// the first click, so nothing could answer a second.
+fn on_channel_list(pressed: f32, from_menu: bool, list_end: Option<f32>) -> bool {
+   // Not known here, so every join counts as one from the list.
+   if pressed.is_nan() {
+      return true;
+   }
+   !from_menu && list_end.is_none_or(|end| pressed <= end)
+}
+
 fn allow(channel_id: u64) -> bool {
    if !WASM_ACTIVE.load(Ordering::Acquire) {
+      return true;
+   }
+   let list_end = crate::sidebar::last_width()
+      .map(|width| width + crate::sidebar::rail_width().unwrap_or_default());
+   if !on_channel_list(
+      f32::from_bits(PRESSED_AT.load(Ordering::Relaxed)),
+      FROM_MENU.load(Ordering::Relaxed),
+      list_end,
+   ) {
       return true;
    }
    std::panic::catch_unwind(|| phoenix_runtime::wasm_voice_join(channel_id)).unwrap_or(true)
@@ -115,4 +175,42 @@ detours! {
    join_1 => 1,
    join_2 => 2,
    join_3 => 3,
+}
+
+#[cfg(test)]
+mod tests {
+   use phoenix_sigs::locate::gpui::POINTER_INPUT;
+
+   use super::{
+      FROM_MENU,
+      Ordering,
+      PRESSED_AT,
+      on_channel_list,
+   };
+
+   #[test]
+   fn only_a_press_on_the_channel_list_waits_for_a_second_click() {
+      let press = |x: f32, button: u8| {
+         let mut event = [0u8; 0x20];
+         event[..4].copy_from_slice(&POINTER_INPUT.down.to_ne_bytes());
+         event[POINTER_INPUT.press_position..][..4].copy_from_slice(&x.to_ne_bytes());
+         event[POINTER_INPUT.button] = button;
+         // SAFETY: an event with the mouse down's tag, position and button.
+         unsafe { super::input(event.as_ptr()) };
+         on_channel_list(
+            f32::from_bits(PRESSED_AT.load(Ordering::Relaxed)),
+            FROM_MENU.load(Ordering::Relaxed),
+            Some(312.0),
+         )
+      };
+      let (left, right) = (crate::double_click::LEFT, crate::double_click::RIGHT);
+      assert!(press(200.0, left));
+      assert!(!press(900.0, left), "Active Now's Join Channel");
+      assert!(press(200.0, left));
+      press(200.0, right);
+      assert!(!press(220.0, left), "the channel's own menu");
+      assert!(press(200.0, left));
+      assert!(on_channel_list(f32::NAN, false, Some(312.0)));
+      assert!(on_channel_list(900.0, false, None));
+   }
 }
