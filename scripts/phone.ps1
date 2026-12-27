@@ -15,6 +15,7 @@ Sunbird on this PC.
 .\scripts\phone.ps1 -Check              # Says what is missing and changes nothing
 .\scripts\phone.ps1                     # Build, then install on the phone plugged in
 .\scripts\phone.ps1 -NoInstall          # Build the APK only
+.\scripts\phone.ps1 -LoaderOnly -Release # Just Sunbird's library, for scripts\release.ps1
 .\scripts\phone.ps1 -Also server-time-limit   # Add a plugin that is off on this PC
 .\scripts\phone.ps1 -AllPlugins         # Every plugin phones support
 #>
@@ -22,6 +23,8 @@ Sunbird on this PC.
 param(
    [switch]$Check,
    [switch]$NoInstall,
+   # Builds libphoenix.so and stops: no Discord, plugins or APK.
+   [switch]$LoaderOnly,
    # Slower to build, faster to run and smaller.
    [switch]$Release,
    [switch]$AllPlugins,
@@ -177,7 +180,7 @@ if (-not $ndk) {
 }
 if (-not $libclang) { $libclang = Find-Libclang $ndk }
 if (-not $libclang) { throw "libclang is missing. Run this, then start the script again: winget install LLVM.LLVM" }
-if (-not $adb -and -not $NoInstall) {
+if (-not $adb -and -not $NoInstall -and -not $LoaderOnly) {
    Confirm-Get "adb, Google's tool that installs apps over USB, is missing. It is about 7 MB."
    $zip = Join-Path $env:TEMP "platform-tools.zip"
    Get-File "$Google/platform-tools-latest-windows.zip" $zip
@@ -194,7 +197,8 @@ try {
    $env:CARGO_TARGET_DIR = $targetDir
    $env:ESBUILD = $esbuild
 
-   $splits = foreach ($name in "base", "config.arm64_v8a", "config.xxhdpi", "config.en") {
+   $names = if ($LoaderOnly) { @() } else { "base", "config.arm64_v8a", "config.xxhdpi", "config.en" }
+   $splits = foreach ($name in $names) {
       $apk = Join-Path $phoneDir "$($discord.versionCode)\$name.apk"
       $want = $discord.splits.$name.sha256
       if (-not (Test-Path $apk)) {
@@ -224,8 +228,10 @@ try {
       Invoke-Checked "Installing cargo-ndk" { cargo "+$Toolchain" install cargo-ndk --locked --target-dir (Join-Path $phoneDir "cargo-ndk") }
    }
 
-   Write-Host "Building the plugins..."
-   Invoke-Checked "Building the plugins" { node web/tools/bundle-plugins.ts }
+   if (-not $LoaderOnly) {
+      Write-Host "Building the plugins..."
+      Invoke-Checked "Building the plugins" { node web/tools/bundle-plugins.ts }
+   }
 
    $profileName = if ($Release) { "release" } else { "dev-fast" }
    $ndkUnix = $ndk.Replace('\', '/')
@@ -243,6 +249,8 @@ try {
    Invoke-Checked "Building Sunbird" {
       cargo "+$Toolchain" ndk -t arm64-v8a -P 28 --link-builtins build -p phoenix-loader --profile $profileName
    }
+
+   if ($LoaderOnly) { return }
 
    $disabled = if ($AllPlugins) { @() } else { @(Get-Disabled) }
    $listed = Get-Content "web\plugins\index.json" -Raw | ConvertFrom-Json

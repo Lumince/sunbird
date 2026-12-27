@@ -4,7 +4,9 @@ Builds this fork's GitHub release: the files every install of it updates from.
 
 .DESCRIPTION
 Builds the release phoenix.dll and launcher (through scripts/pack-partner.ps1,
-which also makes the zip someone without Sunbird can install), bundles every
+which also makes the zip someone without Sunbird can install), the loaders for
+Linux (scripts/build-linux.ps1) and arm64 phones (scripts/phone.ps1), bundles
+every
 plugin into plugins.zip, and puts it all in target\sunbird-release\files. With
 -Publish it uploads them to github.com/Lumince/sunbird with the GitHub CLI, as
 v and the version in Cargo.toml. Where that one is out already it becomes
@@ -15,14 +17,14 @@ Everything runs on this PC.
 .EXAMPLE
 .\scripts\release.ps1 -Publish            # build and publish
 .\scripts\release.ps1                     # build only, to look at the files
-.\scripts\release.ps1 -Linux -Publish     # with the Linux loader too
+.\scripts\release.ps1 -WindowsOnly -Publish   # leave out Linux and Android
 .\scripts\release.ps1 -SkipBuild          # use the last release build
 #>
 [CmdletBinding()]
 param(
    [switch]$Publish,
-   # Also builds the Linux loader (scripts/build-linux.ps1, which needs Zig).
-   [switch]$Linux,
+   # Installs on Linux and Android then stay on the version they have.
+   [switch]$WindowsOnly,
    [switch]$SkipBuild,
    [string]$Notes
 )
@@ -55,7 +57,12 @@ if (-not (git -C $RepoRoot branch -r --contains $commit)) {
 
 & (Join-Path $PSScriptRoot "pack-partner.ps1") -NoDiscord -SkipBuild:$SkipBuild
 if ($LASTEXITCODE) { throw "The build failed." }
-if ($Linux) { & (Join-Path $PSScriptRoot "build-linux.ps1") }
+if (-not $WindowsOnly -and -not $SkipBuild) {
+   Write-Host "Building for Linux..."
+   & (Join-Path $PSScriptRoot "build-linux.ps1")
+   Write-Host "Building for Android..."
+   & (Join-Path $PSScriptRoot "phone.ps1") -LoaderOnly -Release
+}
 
 foreach ($dir in $Files, $Plugins) {
    if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
@@ -63,7 +70,9 @@ foreach ($dir in $Files, $Plugins) {
 }
 Copy-Item (Join-Path $TargetDir "release\phoenix.dll") $Dll
 Copy-Item (Join-Path $TargetDir "release\phoenix-inject.exe") (Join-Path $Files "sunbird-windows-x86_64.exe")
-if ($Linux) {
+if (-not $WindowsOnly) {
+   # Never the patched APK: Discord's own app is inside it.
+   Copy-Item (Join-Path $TargetDir "aarch64-linux-android\release\libphoenix.so") (Join-Path $Files "libphoenix-android-arm64.so")
    Copy-Item (Join-Path $TargetDir "x86_64-unknown-linux-gnu\release\libphoenix.so") (Join-Path $Files "libphoenix-linux-x86_64.so")
    # The launcher checks the script it runs, so it goes up with Unix line ends.
    foreach ($name in "sunbird-linux.sh", "install-discord.sh") {
@@ -87,13 +96,23 @@ $short = $commit.Substring(0, 7)
 if ($version -notmatch '-([0-9a-f]+)$' -or -not $commit.StartsWith($Matches[1])) {
    throw "phoenix.dll is version $version, not commit $short. Run this again without -SkipBuild."
 }
+foreach ($file in Get-ChildItem $Files -File | Where-Object { $_.Name -like "*phoenix-*" }) {
+   if (-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file.FullName)).Contains("phoenix-version:$version;")) {
+      throw "$($file.Name) is from another commit. Run this again without -SkipBuild."
+   }
+}
 $all = @(Get-ChildItem $Files -File | ForEach-Object { $_.FullName })
 $taken = @(git -C $RepoRoot ls-remote --tags origin | ForEach-Object { ($_ -split "refs/tags/")[1] })
 if ($LASTEXITCODE) { throw "Reading the tags on GitHub failed." }
 $tag = "v$Number"
 for ($n = 1; $taken -contains $tag; $n++) { $tag = "v$Number.$n" }
 if (-not $Notes) {
-   $Notes = "New here? Download Sunbird-pack.zip, unzip it and run Setup.cmd. The other files are what installs update from. Build $version."
+   $Notes = @("**Windows:** download Sunbird-pack.zip, unzip it and run Setup.cmd.")
+   if (-not $WindowsOnly) {
+      $Notes += "**Linux (x86-64), needs testers:** run ``curl -fsSL https://github.com/$Repo/releases/latest/download/install-discord.sh | sh``"
+   }
+   $Notes += "The other files are what installs update from. Build $version."
+   $Notes = $Notes -join "`n`n"
 }
 Write-Host ""
 Write-Host "Release $tag (build $version), $($all.Count) files: $Files"
