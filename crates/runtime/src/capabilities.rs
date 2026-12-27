@@ -151,6 +151,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::VoiceMessageSpectrum
          | Tweak::VoiceMessageWave
          | Tweak::DenyEncoders(_)
+         | Tweak::Nvenc(_)
          | Tweak::StreamDiscordAudio
          | Tweak::StreamerMode
          | Tweak::MediaPip
@@ -218,6 +219,7 @@ impl Tweak {
          Self::ExpandedMessageToolbar
          | Self::ActiveAccountBadge
          | Self::HideToastPart(_)
+         | Self::Nvenc(_)
             if (os, arch) != ("windows", "x86_64") =>
          {
             Err(UiRefusal::NotOnThisPlatform)

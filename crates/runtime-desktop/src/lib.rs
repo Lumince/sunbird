@@ -111,6 +111,7 @@ mod message;
 #[cfg(x86_desktop)] mod message_alerts;
 #[cfg(x86_desktop)] mod call_tiles;
 #[cfg(any(test, all(windows, x86_desktop)))] mod toasts;
+#[cfg(all(windows, x86_desktop))] mod nvenc;
 #[cfg(x86_desktop)] mod message_fade;
 #[cfg(x86_desktop)] mod reaction_avatars;
 #[cfg(x86_desktop)] mod message_toolbar;
@@ -612,6 +613,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    discord_version::read_date(&ix);
    #[cfg(windows)]
    encoders::prepare(home);
+   #[cfg(all(windows, x86_desktop))]
+   feature("nvenc", || nvenc::install(home, &image, &ix));
    critical("access_gate", open_access_gate(&image, &ix));
    open_gate_extras(&image, &ix);
    match config::read(home) {
@@ -1715,6 +1718,7 @@ impl Platform for Desktop {
          Tweak::NoHaptics => return Err(UiRefusal::NotOnThisPlatform),
          Tweak::NoF1 => Hold::NoF1,
          Tweak::DenyEncoders(set) => Hold::DenyEncoders(set),
+         Tweak::Nvenc(effort) => Hold::Nvenc(effort),
          Tweak::StreamDiscordAudio => Hold::StreamDiscordAudio,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,

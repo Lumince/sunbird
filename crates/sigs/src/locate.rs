@@ -100,6 +100,8 @@ pub mod call_tiles;
 #[cfg(desktop_locators)]
 pub mod toast;
 #[cfg(desktop_locators)]
+pub mod nvenc_options;
+#[cfg(desktop_locators)]
 pub mod message_fade;
 #[cfg(desktop_locators)]
 pub mod message_toolbar;
@@ -1630,6 +1632,18 @@ pub const LOCATORS: &[Locator] = &[
             Ok("arm64 not supported yet".to_owned())
          } else {
             call_tiles::active(ix).map(|site| format!("window check {site:#x}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "NVIDIA encoder options",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 || !toast::windows(ix) {
+            Ok("x86-64 Windows only".to_owned())
+         } else {
+            nvenc_options::nvenc_options(ix).map(|func| format!("{func:#x}"))
          }
       },
    },

@@ -417,6 +417,13 @@ impl Open {
       }
    }
 
+   /// Whether `point` is on the icon the card is about, in the DM list too,
+   /// whose icons aren't among [`ICONS`].
+   #[cfg(any(x86_desktop, target_os = "macos", test))]
+   fn on_icon(self, window: usize, point: [f32; 2]) -> bool {
+      self.window == window && inside(self.anchor, point)
+   }
+
    #[cfg(any(x86_desktop, target_os = "macos", test))]
    fn contains(self, x: f32, y: f32) -> bool {
       let [left, top, width, height] = self.anchor;
@@ -550,9 +557,8 @@ pub unsafe fn input(window: *mut c_void, event: *const u8) -> bool {
       };
       if button == crate::double_click::LEFT
          && let Some(open) = OPEN.get()
-         && let Some((card, _)) = icon_at(window, point)
-         && open.window == window
-         && (open.user, open.decorator) == (card.user, card.decorator)
+         && open.on_icon(window, point)
+         && let Snapshot::Ready(card) = preview_for(open)
       {
          close();
          launch(&card);
@@ -1349,6 +1355,16 @@ mod tests {
          "https://cdn.discordapp.com/embed/avatars/2.png"
       );
       assert_eq!(avatar(user, Some("../other")), avatar(user, None));
+   }
+
+   #[test]
+   fn a_press_on_the_open_cards_icon_is_the_icons_in_every_list() {
+      for row in [super::Row::Direct, super::Row::Member, super::Row::Message(4)] {
+         let open = Open::new(1, 1, 12, row, [100.0, 150.0, 16.0, 16.0]);
+         assert!(open.on_icon(1, [108.0, 158.0]));
+         assert!(!open.on_icon(2, [108.0, 158.0]), "another window");
+         assert!(!open.on_icon(1, [130.0, 158.0]), "the name beside it");
+      }
    }
 
    #[test]

@@ -16,6 +16,7 @@ use phoenix_runtime::{
    RoleColorPlace,
    RowLook,
    ToastPart,
+   NvencEffort,
    encoders::Encoders,
 };
 
@@ -99,6 +100,7 @@ pub enum Hold {
    Folders(FolderAct),
    /// Video encoder backends the media engine skips ([`crate::encoders`]).
    DenyEncoders(Encoders),
+   Nvenc(NvencEffort),
    /// Go Live's screen sound leaves out only the media engine's process
    /// ([`crate::stream_audio`]).
    StreamDiscordAudio,
@@ -192,6 +194,7 @@ impl Hold {
          Self::PlainFolders => "server folders",
          Self::Folders(_) => "server folder toggles",
          Self::DenyEncoders(_) => "video encoders",
+         Self::Nvenc(_) => "NVIDIA encoder",
          Self::StreamDiscordAudio => "stream sound",
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
@@ -307,6 +310,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::HiddenToastPart(_) => crate::toasts::ready(),
       #[cfg(not(all(windows, x86_desktop)))]
       Hold::HiddenToastPart(_) => false,
+      #[cfg(all(windows, x86_desktop))]
+      Hold::Nvenc(_) => crate::nvenc::ready(),
+      #[cfg(not(all(windows, x86_desktop)))]
+      Hold::Nvenc(_) => false,
       #[cfg(x86_desktop)]
       Hold::StillTypingDots => crate::typing_dots::ready(),
       #[cfg(not(x86_desktop))]
@@ -514,6 +521,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_)
          | Hold::DenyEncoders(_)
+         | Hold::Nvenc(_)
          | Hold::StreamDiscordAudio
          | Hold::YoutubeEmbedAds
          | Hold::StreamerMode
@@ -692,6 +700,13 @@ fn apply(held: &[Held]) {
    crate::role_colors::show(held.iter().filter_map(|entry| {
       if let Hold::RoleColors(place) = entry.hold { Some(place) } else { None }
    }));
+   #[cfg(all(windows, x86_desktop))]
+   crate::nvenc::hold(
+      held
+         .iter()
+         .filter_map(|entry| if let Hold::Nvenc(effort) = entry.hold { Some(effort) } else { None })
+         .max(),
+   );
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    crate::elements::voice_message::show(
       held.iter().any(|entry| entry.hold == Hold::VoiceSpectrum),

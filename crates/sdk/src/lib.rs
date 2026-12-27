@@ -247,6 +247,14 @@ names! {
       /// The tiles of a call take their places at once when it goes from its grid to one large
       /// tile or back, instead of sliding there. x86-64 Windows and Linux only.
       NoAnimationCallTiles = "no-animation-call-tiles",
+      /// NVIDIA's encoder does less work on each frame of a stream (preset P4), for cards that
+      /// can't keep up with what Discord picks. The least work any plugin holds wins. It reaches
+      /// Discord's next start. x86-64 Windows only.
+      NvencBalanced = "nvenc-balanced",
+      /// As `NvencBalanced`, with less work still (P3, one pass).
+      NvencFast = "nvenc-fast",
+      /// As `NvencBalanced`, with the least work there is (P1, one pass).
+      NvencFastest = "nvenc-fastest",
       /// Windows notifications come without the name above the picture when their title says it
       /// too. x86-64 Windows only.
       HideNotificationHeader = "hide-notification-header",

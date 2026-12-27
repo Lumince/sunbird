@@ -5,6 +5,31 @@ use sunbird::plugin::tweaks::{
    take,
 };
 
+use sunbird_sdk::Tweak;
+
+#[derive(Clone, Copy, sunbird_sdk::Choice)]
+enum Effort {
+   #[choice(value = "auto", label = "Discord's choice")]
+   Auto,
+   #[choice(value = "balanced", label = "Balanced")]
+   Balanced,
+   #[choice(value = "fast", label = "Fast")]
+   Fast,
+   #[choice(value = "fastest", label = "Fastest")]
+   Fastest,
+}
+
+impl Effort {
+   const fn tweak(self) -> Option<Tweak> {
+      match self {
+         Self::Auto => None,
+         Self::Balanced => Some(Tweak::NvencBalanced),
+         Self::Fast => Some(Tweak::NvencFast),
+         Self::Fastest => Some(Tweak::NvencFastest),
+      }
+   }
+}
+
 #[derive(sunbird_sdk::Settings)]
 struct Options {
    #[setting(
@@ -29,10 +54,19 @@ struct Options {
       default = false
    )]
    nvidia: bool,
+   #[setting(
+      key = "nvidiaEffort",
+      title = "NVIDIA encoder effort",
+      description = "Pick a lighter one if Video Encode in Task Manager sits at 100% while you \
+                     stream. The lighter it is, the smoother the stream, with a bit less detail \
+                     in fast motion. Applies when Discord next starts.",
+      default = Effort::Auto
+   )]
+   effort: Effort,
 }
 
 thread_local! {
-   static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+   static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Options {
@@ -53,14 +87,18 @@ impl Options {
    }
 
    fn apply(&self) -> Result<(), String> {
-      HELD.set(None);
+      HELD.take();
       let backends = self.backends();
-      if backends.is_empty() {
-         return Ok(());
+      if !backends.is_empty() {
+         let held = take(&sunbird_sdk::deny_encoders(&backends))
+            .map_err(|err| format!("Encoder filter unavailable: {}", err.name()))?;
+         HELD.with_borrow_mut(|all| all.push(held));
       }
-      let held = take(&sunbird_sdk::deny_encoders(&backends))
-         .map_err(|err| format!("Encoder filter unavailable: {}", err.name()))?;
-      HELD.set(Some(held));
+      if let Some(tweak) = self.effort.tweak() {
+         let held = take(tweak.name())
+            .map_err(|err| format!("NVIDIA encoder effort unavailable: {}", err.name()))?;
+         HELD.with_borrow_mut(|all| all.push(held));
+      }
       Ok(())
    }
 }
@@ -71,10 +109,11 @@ struct StreamEncoderFilter;
    platform: "windows",
    settings: Options,
    grants: [],
-   description: "Keeps Go Live and camera encoding off the GPUs you pick, so a stream doesn't \
-                 stutter while Discord copies frames to an iGPU. Changes apply when Discord \
+   description: "Keeps Go Live and camera encoding off the GPUs you pick, and can make NVIDIA's \
+                 encoder work less, so a stream doesn't stutter. Changes apply when Discord \
                  next starts",
-   version: "1.0.1",
+   version: "1.1.0",
+   min_sunbird: "2026.12.27.2349",
    author: "Lumince",
    enabled: false,
 )]

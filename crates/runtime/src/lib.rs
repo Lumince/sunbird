@@ -147,6 +147,7 @@ pub use platform::{
    LinkApp,
    RoleColorPlace,
    ToastPart,
+   NvencEffort,
    RowAlign,
    RowLook,
    SecretError,

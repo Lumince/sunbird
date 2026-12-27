@@ -331,6 +331,9 @@ pub enum Tweak {
    /// The media engine never encodes video with these backends. Read when the
    /// engine starts, so a hold taken later reaches the next start.
    DenyEncoders(crate::encoders::Encoders),
+   /// NVIDIA's encoder does this much work on each frame, from the media
+   /// engine's next start. x86-64 Windows only.
+   Nvenc(NvencEffort),
    /// Keep extended voice and stream levels local during synchronization.
    PreserveVoiceVolume,
    /// Voice and stream ceiling in half steps (2 through 10, default 4).
@@ -450,6 +453,42 @@ pub enum LinkApp {
    AppleMusic,
 }
 
+/// How much work [`Tweak::Nvenc`] leaves NVIDIA's encoder, most first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum NvencEffort {
+   /// Preset P4, looking at a small copy of each frame first.
+   Balanced,
+   /// Preset P3 in one pass.
+   Fast,
+   /// Preset P1 in one pass.
+   Fastest,
+}
+
+impl NvencEffort {
+   pub const ALL: [Self; 3] = [Self::Balanced, Self::Fast, Self::Fastest];
+
+   /// Its tweak's name.
+   #[must_use]
+   pub const fn name(self) -> &'static str {
+      match self {
+         Self::Balanced => "nvenc-balanced",
+         Self::Fast => "nvenc-fast",
+         Self::Fastest => "nvenc-fastest",
+      }
+   }
+}
+
+impl std::str::FromStr for NvencEffort {
+   type Err = ();
+
+   fn from_str(name: &str) -> Result<Self, ()> {
+      Self::ALL
+         .into_iter()
+         .find(|effort| effort.name() == name)
+         .ok_or(())
+   }
+}
+
 /// What [`Tweak::HideToastPart`] takes out of a Windows notification.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ToastPart {
@@ -564,6 +603,9 @@ impl FromStr for Tweak {
          "reply-ping-off" => Self::ReplyPingOff,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
          "no-unblock-to-jump" => Self::NoUnblockToJump,
+         "nvenc-balanced" => Self::Nvenc(NvencEffort::Balanced),
+         "nvenc-fast" => Self::Nvenc(NvencEffort::Fast),
+         "nvenc-fastest" => Self::Nvenc(NvencEffort::Fastest),
          "hide-notification-header" => Self::HideToastPart(ToastPart::Header),
          "hide-notification-reply" => Self::HideToastPart(ToastPart::Reply),
          "hide-notification-mark-read" => Self::HideToastPart(ToastPart::MarkRead),
