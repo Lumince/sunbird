@@ -95,10 +95,11 @@ const ALIGN_CENTER: u8 = 4;
 const JUSTIFY_CENTER: u8 = 4;
 /// `CursorStyle::PointingHand`.
 const CURSOR_POINTING_HAND: u8 = 5;
-/// A server's icon is this wide, and so are the buttons.
-const BUTTON_PX: f32 = 48.0;
+/// Wide enough for "127 online" with room at its sides, in the list's 72px.
+const BUTTON_PX: f32 = 56.0;
 const FONT_PX: f32 = 11.0;
-const SEMIBOLD: f32 = 600.0;
+/// The weight of "Find or start a conversation", which these look like.
+const MEDIUM: f32 = 500.0;
 
 static ORIGINAL: OnceLock<ItemFn> = OnceLock::new();
 static HEIGHTS: OnceLock<Heights> = OnceLock::new();
@@ -349,8 +350,8 @@ fn decorate(sret: *mut RawAnyElement) {
    crate::health::slot_drawn(phoenix_runtime::MountSlot::ServerList);
 }
 
-/// A button as wide as a server's icon, its label small and centered on the
-/// surface the server list's own controls use, or on none for a ghost.
+/// A small button like Discord's "Find or start a conversation", its label
+/// centered on the same surface, or on none for a ghost.
 fn pill(button: &Button) -> Option<RawDiv> {
    let palette = sunbird_palette();
    let mut pill = h_row(0.0, false)?;
@@ -387,11 +388,11 @@ fn pill(button: &Button) -> Option<RawDiv> {
       s.length(s.at.font_size, gpui::at_zoom(FONT_PX));
       s.length(s.at.line_height, gpui::at_zoom(FONT_PX + 3.0));
       if !button.ghost {
-         s.hsla(s.at.text_color, color_to_hsla(palette.text_muted, None));
+         s.hsla(s.at.text_color, color_to_hsla(palette.text, None));
       }
       if let Some(field) = s.at.font_weight {
          // `Some(FontWeight(weight))`, laid out as `Some(f32)`.
-         s.float(field, SEMIBOLD);
+         s.float(field, MEDIUM);
       }
    });
    let mut text = str_to_any(&button.label)?;

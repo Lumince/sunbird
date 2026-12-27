@@ -26,6 +26,7 @@ mod clear_urls;
 mod client_theme;
 mod clip_upload;
 mod collapse_channels;
+mod compact_notifications;
 mod copy_user_urls;
 mod ctrl_enter_send;
 mod cursor_screenshare;

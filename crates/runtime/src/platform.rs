@@ -289,12 +289,17 @@ pub enum Tweak {
    MiddleClickAutoscroll,
    /// New and deleted messages appear and disappear without fading.
    NoAnimationMessageFade,
+   /// The tiles of a call move between its grid and one large tile at once.
+   /// x86-64 Windows and Linux only.
+   NoAnimationCallTiles,
    /// Replies start with their ping off, and the reply bar turns it on.
    ReplyPingOff,
    /// The typing indicator's dots stay still. x86-64 Windows and Linux only.
    NoAnimationTypingDots,
    /// Use a member or role's color in an otherwise plain label.
    RoleColors(RoleColorPlace),
+   /// Windows notifications come without this part. x86-64 Windows only.
+   HideToastPart(ToastPart),
    /// Jump goes straight to a blocked or ignored person's message without
    /// asking to unblock or unignore them. Windows x86-64 only.
    NoUnblockToJump,
@@ -445,6 +450,19 @@ pub enum LinkApp {
    AppleMusic,
 }
 
+/// What [`Tweak::HideToastPart`] takes out of a Windows notification.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToastPart {
+   /// The name above the picture, when the title says it too.
+   Header,
+   /// The box to reply in and its Send button.
+   Reply,
+   /// The Mark As Read button.
+   MarkRead,
+   /// The buttons that react with an emoji.
+   Reactions,
+}
+
 /// Where [`Tweak::RoleColors`] colors names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RoleColorPlace {
@@ -542,9 +560,14 @@ impl FromStr for Tweak {
          "wheel-line-height" => Self::WheelLineHeight,
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
+         "no-animation-call-tiles" => Self::NoAnimationCallTiles,
          "reply-ping-off" => Self::ReplyPingOff,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
          "no-unblock-to-jump" => Self::NoUnblockToJump,
+         "hide-notification-header" => Self::HideToastPart(ToastPart::Header),
+         "hide-notification-reply" => Self::HideToastPart(ToastPart::Reply),
+         "hide-notification-mark-read" => Self::HideToastPart(ToastPart::MarkRead),
+         "hide-notification-reactions" => Self::HideToastPart(ToastPart::Reactions),
          "role-color-mentions" => Self::RoleColors(RoleColorPlace::Mentions),
          "role-color-member-list" => Self::RoleColors(RoleColorPlace::MemberList),
          "role-color-voice-users" => Self::RoleColors(RoleColorPlace::VoiceUsers),

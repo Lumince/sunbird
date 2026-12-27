@@ -96,6 +96,10 @@ pub mod message;
 #[cfg(desktop_locators)]
 pub mod message_alert;
 #[cfg(desktop_locators)]
+pub mod call_tiles;
+#[cfg(desktop_locators)]
+pub mod toast;
+#[cfg(desktop_locators)]
 pub mod message_fade;
 #[cfg(desktop_locators)]
 pub mod message_toolbar;
@@ -1614,6 +1618,30 @@ pub const LOCATORS: &[Locator] = &[
             Ok("arm64 not supported yet".to_owned())
          } else {
             message_fade::message_fade(ix).map(|found| format!("{found:x?}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "call tiles",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            Ok("arm64 not supported yet".to_owned())
+         } else {
+            call_tiles::active(ix).map(|site| format!("window check {site:#x}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "notification XML",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 || !toast::windows(ix) {
+            Ok("x86-64 Windows only".to_owned())
+         } else {
+            toast::toast_xml(ix).map(|func| format!("{func:#x}"))
          }
       },
    },

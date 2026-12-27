@@ -109,6 +109,8 @@ mod markup;
 mod members;
 mod message;
 #[cfg(x86_desktop)] mod message_alerts;
+#[cfg(x86_desktop)] mod call_tiles;
+#[cfg(any(test, all(windows, x86_desktop)))] mod toasts;
 #[cfg(x86_desktop)] mod message_fade;
 #[cfg(x86_desktop)] mod reaction_avatars;
 #[cfg(x86_desktop)] mod message_toolbar;
@@ -754,6 +756,10 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(x86_desktop)]
    feature("message_alerts", || message_alerts::install(&image, &ix));
    feature("message_fade", || message_fade::install(&image, &ix));
+   #[cfg(x86_desktop)]
+   feature("call_tiles", || call_tiles::install(&image, &ix));
+   #[cfg(all(windows, x86_desktop))]
+   feature("toasts", || toasts::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
    #[cfg(all(x86_desktop, not(target_os = "macos")))]
@@ -1678,6 +1684,8 @@ impl Platform for Desktop {
          Tweak::NativeTitlebar => Hold::NativeTitlebar,
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
+         Tweak::NoAnimationCallTiles => Hold::StillCallTiles,
+         Tweak::HideToastPart(part) => Hold::HiddenToastPart(part),
          Tweak::ReplyPingOff => Hold::NoReplyPing,
          Tweak::NoAnimationTypingDots => Hold::StillTypingDots,
          Tweak::RoleColors(place) => Hold::RoleColors(place),

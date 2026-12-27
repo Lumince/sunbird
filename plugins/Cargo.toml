@@ -21,6 +21,7 @@ members  = [
   "client-theme",
   "clip-upload",
   "collapse-channels",
+  "compact-notifications",
   "copy-user-urls",
   "ctrl-enter-send",
   "cursor-screenshare",

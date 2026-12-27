@@ -244,6 +244,18 @@ names! {
       /// New and deleted messages appear and disappear without fading.
       /// x86-64 only.
       NoAnimationMessageFade = "no-animation-message-fade",
+      /// The tiles of a call take their places at once when it goes from its grid to one large
+      /// tile or back, instead of sliding there. x86-64 Windows and Linux only.
+      NoAnimationCallTiles = "no-animation-call-tiles",
+      /// Windows notifications come without the name above the picture when their title says it
+      /// too. x86-64 Windows only.
+      HideNotificationHeader = "hide-notification-header",
+      /// Windows notifications come without the box to reply in. x86-64 Windows only.
+      HideNotificationReply = "hide-notification-reply",
+      /// Windows notifications come without Mark As Read. x86-64 Windows only.
+      HideNotificationMarkRead = "hide-notification-mark-read",
+      /// Windows notifications come without the emoji buttons. x86-64 Windows only.
+      HideNotificationReactions = "hide-notification-reactions",
       /// The typing indicator's three dots stay still in place of pulsing.
       /// x86-64 Windows and Linux only.
       NoAnimationTypingDots = "no-animation-typing-dots",

@@ -146,6 +146,7 @@ pub use platform::{
    Rendered,
    LinkApp,
    RoleColorPlace,
+   ToastPart,
    RowAlign,
    RowLook,
    SecretError,

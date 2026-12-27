@@ -12,11 +12,20 @@ struct Options {
    #[setting(
       key = "typingDots",
       title = "Typing dots",
-      description = "Keep the dots still while someone types (Windows x64 only)",
+      description = "Keep the dots still while someone types (Windows and Linux x64 only)",
       default = false,
       tweak = NoAnimationTypingDots
    )]
    typing_dots:  bool,
+   #[setting(
+      key = "callTiles",
+      title = "Call tiles",
+      description = "Show a person or stream you click in a call at once instead of sliding the \
+                     tiles around (Windows and Linux x64 only)",
+      default = false,
+      tweak = NoAnimationCallTiles
+   )]
+   call_tiles:   bool,
 }
 
 struct NoAnimations;
@@ -26,7 +35,7 @@ struct NoAnimations;
    settings: Options,
    grants: [],
    description: "Turns off various Discord animations (Desktop)",
-   version: "0.2.0",
+   version: "0.3.0",
    min_sunbird: "2026.12.27.0302",
    author: "sin-ack",
 )]

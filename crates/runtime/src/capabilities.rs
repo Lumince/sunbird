@@ -135,6 +135,8 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::WheelLineHeight
          | Tweak::MiddleClickAutoscroll
          | Tweak::NoAnimationMessageFade
+         | Tweak::NoAnimationCallTiles
+         | Tweak::HideToastPart(_)
          | Tweak::NoAnimationTypingDots
          | Tweak::NoUnblockToJump
          | Tweak::RoleColors(_)
@@ -215,6 +217,7 @@ impl Tweak {
          },
          Self::ExpandedMessageToolbar
          | Self::ActiveAccountBadge
+         | Self::HideToastPart(_)
             if (os, arch) != ("windows", "x86_64") =>
          {
             Err(UiRefusal::NotOnThisPlatform)
@@ -238,6 +241,7 @@ impl Tweak {
          Self::AvatarZoom(_)
          | Self::SilenceAlert(_)
          | Self::NoAnimationTypingDots
+         | Self::NoAnimationCallTiles
          | Self::NoUnblockToJump
          | Self::StreamerMode
          | Self::MediaPip
@@ -279,6 +283,7 @@ mod tests {
          Tweak::AvatarZoom(400),
          Tweak::SilenceAlert(1),
          Tweak::NoAnimationTypingDots,
+         Tweak::NoAnimationCallTiles,
          Tweak::NoUnblockToJump,
          Tweak::StreamerMode,
          Tweak::MediaPip,
@@ -366,7 +371,6 @@ mod tests {
       for name in [
          "expanded-message-toolbar",
          "active-account-badge",
-         "no-animation-typing-dots",
       ] {
          let tweak = name.parse::<Tweak>().unwrap();
          assert!(tweak.check_desktop(("windows", "x86_64")).is_ok());

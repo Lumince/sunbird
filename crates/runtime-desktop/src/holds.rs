@@ -15,6 +15,7 @@ use phoenix_runtime::{
    LinkApp,
    RoleColorPlace,
    RowLook,
+   ToastPart,
    encoders::Encoders,
 };
 
@@ -85,6 +86,8 @@ pub enum Hold {
    Autoscroll,
    NativeTitlebar,
    NoMessageFade,
+   StillCallTiles,
+   HiddenToastPart(ToastPart),
    StillTypingDots,
    RoleColors(RoleColorPlace),
    NoUnblockToJump,
@@ -173,6 +176,8 @@ impl Hold {
          Self::Autoscroll => "middle-click scrolling",
          Self::NativeTitlebar => "titlebar",
          Self::NoMessageFade => "message fade",
+         Self::StillCallTiles => "call tiles",
+         Self::HiddenToastPart(_) => "notification parts",
          Self::StillTypingDots => "typing dots",
          Self::NoUnblockToJump => "jump prompt",
          Self::RoleColors(RoleColorPlace::Mentions) => "mention role colors",
@@ -294,6 +299,14 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::NoMessageFade => crate::message_fade::ready(),
       #[cfg(not(x86_desktop))]
       Hold::NoMessageFade => false,
+      #[cfg(x86_desktop)]
+      Hold::StillCallTiles => crate::call_tiles::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::StillCallTiles => false,
+      #[cfg(all(windows, x86_desktop))]
+      Hold::HiddenToastPart(_) => crate::toasts::ready(),
+      #[cfg(not(all(windows, x86_desktop)))]
+      Hold::HiddenToastPart(_) => false,
       #[cfg(x86_desktop)]
       Hold::StillTypingDots => crate::typing_dots::ready(),
       #[cfg(not(x86_desktop))]
@@ -472,6 +485,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::FolderColumn
          | Hold::HorizontalServers(_)
          | Hold::NoMessageFade
+         | Hold::StillCallTiles
+         | Hold::HiddenToastPart(_)
          | Hold::StillTypingDots
          | Hold::RoleColors(_)
          | Hold::NoDeleteConfirm
@@ -642,6 +657,20 @@ fn apply(held: &[Held]) {
    crate::delete_confirm::no_ping(held.iter().any(|entry| entry.hold == Hold::NoReplyPing));
    #[cfg(x86_desktop)]
    crate::message_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoMessageFade));
+   #[cfg(x86_desktop)]
+   crate::call_tiles::enable(held.iter().any(|entry| entry.hold == Hold::StillCallTiles));
+   #[cfg(all(windows, x86_desktop))]
+   crate::toasts::enable(
+      held
+         .iter()
+         .fold(crate::toasts::Parts::default(), |parts, entry| {
+            if let Hold::HiddenToastPart(part) = entry.hold {
+               parts.with(part)
+            } else {
+               parts
+            }
+         }),
+   );
    #[cfg(x86_desktop)]
    crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::StillTypingDots));
    #[cfg(any(x86_desktop, target_os = "macos"))]
