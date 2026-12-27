@@ -8,17 +8,12 @@
 //! can ask for.
 
 use std::{
-   collections::{
-      HashSet,
-      VecDeque,
-   },
+   collections::VecDeque,
    ffi::c_void,
    sync::{
-      LazyLock,
       Mutex,
       OnceLock,
       PoisonError,
-      RwLock,
       atomic::{
          AtomicBool,
          Ordering,
@@ -34,13 +29,10 @@ use phoenix_sigs::locate::message_alert::{
 
 /// `message_alert(out, client, channel, message, settings, away) -> out`.
 type AlertFn =
-   unsafe extern "C" fn(*mut u8, *const c_void, u64, u64, *const c_void, usize) -> *mut u8;
+   unsafe extern "C" fn(*mut u8, *const c_void, u64, u64, *const c_void, u8) -> *mut u8;
 
 static ALERT: OnceLock<AlertFn> = OnceLock::new();
 static READY: AtomicBool = AtomicBool::new(false);
-/// The held messages' ids.
-static SILENT: LazyLock<RwLock<HashSet<u64>>> = LazyLock::new(RwLock::default);
-
 /// The last messages Discord decided on, and whether each alerted.
 static DECIDED: Mutex<VecDeque<(u64, bool)>> = Mutex::new(VecDeque::new());
 const DECIDED_KEPT: usize = 256;
@@ -76,13 +68,6 @@ pub fn ready() -> bool {
    READY.load(Ordering::Acquire)
 }
 
-/// Lets only the messages in `held` arrive without an alert.
-pub fn silence(held: impl IntoIterator<Item = u64>) {
-   let mut silent = SILENT.write().unwrap_or_else(PoisonError::into_inner);
-   silent.clear();
-   silent.extend(held);
-}
-
 /// Whether new message `message` alerted. Discord decides on a message each
 /// time it might alert, and one that never came to that didn't.
 pub fn alerted(message: u64) -> Option<bool> {
@@ -103,23 +88,16 @@ fn decided(message: u64, alerted: bool) {
    decided.push_back((message, alerted));
 }
 
-fn silent(message: u64) -> bool {
-   SILENT
-      .read()
-      .unwrap_or_else(PoisonError::into_inner)
-      .contains(&message)
-}
-
 unsafe extern "C" fn alert_detour(
    out: *mut u8,
    client: *const c_void,
    channel: u64,
    message: u64,
    settings: *const c_void,
-   away: usize,
+   away: u8,
 ) -> *mut u8 {
    // Either id, since a private channel's is never a message's.
-   if !out.is_null() && (silent(message) || silent(channel)) {
+   if !out.is_null() && crate::holds::silent_alert([channel, message]) {
       // SAFETY: the caller's return slot, written as Discord does for a
       // message that doesn't alert.
       unsafe {
@@ -141,32 +119,4 @@ unsafe extern "C" fn alert_detour(
       decided(message, sound != 0 || flags != 0);
    }
    out
-}
-
-#[cfg(test)]
-mod tests {
-   use std::ptr;
-
-   use super::{
-      FLAGS,
-      alert_detour,
-      silence,
-      silent,
-   };
-
-   #[test]
-   fn answers_a_held_message_with_no_alert() {
-      silence([7, 9]);
-      let mut out = [0xAA_u8; 24];
-
-      // SAFETY: a held message never reaches Discord's function.
-      let back = unsafe { alert_detour(out.as_mut_ptr(), ptr::null(), 1, 9, ptr::null(), 0) };
-
-      assert_eq!(back, out.as_mut_ptr());
-      assert_eq!(out[..8], [0; 8]);
-      assert_eq!(out[FLAGS..FLAGS + 4], [0; 4]);
-      assert!(silent(7));
-      silence([7]);
-      assert!(!silent(9));
-   }
 }

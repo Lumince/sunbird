@@ -226,8 +226,8 @@ pub enum SpotifyError {
    Failed,
 }
 
-/// The wait for the shortcut [`Platform::record_shortcut`] started recording.
-pub type ShortcutWait = Box<dyn FnOnce() -> Option<ShortcutSpec> + Send>;
+/// A recording's cancellation ID and the wait for its result.
+pub type ShortcutWait = (u64, Box<dyn FnOnce() -> Option<ShortcutSpec> + Send>);
 
 pub type ChoiceWait = Box<dyn FnOnce() -> Result<Option<u32>, UiRefusal>>;
 
@@ -293,11 +293,11 @@ pub enum Tweak {
    ReplyPingOff,
    /// The typing indicator's dots stay still. x86-64 Windows and Linux only.
    NoAnimationTypingDots,
-   /// Jump goes straight to a blocked or ignored person's message without
-   /// asking to unblock or unignore them. x86-64 Windows and Linux only.
-   NoUnblockToJump,
    /// Use a member or role's color in an otherwise plain label.
    RoleColors(RoleColorPlace),
+   /// Jump goes straight to a blocked or ignored person's message without
+   /// asking to unblock or unignore them. Windows x86-64 only.
+   NoUnblockToJump,
    /// In a message box Enter starts a new line and Ctrl+Enter sends.
    CtrlEnterSend,
    /// A GIF chosen in the picker goes into the message box instead of being
@@ -335,7 +335,7 @@ pub enum Tweak {
    /// the stream. Windows only.
    StreamDiscordAudio,
    /// `YouTube` embeds strip the ads from the player's responses. Reaches the
-   /// next embed that opens. x86-64 Windows and Linux only.
+   /// next embed that opens. Android and x86-64 Windows and Linux.
    YoutubeEmbedAds,
    /// A `YouTube` embed the video's owner keeps off other sites reopens on
    /// `youtube-nocookie.com`. x86-64 Windows and Linux only.
@@ -370,6 +370,10 @@ pub enum Tweak {
    SaveFiles,
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
+   /// The bars of a voice message that plays are as tall as each pitch is loud.
+   VoiceMessageSpectrum,
+   /// The wave of a voice message that plays is a line over its bars.
+   VoiceMessageWave,
 }
 
 /// What a [`Tweak::Folders`] does to server folders.
@@ -560,6 +564,8 @@ impl FromStr for Tweak {
          "native-voice-volume" => {
             Self::NativeVoiceVolume(crate::native_scale::VolumeLimit::DEFAULT)
          },
+         "voice-message-spectrum" => Self::VoiceMessageSpectrum,
+         "voice-message-wave" => Self::VoiceMessageWave,
          _ => {
             if let Some(look) = name.strip_prefix(HORIZONTAL_SERVERS) {
                return look.parse().map(Self::HorizontalServers);
@@ -651,9 +657,12 @@ pub enum Decoration {
    MessageMedia,
    /// The buttons of a message's reactions, by message id: each piece the
    /// emoji and the people whose avatars go after its count.
-   MessageReactions,
+   ReactionAvatars,
    /// The character count under the message box, by `limit << 32 | length`.
    ComposerCount,
+   /// Inside a message's reaction pills, each drawing the piece at its
+   /// reaction's index, by message id.
+   MessageReactions,
 }
 
 /// An icon a decoration draws, filled with `color` (32-bit ARGB). Phones show
@@ -1361,6 +1370,15 @@ pub struct MessageFold {
    pub other: String,
 }
 
+/// Why a plugin's secret could not be read or kept.
+#[derive(Clone, Debug, flub::Error)]
+pub enum SecretError {
+   #[error("this system keeps no secrets for plugins yet")]
+   NotOnThisPlatform,
+   #[error("{0}")]
+   Failed(String),
+}
+
 /// Why a theme or font change did not happen.
 #[derive(Clone, Debug)]
 pub enum LookError {
@@ -1467,6 +1485,14 @@ pub enum Holding {
    StreamCodecs(u64),
    Tweak(u64),
    Hidden(u64),
+}
+
+/// The composer a button was pressed in. Mobile also checks the mirrored input
+/// because a new channel can replace the box before a plugin responds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComposerTarget {
+   pub channel: u64,
+   pub input:   Option<i32>,
 }
 
 /// What the user has open.
@@ -1936,8 +1962,8 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
-   /// Ends the recording plugin `owner` started, which then takes no key.
-   fn cancel_shortcut_recording(&self, _owner: &str) {}
+   /// Ends only the recording with the ID returned by `record_shortcut`.
+   fn cancel_shortcut_recording(&self, _id: u64) {}
 
    fn pointer(&self) -> Option<PointerPlace> {
       None
@@ -2013,14 +2039,28 @@ pub trait Platform: Sync {
       Here::default()
    }
 
-   fn insert_composer(&self, _text: &str) -> Result<(), UiRefusal> {
+   /// Input identity on hosts that mirror a single composer.
+   fn composer_input(&self) -> Option<i32> {
+      None
+   }
+
+   fn insert_composer(
+      &self,
+      _target: Option<ComposerTarget>,
+      _text: &str,
+   ) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
-   /// What the open channel's message box holds, or `None` without one to read
-   /// and when it may be another account's than the one in front.
-   fn composer_text(&self) -> Option<String> {
+   /// What the requested or open channel's message box holds, or `None` without
+   /// one to read and when it may be another account's than the one in
+   /// front.
+   fn composer_text(&self, _target: Option<ComposerTarget>) -> Option<String> {
       None
+   }
+
+   fn composer_visible(&self, _target: ComposerTarget) -> bool {
+      false
    }
 
    /// Starts `gesture` on `message` as a double tap that picked it would.
@@ -2157,6 +2197,22 @@ pub trait Platform: Sync {
    /// Asks for one file and reads it. Blocks until the user chooses or cancels.
    fn pick_file(&self) -> Result<Option<Attachment>, String> {
       Err("Files can't be picked on this device".to_owned())
+   }
+
+   /// The secret plugin `plugin` keeps as `name` in the system's store. Blocks,
+   /// also while the system asks the user to unlock the store.
+   fn secret(&self, _plugin: &str, _name: &str) -> Result<Option<String>, SecretError> {
+      Err(SecretError::NotOnThisPlatform)
+   }
+
+   /// Keeps `value` there, or removes what was kept when `None`. Blocks.
+   fn set_secret(
+      &self,
+      _plugin: &str,
+      _name: &str,
+      _value: Option<&str>,
+   ) -> Result<(), SecretError> {
+      Err(SecretError::NotOnThisPlatform)
    }
 
    /// Native Save As dialog. Blocks until the user chooses a path or cancels.

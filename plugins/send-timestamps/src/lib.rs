@@ -56,26 +56,28 @@ fn next(minutes: u64) -> Option<u64> {
    if at > now { Some(at) } else { utc(today + DAY_MS) }
 }
 
-/// How many backticks `text` starts with.
 fn ticks(text: &str) -> usize {
-   text.len() - text.trim_start_matches('`').len()
+   text.bytes().take(3).take_while(|&b| b == b'`').count()
 }
 
-/// Where the next run of exactly `count` backticks starts in `text`.
+/// A fence takes priority over unfinished inline code. Consume exactly three
+/// backticks so a fourth can open the next inline span.
 fn closing(text: &str, count: usize) -> Option<usize> {
+   if count == 3 {
+      return text.find("```");
+   }
    let mut at = 0;
    loop {
       at += text[at..].find('`')?;
-      let run = ticks(&text[at..]);
-      if run == count {
-         return Some(at);
+      match ticks(&text[at..]) {
+         3 => return None,
+         run if run == count => return Some(at),
+         run => at += run,
       }
-      at += run;
    }
 }
 
-/// `text` with every `` `13:37` `` span as a Discord timestamp. Longer runs of
-/// backticks hold code, where Discord would show the timestamp's raw text.
+/// Only a time between single backticks becomes a timestamp.
 fn stamp(text: &str) -> Option<String> {
    let mut out = String::with_capacity(text.len());
    let mut rest = text;
@@ -88,17 +90,18 @@ fn stamp(text: &str) -> Option<String> {
          rest = after;
          continue;
       };
-      let (span, left) = after.split_at(close + count);
-      let time = if count == 1 { minutes(&span[..close]) } else { None };
-      if let Some(at) = time.and_then(next) {
+      let end = close + count;
+      if count == 1
+         && let Some(at) = minutes(&after[..close]).and_then(next)
+      {
          out.push_str(&rest[..open]);
          out.push_str(&format!("<t:{}:t>", at / 1000));
          changed = true;
       } else {
          out.push_str(before);
-         out.push_str(span);
+         out.push_str(&after[..end]);
       }
-      rest = left;
+      rest = &after[end..];
    }
    out.push_str(rest);
    changed.then_some(out)

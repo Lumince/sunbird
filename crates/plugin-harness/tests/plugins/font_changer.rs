@@ -80,3 +80,17 @@ scenario!(
       );
    }
 );
+
+scenario!(
+   leaves_out_a_picked_font_that_is_gone,
+   storage = Some(r#"{"main":"Inter","mono":"Fira Code"}"#),
+   |app| {
+      if matches!(app.host(), Host::Android) {
+         return;
+      }
+
+      app.wait_until("setting the fonts", |app| !app.looks().is_empty());
+
+      assert_eq!(fonts(app), ("Inter".to_owned(), String::new()));
+   }
+);

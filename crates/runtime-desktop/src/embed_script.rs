@@ -76,49 +76,6 @@ pub struct Held {
    pub spotify: Option<u8>,
 }
 
-/// Strips the ad fields from the player's responses in `YouTube`'s embed
-/// frames before the player reads them: the player response parsed from
-/// the page and the ones fetched from `/youtubei/v1/`.
-const ADS_SCRIPT: &str = r"
-(function () {
-  if (!/^www\.youtube(-nocookie)?\.com$/.test(location.hostname)) return;
-  if (location.pathname.indexOf('/embed/') !== 0) return;
-  var fields = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
-  function clean(target) {
-    if (!target || typeof target !== 'object') return;
-    for (var i = 0; i < fields.length; i++) {
-      if (Object.prototype.hasOwnProperty.call(target, fields[i])) delete target[fields[i]];
-    }
-  }
-  function strip(data) {
-    if (!data || typeof data !== 'object') return data;
-    clean(data);
-    clean(data.playerResponse);
-    var watch = data.endpoint && data.endpoint.watchEndpoint;
-    clean(watch && watch.unserializedPrefetchData && watch.unserializedPrefetchData.playerResponse);
-    return data;
-  }
-  function disguise(wrapped, original) {
-    Object.defineProperty(wrapped, 'name', {value: original.name});
-    Object.defineProperty(wrapped, 'toString', {value: Function.prototype.toString.bind(original)});
-    return wrapped;
-  }
-  var parse = JSON.parse;
-  JSON.parse = disguise(function () { return strip(parse.apply(this, arguments)); }, parse);
-  var json = Response.prototype.json;
-  Response.prototype.json = disguise(function () {
-    return json.apply(this, arguments).then(strip);
-  }, json);
-  var text = Response.prototype.text;
-  Response.prototype.text = disguise(function () {
-    var url = this.url || '';
-    return text.apply(this, arguments).then(function (body) {
-      if (url.indexOf('/youtubei/v1/') < 0) return body;
-      try { return JSON.stringify(strip(parse(body))); } catch (_) { return body; }
-    });
-  }, text);
-})();";
-
 /// Moves an embed `YouTube` refuses to play on other sites, such as a label's
 /// music video, to `youtube-nocookie.com`, which plays it.
 const UNBLOCK_SCRIPT: &str = r"
@@ -234,7 +191,7 @@ impl Held {
    fn script(self, discord: &str) -> String {
       let mut combined = discord.to_owned();
       if self.ads {
-         combined.push_str(ADS_SCRIPT);
+         combined.push_str(phoenix_runtime::YOUTUBE_EMBED_ADS);
       }
       if self.unblock {
          combined.push_str(UNBLOCK_SCRIPT);

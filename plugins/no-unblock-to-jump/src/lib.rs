@@ -1,14 +1,8 @@
 use std::cell::RefCell;
 
-use sunbird::plugin::{
-   log::{
-      Level,
-      write,
-   },
-   tweaks::{
-      Held,
-      take,
-   },
+use sunbird::plugin::tweaks::{
+   Held,
+   take,
 };
 use sunbird_sdk::Tweak;
 
@@ -22,20 +16,14 @@ struct NoUnblockToJump;
    platform: ["windows-x86_64", "linux-x86_64"],
    grants: [],
    description: "Jumps to a blocked or ignored person's message without asking you to unblock them first",
-   version: "1.1.0",
+   version: "1.1.1",
    author: "Lumince",
+   min_sunbird: "2026.12.27.0307",
 )]
 impl Plugin for NoUnblockToJump {
    async fn init() -> Result<(), String> {
-      match take(Tweak::NoUnblockToJump.name()) {
-         Ok(held) => HELD.set(Some(held)),
-         Err(err) => {
-            write(
-               Level::Warn,
-               &format!("jump still asks to unblock here: {}", err.name()),
-            )
-         },
-      }
+      let held = take(Tweak::NoUnblockToJump.name()).map_err(|err| err.name())?;
+      HELD.set(Some(held));
       Ok(())
    }
 }

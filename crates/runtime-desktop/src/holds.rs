@@ -85,9 +85,9 @@ pub enum Hold {
    Autoscroll,
    NativeTitlebar,
    NoMessageFade,
-   NoTypingDots,
-   NoUnblockToJump,
+   StillTypingDots,
    RoleColors(RoleColorPlace),
+   NoUnblockToJump,
    CtrlEnterSend,
    GifPaste,
    ExpandedMessageToolbar,
@@ -124,6 +124,8 @@ pub enum Hold {
    LinksIn(LinkApp),
    /// Sent files are saved, not opened ([`crate::links`]).
    SaveFiles,
+   VoiceSpectrum,
+   VoiceWave,
 }
 
 struct Held {
@@ -171,7 +173,7 @@ impl Hold {
          Self::Autoscroll => "middle-click scrolling",
          Self::NativeTitlebar => "titlebar",
          Self::NoMessageFade => "message fade",
-         Self::NoTypingDots => "typing dots",
+         Self::StillTypingDots => "typing dots",
          Self::NoUnblockToJump => "jump prompt",
          Self::RoleColors(RoleColorPlace::Mentions) => "mention role colors",
          Self::RoleColors(RoleColorPlace::MemberList) => "member list role colors",
@@ -197,6 +199,7 @@ impl Hold {
          Self::WindowFit => "window sizing",
          Self::LinksIn(_) => "links in apps",
          Self::SaveFiles => "file downloads",
+         Self::VoiceSpectrum | Self::VoiceWave => "voice messages",
       }
    }
 }
@@ -217,12 +220,18 @@ pub fn missing(owner: &str) -> Vec<&'static str> {
       .filter_map(|(known, what)| (known == owner).then_some(*what))
       .collect::<Vec<_>>();
    let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-   // The row's layout hook goes in at the flush after `take`, so it can still
+   // The hooks of these go in at the flush after `take`, so they can still
    // fail once the hold is taken.
    let lost = held.iter().filter(|entry| {
       entry.owner == owner
-         && matches!(entry.hold, Hold::HorizontalServers(_))
-         && !crate::rail_row::ready()
+         && match entry.hold {
+            Hold::HorizontalServers(_) => !crate::rail_row::ready(),
+            #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+            Hold::VoiceSpectrum | Hold::VoiceWave => {
+               !crate::elements::voice_message::ready()
+            },
+            _ => false,
+         }
    });
    for what in lost.map(|entry| entry.hold.what()) {
       // A retake that failed noted the same feature already.
@@ -247,6 +256,16 @@ fn note(owner: &str, hold: &Hold, taken: bool) {
       (None, false) => missing.push((owner.to_owned(), what)),
       _ => {},
    }
+}
+
+/// Whether the message in Discord's channel/message pair has a silent hold.
+#[cfg(x86_desktop)]
+pub fn silent_alert(ids: [u64; 2]) -> bool {
+   HELD
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .iter()
+      .any(|entry| matches!(entry.hold, Hold::SilentAlert(id) if ids.contains(&id)))
 }
 
 /// Takes `hold` for plugin `owner`, or `None` where this build lacks it.
@@ -276,17 +295,17 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       #[cfg(not(x86_desktop))]
       Hold::NoMessageFade => false,
       #[cfg(x86_desktop)]
-      Hold::NoTypingDots => crate::typing_dots::ready(),
+      Hold::StillTypingDots => crate::typing_dots::ready(),
       #[cfg(not(x86_desktop))]
-      Hold::NoTypingDots => false,
-      #[cfg(x86_desktop)]
-      Hold::NoUnblockToJump => crate::jump_gate::ready(),
-      #[cfg(not(x86_desktop))]
-      Hold::NoUnblockToJump => false,
+      Hold::StillTypingDots => false,
       #[cfg(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64")))]
       Hold::RoleColors(place) => crate::role_colors::ready(place),
       #[cfg(not(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64"))))]
       Hold::RoleColors(_) => false,
+      #[cfg(x86_desktop)]
+      Hold::NoUnblockToJump => crate::jump_gate::acquire(),
+      #[cfg(not(x86_desktop))]
+      Hold::NoUnblockToJump => false,
       #[cfg(any(x86_desktop, target_os = "macos"))]
       Hold::CtrlEnterSend => crate::ctrl_enter::ready(),
       #[cfg(not(any(x86_desktop, target_os = "macos")))]
@@ -303,6 +322,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::ActiveAccountBadge | Hold::ExpandedMessageToolbar => false,
       Hold::PlainFolders => folder_icons::plain_ready(),
       Hold::Folders(_) => crate::folder_toggle::ready(),
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+      Hold::VoiceSpectrum | Hold::VoiceWave => crate::elements::voice_message::ready(),
+      #[cfg(not(all(x86_desktop, any(windows, target_os = "linux"))))]
+      Hold::VoiceSpectrum | Hold::VoiceWave => false,
       Hold::QuickReactions(_) => reactions::ready(),
       Hold::SoundVolume(_) => sound_volume::ready(),
       #[cfg(x86_desktop)]
@@ -422,6 +445,10 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          },
          Hold::StayAfterForward => forward::release(),
          Hold::OpenUnloadedUsers => user_link::release(),
+         #[cfg(x86_desktop)]
+         Hold::NoUnblockToJump => crate::jump_gate::release(),
+         #[cfg(not(x86_desktop))]
+         Hold::NoUnblockToJump => {},
          Hold::ExpandRoles => roles::release(),
          #[cfg(all(target_os = "linux", x86_desktop))]
          Hold::WheelLineHeight => wheel::release(),
@@ -445,8 +472,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::FolderColumn
          | Hold::HorizontalServers(_)
          | Hold::NoMessageFade
-         | Hold::NoTypingDots
-         | Hold::NoUnblockToJump
+         | Hold::StillTypingDots
          | Hold::RoleColors(_)
          | Hold::NoDeleteConfirm
          | Hold::NoReplyPing
@@ -457,6 +483,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::ExpandedMessageToolbar
          | Hold::PlainFolders
          | Hold::Folders(_)
+         | Hold::VoiceSpectrum
+         | Hold::VoiceWave
          | Hold::StreamQuality
          | Hold::SpotifyPremium
          | Hold::SuperReactions
@@ -585,10 +613,6 @@ fn apply(held: &[Held]) {
       if let Hold::SoundVolume(percent) = entry.hold { Some(percent) } else { None }
    }));
    #[cfg(x86_desktop)]
-   crate::message_alerts::silence(held.iter().filter_map(|entry| {
-      if let Hold::SilentAlert(message) = entry.hold { Some(message) } else { None }
-   }));
-   #[cfg(x86_desktop)]
    crate::avatar_zoom::set(held.iter().filter_map(|entry| {
       if let Hold::AvatarZoom(percent) = entry.hold { Some(percent) } else { None }
    }));
@@ -619,9 +643,7 @@ fn apply(held: &[Held]) {
    #[cfg(x86_desktop)]
    crate::message_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoMessageFade));
    #[cfg(x86_desktop)]
-   crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::NoTypingDots));
-   #[cfg(x86_desktop)]
-   crate::jump_gate::enable(held.iter().any(|entry| entry.hold == Hold::NoUnblockToJump));
+   crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::StillTypingDots));
    #[cfg(any(x86_desktop, target_os = "macos"))]
    crate::ctrl_enter::enable(held.iter().any(|entry| entry.hold == Hold::CtrlEnterSend));
    #[cfg(any(x86_desktop, arm64_desktop))]
@@ -641,6 +663,11 @@ fn apply(held: &[Held]) {
    crate::role_colors::show(held.iter().filter_map(|entry| {
       if let Hold::RoleColors(place) = entry.hold { Some(place) } else { None }
    }));
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   crate::elements::voice_message::show(
+      held.iter().any(|entry| entry.hold == Hold::VoiceSpectrum),
+      held.iter().any(|entry| entry.hold == Hold::VoiceWave),
+   );
    folder_icons::show_plain(held.iter().any(|entry| entry.hold == Hold::PlainFolders));
    stream::unlock(held.iter().any(|entry| entry.hold == Hold::StreamQuality));
    phoenix_runtime::discord::premium_spotify(

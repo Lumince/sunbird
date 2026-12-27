@@ -438,6 +438,12 @@ pub fn zoomed(px: f32) -> u64 {
    gpui_rems(px / 16.0)
 }
 
+/// `px` at Discord's zoom alone. Outside its settings pages, rems carry the
+/// chat font size too, which its own dialogs and server list leave out.
+pub fn at_zoom(px: f32) -> u64 {
+   gpui_px(crate::headers::zoom_px(px))
+}
+
 /// Encodes `Some(Length::Definite(DefiniteLength::Fraction(f)))`, a share of
 /// the parent like [`W_FULL`].
 pub fn fraction(f: f32) -> u64 {
@@ -653,10 +659,10 @@ impl Default for UiState {
 
 static UI_STATE: LazyLock<Mutex<UiState>> = LazyLock::new(|| Mutex::new(UiState::default()));
 
-/// Turns every plugin this platform can run on or off.
-fn set_all_plugins(on: bool) {
+/// Turns every plugin in `names` this platform can run on or off.
+fn set_plugins(names: &[String], on: bool) {
    for plugin in phoenix_runtime::plugins() {
-      if plugin.state.supported() && plugin.state.is_on() != on {
+      if names.contains(&plugin.name) && plugin.state.supported() && plugin.state.is_on() != on {
          phoenix_runtime::set_enabled(&plugin.name, on);
       }
    }
@@ -683,7 +689,8 @@ enum Action {
    SetPrerelease,
    ChannelStep(ChannelStep),
    ReloadAll,
-   SetAllPlugins(bool),
+   /// Enable All or Disable All, with the names of the plugins listed.
+   SetPlugins(Arc<[String]>, bool),
    OpenDevTools,
    JoinServer,
    CheckUpdates,
@@ -901,6 +908,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
       match action {
          Action::SetTab(tab) => {
             select_tab(tab);
+            crate::settings::back_to_top();
          },
          Action::SetFilter(filter) => {
             let mut ui = UI_STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -928,7 +936,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          },
          Action::OpenPlugin(name) => plugin_page::open(&name, window, app),
          Action::ReloadAll => phoenix_runtime::reload_all_soon(|| {}),
-         Action::SetAllPlugins(on) => set_all_plugins(on),
+         Action::SetPlugins(names, on) => set_plugins(&names, on),
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
          Action::JoinServer => {
             if let Err(err) = phoenix_ui_desktop::open_url(general::SERVER_INVITE) {
@@ -938,7 +946,10 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ChannelStep(ChannelStep::Download) => crate::channel_gate::download(),
          Action::ChannelStep(ChannelStep::Cancel) => crate::channel_gate::cancel(),
          Action::CheckUpdates => update::check_now(),
-         Action::ApplyUpdates => update::apply(),
+         Action::ApplyUpdates => {
+            crate::notices::dismiss_update();
+            update::apply();
+         },
          Action::RestartSunbird => crate::restart_after_update(),
          // Restarting exits the process, so it runs off Discord's UI thread.
          Action::RestartWithoutPlugins => {
@@ -1417,8 +1428,8 @@ impl Style {
 struct Builder {
    sym:   &'static GpuiSymbols,
    theme: chrome::Theme,
-   /// Encodes text and icon sizes given in px: [`gpui_px`], or [`zoomed`]
-   /// under messages.
+   /// Encodes text and icon sizes given in px: [`gpui_px`], [`zoomed`] under
+   /// messages and in the settings pages, or [`at_zoom`] in dialogs.
    size:  fn(f32) -> u64,
 }
 
@@ -1743,7 +1754,7 @@ impl Builder {
       // native select looks the same.
       let icon = if open { "icons/ChevronSmallUp.svg" } else { "icons/ChevronSmallDown.svg" };
       let drawn = SVG.get().is_some_and(|svgs| {
-         let mut chevron = svg_icon(self, svgs, icon, gpui_px(20.0), muted);
+         let mut chevron = svg_icon(self, svgs, icon, (self.size)(20.0), muted);
          self.push_any(&mut picker, &mut chevron)
       });
       if !drawn {
@@ -1834,7 +1845,7 @@ impl Builder {
       });
       let path = crate::icons::path(&phoenix_runtime::IconSpec::Mana(mana.to_owned()));
       if let (Some(svgs), Some(path)) = (SVG.get(), path) {
-         let mut icon = svg_icon(self, svgs, path, gpui_px(20.0), color);
+         let mut icon = svg_icon(self, svgs, path, (self.size)(20.0), color);
          self.push_any(&mut cell, &mut icon);
       } else {
          cell = self.push_div(cell, self.text_line(label, color, 13.0)?);
@@ -1865,7 +1876,7 @@ impl Builder {
          s.lengths(&s.at.corner_radii, gpui_px(4.0));
       });
       if let (Some(svgs), Some(path)) = (SVG.get(), crate::icons::register(svg)) {
-         let mut icon = svg_icon(self, svgs, path, gpui_px(18.0), color);
+         let mut icon = svg_icon(self, svgs, path, (self.size)(18.0), color);
          self.push_any(&mut button, &mut icon);
       } else {
          button = self.push_div(button, self.text_line(fallback, color, 16.0)?);
@@ -2060,8 +2071,11 @@ pub fn dropdown(
    checks: bool,
    clickable: impl Fn(RawDiv, Option<usize>) -> RawDiv,
 ) -> Option<(RawDiv, Option<RawDiv>)> {
-   let sym = SYMBOLS.get()?;
-   Some(Builder::new(sym).dropdown(chosen, open, options, checks, clickable))
+   let b = Builder {
+      size: at_zoom,
+      ..Builder::new(SYMBOLS.get()?)
+   };
+   Some(b.dropdown(chosen, open, options, checks, clickable))
 }
 
 /// Shows the pointing hand over `div`, as over anything pressable.
@@ -2432,22 +2446,13 @@ pub fn wrap_with_accessories(
       return false;
    }
 
-   // Marks show beside the text while the pointer is over the row, where a
-   // row can tell, else with the header pieces under the content.
-   let marks = marks
+   // The timestamp leaves room for one icon. Text needs its own line.
+   let hovered = mark_layer(&b, marks);
+   let under = header
       .iter()
-      // One whose icon could not be drawn, say.
-      .filter(|mark| !mark.icons.is_empty() || !mark.text.is_empty())
+      .chain(marks.iter().filter(|mark| under_content(mark, hovered.is_some())))
       .cloned()
       .collect::<Vec<_>>();
-   let hovered = (!marks.is_empty())
-      .then(|| mark_layer(&b, &marks))
-      .flatten();
-   let under = if hovered.is_some() {
-      header.to_vec()
-   } else {
-      [header, &marks].concat()
-   };
    if !under.is_empty() || !lines.is_empty() {
       let mut acc_box = b.v_stack(2.0);
       // Indent accessories under the message text column, which starts
@@ -2514,36 +2519,34 @@ pub fn wrap_with_accessories(
    true
 }
 
-/// Down to a message's first line of text, in rems.
-#[cfg(x86_desktop)]
-const MARK_TOP: f32 = 0.46875;
-/// The text size whose [`icon_px`] is a mark's 11px. It stands left of the time
-/// that Discord shows beside the text while the pointer is over the row, of
-/// which "10:52 PM" starts 13px in.
-#[cfg(x86_desktop)]
-const MARK_PX: f32 = 8.0;
-
-/// The first of `marks` with its first icon alone, all that fits beside the
-/// time. `None` when it is text.
 #[cfg(x86_desktop)]
 fn beside_time(marks: &[Piece]) -> Option<Piece> {
-   let mut mark = marks
-      .first()
-      .filter(|mark| !mark.icons.is_empty())?
-      .clone();
-   mark.icons.truncate(1);
-   Some(mark)
+   let mark = marks.iter().find(|mark| !mark.icons.is_empty())?;
+   Some(Piece {
+      voice: None,
+      text: String::new(),
+      color: mark.color,
+      icons: vec![mark.icons[0].clone()],
+      owner: mark.owner,
+   })
 }
 
-/// The first of `marks` over the row of a message without a header, left of
-/// its time and seen only while the pointer is over the row, so it takes no
-/// line. `None` where a `Div` takes no hover style, and for text.
+const fn under_content(mark: &Piece, hovered: bool) -> bool {
+   if mark.icons.is_empty() { !mark.text.is_empty() } else { !hovered }
+}
+
+/// A single icon to the left of the timestamp on rows without a header.
 #[cfg(x86_desktop)]
 fn mark_layer(b: &Builder, marks: &[Piece]) -> Option<RawDiv> {
    /// Set once a layer took no hover style, after which none is tried.
    static BROKEN: OnceLock<()> = OnceLock::new();
 
-   if BROKEN.get().is_some() || !supports_hover_style() {
+   // At 16px per rem the timestamp can start at 13px. A font size of
+   // 8px gives an 11px icon, with 2px to spare. Both scale with the row.
+   const MARK_PX: f32 = 8.0;
+   const MARK_TOP: f32 = 7.5 / 16.0;
+
+   if marks.is_empty() || BROKEN.get().is_some() || SVG.get().is_none() || !supports_hover_style() {
       return None;
    }
    let mark = beside_time(marks)?;
@@ -3357,7 +3360,7 @@ pub fn render_sunbird_page(
    let Some(sym) = SYMBOLS.get() else {
       return false;
    };
-   let b = Builder::new(sym);
+   let b = Builder::new(sym).zoomed();
 
    ACTIONS
       .lock()
@@ -3482,11 +3485,14 @@ mod tests {
 
    #[cfg(x86_desktop)]
    #[test]
-   fn one_icon_shows_beside_the_time() {
-      let shown = |icons: &[usize]| super::beside_time(&marks(icons)).map(|mark| mark.icons.len());
-      assert_eq!(shown(&[1]), Some(1));
-      assert_eq!(shown(&[3, 1]), Some(1));
-      assert_eq!(shown(&[0, 1]), None, "text has no room there");
-      assert_eq!(shown(&[]), None);
+   fn one_icon_shows_beside_the_time_and_text_under_the_content() {
+      let pieces = marks(&[0, 3, 1]);
+      assert!(super::beside_time(&pieces[..1]).is_none());
+      assert_eq!(super::beside_time(&pieces).unwrap().icons.len(), 1);
+      let under = |hovered| {
+         pieces.iter().map(|mark| super::under_content(mark, hovered)).collect::<Vec<_>>()
+      };
+      assert_eq!(under(true), [true, false, false]);
+      assert_eq!(under(false), [true, true, true]);
    }
 }

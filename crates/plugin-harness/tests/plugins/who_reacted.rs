@@ -28,7 +28,7 @@ fn reactors(app: &App, emoji: &str, avatars: &[Option<&str>]) {
 }
 
 fn drawn(app: &App) -> Vec<String> {
-   app.decorations(Decoration::MessageReactions, MESSAGE)
+   app.decorations(Decoration::ReactionAvatars, MESSAGE)
       .iter()
       .flat_map(|rendered| &rendered.pieces)
       .map(|piece| piece.text.clone())

@@ -201,9 +201,10 @@ const fn decorated(decoration: Decoration) -> Option<Target> {
       | Decoration::MessageEdits
       | Decoration::MessageRow
       | Decoration::MessageMedia
-      | Decoration::MessageReactions
+      | Decoration::ReactionAvatars
       | Decoration::MessageToolbar
-      | Decoration::ComposerCount => None,
+      | Decoration::ComposerCount
+      | Decoration::MessageReactions => None,
    }
 }
 

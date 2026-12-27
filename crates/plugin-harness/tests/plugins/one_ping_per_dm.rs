@@ -1,75 +1,61 @@
-use phoenix_runtime::Tweak;
+use phoenix_runtime::{
+   Tweak,
+   discord,
+};
 use plugin_harness::{
-   Change,
    Event,
    Message,
    scenario,
 };
 
-scenario!(pings_once_until_the_dm_is_read, |app| {
+scenario!(only_a_confirmed_read_resets_the_dm, |app| {
    let user = app.user().id();
-   for id in [900, 901, 902] {
-      assert!(app.receive(Event::MessageCreate, &Message::new(id).by(user)).is_some());
+   for (channel, id) in [(1, 900), (2, 901)] {
+      let _ = app.receive(
+         Event::MessageCreate,
+         &Message::new(id).by(user).in_channel(channel),
+      );
    }
-   assert_eq!(app.tweaks(), [Tweak::SilenceAlert(901), Tweak::SilenceAlert(902)]);
 
-   app.change(Change::Read {
-      channel: 1,
-      message: 902,
-   });
-   let _ = app.receive(Event::MessageCreate, &Message::new(903).by(user));
-   assert_eq!(app.tweaks(), [Tweak::SilenceAlert(901), Tweak::SilenceAlert(902)]);
-   let _ = app.receive(Event::MessageCreate, &Message::new(904).by(user));
-   assert!(app.tweaks().contains(&Tweak::SilenceAlert(904)));
+   // A bulk ACK with no matching read state must not reset every DM.
+   for path in ["read-states/ack-bulk", "channels/1/messages/900/ack"] {
+      let url = format!("https://discord.com/api/v9/{path}");
+      let response = discord::watch_response("POST", &url).expect("the ACK response hook");
+      let _ = discord::run_response_hooks(response, 204, Vec::new());
+      app.elapse(std::time::Duration::from_millis(10));
+   }
+
+   let _ = app.receive(
+      Event::MessageCreate,
+      &Message::new(902).by(user).in_channel(1),
+   );
+   let _ = app.receive(
+      Event::MessageCreate,
+      &Message::new(903).by(user).in_channel(2),
+   );
+   assert_eq!(app.tweaks(), [Tweak::SilenceAlert(903)]);
 });
 
-scenario!(reading_an_older_message_leaves_the_dm_unread, |app| {
-   let _ = app.receive(Event::MessageCreate, &Message::new(900));
-   let _ = app.receive(Event::MessageCreate, &Message::new(901));
-   app.change(Change::Read {
-      channel: 1,
-      message: 900,
-   });
-   let _ = app.receive(Event::MessageCreate, &Message::new(902));
-   assert!(app.tweaks().contains(&Tweak::SilenceAlert(902)));
-});
-
-scenario!(leaves_servers_and_other_dms_alone, |app| {
-   let server = app.server();
-   for id in [900, 901] {
-      let _ = app.receive(Event::MessageCreate, &Message::new(id).in_server(server));
-   }
-   let _ = app.receive(Event::MessageCreate, &Message::new(902).in_channel(2));
-   let _ = app.receive(Event::MessageCreate, &Message::new(903).in_channel(3));
-   assert_eq!(app.tweaks(), []);
-});
-
-scenario!(only_the_picked_kind_of_dm_pings_once, |app| {
-   app.setting("channelToAffect").pick("user_dm");
-   for id in [900, 901] {
-      let _ = app.receive(Event::MessageCreate, &Message::new(id).in_group_dm(2));
-   }
-   assert_eq!(app.tweaks(), []);
-
+scenario!(group_mentions_and_read_receipts, |app| {
    app.setting("channelToAffect").pick("group_dm");
-   let _ = app.receive(Event::MessageCreate, &Message::new(902).in_group_dm(2));
-   assert_eq!(app.tweaks(), [Tweak::SilenceAlert(902)]);
-});
-
-scenario!(mentions_ping_every_time_when_allowed, |app| {
-   let _ = app.receive(Event::MessageCreate, &Message::new(900).in_group_dm(2));
    app.setting("allowMentions").switch(true);
    app.setting("allowEveryone").switch(true);
-
-   let _ = app.receive(
-      Event::MessageCreate,
-      &Message::new(901).in_group_dm(2).mentioning_you(),
-   );
-   let _ = app.receive(
-      Event::MessageCreate,
-      &Message::new(902).in_group_dm(2).mentioning_everyone(),
-   );
-   assert_eq!(app.tweaks(), []);
-   let _ = app.receive(Event::MessageCreate, &Message::new(903).in_group_dm(2));
-   assert_eq!(app.tweaks(), [Tweak::SilenceAlert(903)]);
+   let user = app.user().id();
+   let send = |id: u64, kind: u8, extra: &str| {
+      app.gateway_json(
+         Event::MessageCreate,
+         &format!(
+            r#"{{"id":"{id}","channel_id":"{kind}","channel_type":{kind},"author":{{"id":"{user}"}}{extra}}}"#
+         ),
+      );
+   };
+   send(900, 1, "");
+   send(901, 1, "");
+   send(902, 3, "");
+   send(903, 3, r#","mention_everyone":true"#);
+   send(904, 3, &format!(r#","mentions":[{{"id":"{}"}}]"#, app.me()));
+   send(905, 3, "");
+   app.gateway_json(Event::MessageAck, r#"{"channel_id":"3","message_id":"905"}"#);
+   send(906, 3, "");
+   assert_eq!(app.tweaks(), [Tweak::SilenceAlert(905)]);
 });

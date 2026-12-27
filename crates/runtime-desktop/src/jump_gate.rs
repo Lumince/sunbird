@@ -1,14 +1,13 @@
-//! Jump straight to a blocked or ignored person's message for the
-//! `no-unblock-to-jump` tweak ([`phoenix_sigs::locate::jump_gate`]).
-//!
-//! While a plugin holds the tweak, the function that decides whether a jump
-//! needs a prompt is patched to take nobody as blocked or ignored. Nothing else
-//! reads its answer, so their messages stay hidden in chat as before.
+//! Skip only the blocked and ignored prompts when jumping to a message.
 
-use std::sync::{
-   Mutex,
-   OnceLock,
-   PoisonError,
+use std::{
+   sync::{
+      Mutex,
+      OnceLock,
+      PoisonError,
+   },
+   thread,
+   time::Duration,
 };
 
 use phoenix_sigs::locate::{
@@ -18,8 +17,7 @@ use phoenix_sigs::locate::{
 };
 
 static PATCHES: OnceLock<Vec<CodePatch>> = OnceLock::new();
-/// Whether the patches are in.
-static ON: Mutex<bool> = Mutex::new(false);
+static HOLDERS: Mutex<usize> = Mutex::new(0);
 
 pub fn install(ix: &crate::located::LazyIndex<'_>) {
    match crate::located::get("jump_gate::prompts", || jump_gate::prompts(ix)) {
@@ -30,27 +28,60 @@ pub fn install(ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
-pub fn ready() -> bool {
-   PATCHES.get().is_some()
+pub fn acquire() -> bool {
+   let mut count = HOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+   if *count == 0 {
+      let Some(patches) = PATCHES.get() else { return false };
+      for (index, patch) in patches.iter().enumerate() {
+         if !write(patch, true) {
+            restore(&patches[..index]);
+            return false;
+         }
+      }
+   }
+   *count += 1;
+   true
 }
 
-/// Lets jumps skip the unblock and unignore prompts while `on`.
-pub fn enable(on: bool) {
-   let Some(patches) = PATCHES.get() else {
-      return;
-   };
-   let mut held = ON.lock().unwrap_or_else(PoisonError::into_inner);
-   if *held == on {
+pub fn release() {
+   let mut count = HOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+   *count = count.saturating_sub(1);
+   if *count == 0 && let Some(patches) = PATCHES.get() {
+      restore(patches);
+   }
+   drop(count);
+}
+
+fn write(patch: &CodePatch, on: bool) -> bool {
+   let Some(state) = phoenix_runtime::state() else { return false };
+   // SAFETY: each independent branch fits in one aligned word.
+   unsafe { apply_all(&state.image, std::slice::from_ref(patch), on) }
+      .inspect_err(|err| log::error!("jump prompt: {err}"))
+      .is_ok()
+}
+
+fn restore(patches: &[CodePatch]) {
+   let mut pending: Vec<_> = patches.iter().copied().filter(|p| !write(p, false)).collect();
+   if pending.is_empty() {
       return;
    }
-   let Some(state) = phoenix_runtime::state() else {
-      return;
-   };
-   // SAFETY: each patch is the opcode of one x86 branch within an aligned word,
-   // so a thread reaching it runs the old or the new branch whole, and the two
-   // are independent.
-   match unsafe { apply_all(&state.image, patches, on) } {
-      Ok(()) => *held = on,
-      Err(err) => log::error!("jump gate: {err}"),
+   // The last hold is gone. Retry only failed writes, unless re-enabled.
+   let retry = thread::Builder::new().spawn(move || {
+      for delay in [10, 100, 1000] {
+         thread::sleep(Duration::from_millis(delay));
+         let count = HOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+         if *count != 0 {
+            return;
+         }
+         pending.retain(|p| !write(p, false));
+         drop(count);
+         if pending.is_empty() {
+            return;
+         }
+      }
+      log::error!("jump prompt: restart required to restore the prompt");
+   });
+   if let Err(err) = retry {
+      log::error!("jump prompt: cannot retry restoring the prompt: {err}");
    }
 }

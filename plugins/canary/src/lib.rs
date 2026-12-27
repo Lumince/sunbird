@@ -66,7 +66,7 @@ const SLOTS: [Slot; 6] = [
    Slot::DmHeaderActions,
 ];
 
-const DECORATIONS: [Decoration; 11] = [
+const DECORATIONS: [Decoration; 12] = [
    Decoration::MessageContent,
    Decoration::MessageContentMarkup,
    Decoration::MessageHeader,
@@ -78,6 +78,7 @@ const DECORATIONS: [Decoration; 11] = [
    Decoration::ServerTooltip,
    Decoration::TimeoutTooltip,
    Decoration::ComposerCount,
+   Decoration::MessageReactions,
 ];
 
 /// Tags below this are an index into [`DECORATIONS`], and from it on into

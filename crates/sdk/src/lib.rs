@@ -192,7 +192,7 @@ names! {
       StreamDiscordAudio = "stream-discord-audio",
       /// `YouTube` embeds play without ads, stripped from the player's
       /// responses before it reads them. Reaches the next embed that opens.
-      /// x86-64 Windows and Linux only.
+      /// Android and x86-64 Windows and Linux.
       YoutubeEmbedAds = "youtube-embed-ads",
       /// A Discord window that opens maximized with a black background, or reaches under the
       /// taskbar, is sized again once, as dragging it off and back does. Windows only.
@@ -297,6 +297,11 @@ names! {
       /// Extend the participant menu's voice and stream sliders to 400% by default.
       /// The desktop runtime accepts a suffix in half steps, e.g. `-5` for 2.5×.
       NativeVoiceVolume = "native-voice-volume",
+      /// The bars of a voice message that plays are as tall as each pitch is loud, low ones on the
+      /// left. x86-64 Windows and Linux.
+      VoiceMessageSpectrum = "voice-message-spectrum",
+      /// The wave of a voice message that plays is a line over its bars. x86-64 Windows and Linux.
+      VoiceMessageWave = "voice-message-wave",
    }
 }
 
@@ -498,13 +503,11 @@ names! {
       /// After the timestamp on phones. Desktop draws it after the author or below a
       /// headerless message.
       MessageHeader = "message-header",
-      /// A small mark on a message, like an icon that tells its state. Desktop draws it after
-      /// the author's name, and on a message that shows no name left of its time while the
-      /// pointer is over the message, so it takes no line. Only the first mark's first icon fits
-      /// there. Text, and any mark where a row cannot tell the pointer is over it, as on arm64,
-      /// takes a line under the content instead.
-      /// Phones draw it after the timestamp, and on a message that shows none beside its text.
-      /// The id is the message's. Hosts from before it refuse it as `not-found-in-this-build`.
+      /// A mark on a message, identified by its message id.
+      ///
+      /// Desktop shows it after the author's name. Without a header, the first icon appears
+      /// beside the timestamp on hover. Text and marks on clients without hover support go
+      /// below the message. Phones show marks after the timestamp or beside the text.
       MessageMark = "message-mark",
       /// The tooltip of the icon on a timed out author, on Desktop. The id is the message's, and
       /// the pieces' text replaces Discord's. Hosts from before it refuse it as
@@ -548,13 +551,18 @@ names! {
       /// custom one, then `user:avatar` for each person whose avatar goes after the count (the
       /// avatar's hash, nothing for the default one), then `+n` for people left out. Super
       /// reactions draw none. Hosts from before it refuse it as `not-found-in-this-build`.
-      MessageReactions = "message-reactions",
+      ReactionAvatars = "reaction-avatars",
       /// The character count under the message box, on Desktop x86-64. The id is
       /// `limit << 32 | length`, in characters. While a plugin decorates it, the count shows
       /// for any text within the limit, and the first piece's text (up to 19 bytes) stands in
       /// for the characters left. Over the limit Discord's own count stays. Hosts from before it
       /// refuse it as `not-found-in-this-build`.
       ComposerCount = "composer-count",
+      /// Draw avatars and text after reaction counts on x86-64 Windows and Linux.
+      ///
+      /// The id identifies the message. Each piece matches a reaction by index and draws the
+      /// icons' URIs as round pictures before its text. Duplicate emoji names are skipped.
+      MessageReactions = "message-reactions",
    }
 }
 

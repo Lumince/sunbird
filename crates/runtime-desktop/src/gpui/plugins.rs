@@ -1,6 +1,8 @@
 //! The Plugins tab: one toolbar for search, install and bulk actions, then an
 //! equal-height card grid.
 
+use std::sync::Arc;
+
 use phoenix_runtime::PluginInfo;
 
 use super::{
@@ -70,14 +72,15 @@ pub(super) fn render_tab(
    let root = b.push_div(root, header(b, "Plugins", &about, None));
    let (root, query) = super::page::toolbar(b, root, search, &dropdown, toolbar_actions(b));
 
-   let cards = plugins
+   let listed = plugins
       .iter()
       .filter(|plugin| {
          ui.filter.keeps(plugin)
             && matches_query(&plugin.name, plugin.header.description.as_deref(), &query)
       })
-      .map(|plugin| card(b, plugin))
-      .collect();
+      .collect::<Vec<_>>();
+   let names = listed.iter().map(|plugin| plugin.name.clone()).collect();
+   let cards = listed.into_iter().map(|plugin| card(b, plugin)).collect();
    let empty = if plugins.is_empty() {
       "Open Plugin Catalog to install plugins."
    } else {
@@ -85,13 +88,14 @@ pub(super) fn render_tab(
    };
    b.push_div(
       root,
-      grid(b, "Installed", cards, empty, Some(bulk_links(b))),
+      grid(b, "Installed", cards, empty, Some(bulk_links(b, &names))),
    )
 }
 
 /// Enable All and Disable All as small green and red chips beside the plugin
-/// count, like the site's All and None.
-fn bulk_links(b: &Builder) -> RawDiv {
+/// count, like the site's All and None. They switch the plugins in `names`, the
+/// ones the search and the filter list.
+fn bulk_links(b: &Builder, names: &Arc<[String]>) -> RawDiv {
    let mut links = b.h_row(8.0, false);
    for (label, on, color) in [
       ("Enable All", true, b.theme.positive),
@@ -103,7 +107,7 @@ fn bulk_links(b: &Builder) -> RawDiv {
             s.lengths(&s.at.corner_radii, gpui_px(4.0));
             s.solid_background(Theme::alpha(color, 0.14));
          });
-         links = b.push_div(links, b.clickable(chip, Action::SetAllPlugins(on)));
+         links = b.push_div(links, b.clickable(chip, Action::SetPlugins(Arc::clone(names), on)));
       }
    }
    links

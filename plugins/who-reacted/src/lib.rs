@@ -362,7 +362,7 @@ async fn fetch() {
    STATE.with_borrow_mut(|state| state.fetching = false);
 }
 
-/// `reaction` as `message-reactions` takes it, `None` while nobody is known.
+/// `reaction` as `reaction-avatars` takes it, `None` while nobody is known.
 fn piece(reaction: &Reaction, most: usize) -> Option<Piece> {
    if reaction.people.is_empty() {
       return None;
@@ -390,7 +390,7 @@ struct WhoReacted;
    settings: Options,
    grants: [gateway, discord_read],
    description: "Shows the avatars of who reacted on each reaction",
-   version: "2.0.1",
+   version: "2.0.2",
    author: "Lumince",
    tags: Hook,
    enabled: false,
@@ -412,7 +412,7 @@ impl Plugin for WhoReacted {
       .into_iter()
       .map(|(hook, event)| subscribe(hook.into(), event.name(), any()))
       .collect::<Result<Vec<_>, _>>()?;
-      let drawn = decorate(Hook::Draw.into(), Decoration::MessageReactions.name(), 0)?;
+      let drawn = decorate(Hook::Draw.into(), Decoration::ReactionAvatars.name(), 0)?;
       STATE.with_borrow_mut(|state| {
          state._subscriptions = subscriptions;
          state.drawn = Some(drawn);

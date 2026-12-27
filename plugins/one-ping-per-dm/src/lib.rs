@@ -34,6 +34,10 @@ use sunbird::plugin::{
       write,
    },
    rewrite::intercept,
+   stores::{
+      Cell,
+      sql,
+   },
    tweaks::{
       Held,
       take,
@@ -214,10 +218,11 @@ struct OnePingPerDm;
    settings: Options,
    grants: [gateway, rewrite, discord_read],
    description: "Pings only for the first unread message of a DM, until you read it",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "Lumince",
    tags: Hook,
    enabled: false,
+   min_sunbird: "2026.12.27.0252",
 )]
 impl Plugin for OnePingPerDm {
    async fn init() -> Result<(), String> {
@@ -295,9 +300,33 @@ impl Plugin for OnePingPerDm {
                read(channel, Some(message));
             }
          },
-         // Its reply doesn't name the channels.
+         // The response has no channel ids. Compare the local read positions
+         // against the newest DM messages, including arrivals during the request.
          Hook::AckBulk => {
-            STATE.with_borrow_mut(|state| state.unread.clear());
+            let channels = STATE.with_borrow(|state| {
+               state
+                  .unread
+                  .keys()
+                  .map(|id| format!("{id:020}"))
+                  .collect::<Vec<_>>()
+            });
+            if channels.is_empty() {
+               return;
+            }
+            let slots = vec!["?"; channels.len()].join(",");
+            let query = format!(
+               "SELECT k, CAST(json_extract(CAST(v AS TEXT), '$.ack_message_id') AS TEXT) FROM \
+                read_states WHERE k IN ({slots})"
+            );
+            if let Ok(rows) = sql(query, channels).await {
+               for row in rows.rows {
+                  if let [Cell::Text(channel), Cell::Text(message)] = row.as_slice()
+                     && let (Ok(channel), Ok(message)) = (channel.parse(), message.parse())
+                  {
+                     read(channel, Some(message));
+                  }
+               }
+            }
          },
          Hook::Created | Hook::Ready | Hook::Read => {},
       }

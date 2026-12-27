@@ -120,6 +120,8 @@ mod os;
 #[cfg(x86_desktop)]
 mod profiles;
 mod rail_row;
+#[cfg(all(x86_desktop, not(target_os = "macos")))]
+mod reaction_pills;
 mod reactions;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod read_state;
@@ -153,6 +155,8 @@ mod typing_dots;
 mod spotify;
 mod sprites;
 mod staff;
+#[cfg(windows)]
+mod start_minimized;
 mod sticker;
 mod stream;
 mod stream_audio;
@@ -237,6 +241,7 @@ use phoenix_runtime::{
    Picker,
    Platform,
    Plugin,
+   SecretError,
    ShortcutSpec,
    SpotifyError,
    SpotifyRepeat,
@@ -300,6 +305,9 @@ use crate::os::{
    Os,
 };
 
+#[cfg(target_os = "linux")]
+pub use safe_mode::begin as begin_safe_mode;
+
 struct Desktop;
 
 /// The slot each mounted wasm button is drawn in, by its id.
@@ -316,6 +324,13 @@ fn withdraw_page(id: u64) {
       pages.remove(&id);
       drop(pages);
       modal::recycle_page_later(None, &[id]);
+   }
+}
+
+fn secret_error(err: phoenix_ui_desktop::Error) -> SecretError {
+   match err {
+      phoenix_ui_desktop::Error::Unsupported => SecretError::NotOnThisPlatform,
+      phoenix_ui_desktop::Error::Platform { message } => SecretError::Failed(message),
    }
 }
 
@@ -700,6 +715,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("avatar_viewer", || avatar_viewer::install(&image, &ix));
    feature("timestamps", || timestamps::install(&image, &ix));
    #[cfg(x86_desktop)]
+   feature("zoom", || headers::locate_zoom(&ix));
+   #[cfg(x86_desktop)]
    feature("favorite_media", || favorite_media::install(&image, &ix));
    feature("icons", || icons::install(&image, &ix));
    feature("composer", || composer::install(&image, &ix));
@@ -739,6 +756,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("message_fade", || message_fade::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
+   #[cfg(all(x86_desktop, not(target_os = "macos")))]
+   feature("reaction_pills", || reaction_pills::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
@@ -760,6 +779,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("idle_timeout", idle_timeout::windows::install);
    #[cfg(windows)]
    feature("taskbar_id", taskbar_id::install);
+   #[cfg(windows)]
+   feature("start_minimized", start_minimized::install);
    feature("gpui_font", || gpui_font::install(&image, &ix));
    feature("mana_theme", || mana_theme::install(&image, &ix));
    feature("gpui_theme", || gpui_theme::install(&image, &ix));
@@ -868,6 +889,7 @@ pub fn open_gate_only(home: &Path) -> Result<(), Error> {
 
 /// Starts phoenix inside Desktop Phoenix, on what [`prepare`] hooked.
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
+   #[cfg(not(target_os = "linux"))]
    safe_mode::begin(&home);
    mana_theme::load_persisted(&home);
    // `recovery` stages plugins for the loader it installs on every OS.
@@ -1440,12 +1462,12 @@ impl Platform for Desktop {
       timeout: std::time::Duration,
    ) -> Result<phoenix_runtime::ShortcutWait, UiRefusal> {
       let armed = shortcuts::global::arm(owner, timeout).map_err(|_| UiRefusal::Failed)?;
-      Ok(Box::new(move || armed.wait()))
+      Ok((armed.id, Box::new(move || armed.wait())))
    }
 
    #[cfg(target_os = "windows")]
-   fn cancel_shortcut_recording(&self, owner: &str) {
-      shortcuts::global::cancel(owner);
+   fn cancel_shortcut_recording(&self, id: u64) {
+      shortcuts::global::end(id);
    }
 
    fn pointer(&self) -> Option<phoenix_runtime::PointerPlace> {
@@ -1657,15 +1679,17 @@ impl Platform for Desktop {
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
          Tweak::ReplyPingOff => Hold::NoReplyPing,
-         Tweak::NoAnimationTypingDots => Hold::NoTypingDots,
-         Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
+         Tweak::NoAnimationTypingDots => Hold::StillTypingDots,
          Tweak::RoleColors(place) => Hold::RoleColors(place),
+         Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,
          Tweak::GifPaste => Hold::GifPaste,
          Tweak::ActiveAccountBadge => Hold::ActiveAccountBadge,
          Tweak::ExpandedMessageToolbar => Hold::ExpandedMessageToolbar,
          Tweak::PlainFolderIcons => Hold::PlainFolders,
          Tweak::Folders(act) => Hold::Folders(act),
+         Tweak::VoiceMessageSpectrum => Hold::VoiceSpectrum,
+         Tweak::VoiceMessageWave => Hold::VoiceWave,
          Tweak::QuickReactions(count) => Hold::QuickReactions(count),
          #[cfg(all(target_os = "windows", x86_desktop))]
          Tweak::PreserveVoiceVolume => Hold::PreserveVoiceVolume,
@@ -1792,13 +1816,22 @@ impl Platform for Desktop {
    }
 
    #[cfg(any(x86_desktop, arm64_desktop))]
-   fn insert_composer(&self, text: &str) -> Result<(), UiRefusal> {
-      composer::input::insert(self, text)
+   fn insert_composer(
+      &self,
+      target: Option<phoenix_runtime::ComposerTarget>,
+      text: &str,
+   ) -> Result<(), UiRefusal> {
+      composer::input::insert(self, target.map(|t| t.channel), text)
    }
 
    #[cfg(any(x86_desktop, arm64_desktop))]
-   fn composer_text(&self) -> Option<String> {
-      composer::input::text(self)
+   fn composer_text(&self, target: Option<phoenix_runtime::ComposerTarget>) -> Option<String> {
+      composer::input::text(self, target.map(|t| t.channel))
+   }
+
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   fn composer_visible(&self, target: phoenix_runtime::ComposerTarget) -> bool {
+      composer::input::visible(self, target.channel)
    }
 
    #[cfg(any(x86_desktop, target_os = "macos"))]
@@ -1930,6 +1963,19 @@ impl Platform for Desktop {
 
    fn pick_file(&self) -> Result<Option<Attachment>, String> {
       builtins::pick_file()
+   }
+
+   fn secret(&self, plugin: &str, name: &str) -> Result<Option<String>, SecretError> {
+      phoenix_ui_desktop::secret(plugin, name).map_err(secret_error)
+   }
+
+   fn set_secret(
+      &self,
+      plugin: &str,
+      name: &str,
+      value: Option<&str>,
+   ) -> Result<(), SecretError> {
+      phoenix_ui_desktop::set_secret(plugin, name, value).map_err(secret_error)
    }
 
    fn save_path(&self, suggested: &str) -> Result<Option<PathBuf>, UiRefusal> {
@@ -2250,7 +2296,7 @@ impl Platform for Desktop {
                   notices::wait_ready(channel_gate::BANNER_WAIT);
                   let pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take();
                   if let Some((notice, body)) = pending
-                     && notices::show(notice).is_none()
+                     && notices::show_update(notice).is_none()
                   {
                      phoenix_ui_desktop::notify("Sunbird update available", Some(&body));
                   }
@@ -2488,13 +2534,19 @@ impl Platform for Desktop {
    }
 
    fn supports_decoration(&self, decoration: Decoration) -> Result<(), UiRefusal> {
+      if decoration == Decoration::MessageReactions {
+         #[cfg(all(x86_desktop, not(target_os = "macos")))]
+         return reaction_pills::supported().then_some(()).ok_or(UiRefusal::NotFoundInThisBuild);
+         #[cfg(not(all(x86_desktop, not(target_os = "macos"))))]
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
       if decoration == Decoration::TimeoutTooltip && !headers::has_timeout_icon()
          || decoration == Decoration::MessageEdits
             && !(edits::installed() && accessories::tints_body())
          || decoration == Decoration::MessageToolbar
             && !context_menu::supports(MenuTarget::MessageToolbar)
          || decoration == Decoration::MessageMedia && !elements::grays()
-         || decoration == Decoration::MessageReactions && !draws_reactors()
+         || decoration == Decoration::ReactionAvatars && !draws_reactors()
       {
          // All of these are for x86-64 Windows and Linux alone.
          return Err(if cfg!(x86_desktop) {
@@ -2627,13 +2679,17 @@ fn redecorate(decoration: Decoration, id: Option<u64>) {
       | Decoration::MessageRow
       | Decoration::MessageToolbar
       | Decoration::MessageMedia
-      | Decoration::MessageReactions => accessories::redecorate(id),
+      | Decoration::ReactionAvatars => accessories::redecorate(id),
       Decoration::ServerTooltip => server_tooltip::redecorate(id),
       Decoration::ProfileSection => {},
       #[cfg(x86_desktop)]
       Decoration::ComposerCount => char_count::redecorate(),
       #[cfg(not(x86_desktop))]
       Decoration::ComposerCount => {},
+      #[cfg(all(x86_desktop, not(target_os = "macos")))]
+      Decoration::MessageReactions => reaction_pills::redecorate(id),
+      #[cfg(not(all(x86_desktop, not(target_os = "macos"))))]
+      Decoration::MessageReactions => {},
       Decoration::MemberName
       | Decoration::AuthorName
       | Decoration::ChannelStart

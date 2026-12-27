@@ -214,11 +214,11 @@ impl RenderedAccessory {
                .collect();
          },
          #[cfg(x86_desktop)]
-         Decoration::MessageReactions => {
+         Decoration::ReactionAvatars => {
             item.reactors = crate::reaction_avatars::Reactors::of(&rendered);
          },
          #[cfg(not(x86_desktop))]
-         Decoration::MessageReactions => {},
+         Decoration::ReactionAvatars => {},
          Decoration::MessageRow => item.row = rendered.tint,
          Decoration::MessageToolbar => item.bare = true,
          Decoration::MessageMedia => item.gray = true,
@@ -363,7 +363,7 @@ const MESSAGE_PLACES: [Decoration; 11] = [
    Decoration::MessageRow,
    Decoration::MessageToolbar,
    Decoration::MessageMedia,
-   Decoration::MessageReactions,
+   Decoration::ReactionAvatars,
 ];
 
 fn wasm_active() -> bool {
@@ -559,7 +559,7 @@ fn ensure_worker() -> &'static mpsc::Sender<u64> {
 }
 
 fn lookup_cached(message_id: u64, render: RenderContext) -> Option<Vec<RenderedAccessory>> {
-   let in_header = crate::headers::has_header(message_id);
+   let in_header = crate::headers::has_header();
    let cached = || {
       let items = CACHE
          .read()
@@ -1157,6 +1157,7 @@ unsafe extern "C" fn render_row_detour(
       }
    }
    let prev = RENDERING.with(|slot| slot.replace(message_id));
+   let prev_header = crate::headers::set_header(false);
    #[cfg(x86_desktop)]
    RENDERED.with(|slot| slot.set(message_id));
    // SAFETY: forwards all arguments verbatim to the original
@@ -1169,6 +1170,7 @@ unsafe extern "C" fn render_row_detour(
    if !sret.is_null() {
       decorate(sret, message_id, render);
    }
+   crate::headers::set_header(prev_header);
    out
 }
 
@@ -1622,6 +1624,7 @@ mod arm64 {
          crate::double_click::pane::note(id, &[a1, a2, a3]);
       }
       let prev = RENDERING.with(|slot| slot.replace(if valid { id } else { 0 }));
+      let prev_header = crate::headers::set_header(false);
       crate::headers::arm64::clear_last_name_node();
       // SAFETY: forwards every register and the stack words to the render.
       let mut out = unsafe {
@@ -1634,6 +1637,7 @@ mod arm64 {
       if valid {
          decorate(&raw mut out, id, render);
       }
+      crate::headers::set_header(prev_header);
       out
    }
 }

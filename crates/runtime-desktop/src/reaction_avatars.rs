@@ -1,5 +1,5 @@
 //! Avatars in the reaction buttons under a message, after the count, which
-//! `message-reactions` decorators name.
+//! `reaction-avatars` decorators name.
 //!
 //! The count is an element of its own that Discord measures, so a detour of
 //! its render puts it in a row with the avatars and the button grows with it.
@@ -24,11 +24,11 @@ use std::{
 
 use phoenix_hook::image::Image;
 use phoenix_runtime::Rendered;
-use phoenix_sigs::locate::reaction_pill::{
+use phoenix_sigs::locate::reaction_avatars::{
    self,
    CAPTURED,
    COUNT_ID,
-   ReactionPill,
+   ReactionButton,
 };
 
 use crate::{
@@ -74,7 +74,7 @@ type KeepFn =
    unsafe extern "C" fn(usize, usize, *const u64, u64, u64, usize, usize) -> usize;
 
 struct Hooked {
-   found: ReactionPill,
+   found: ReactionButton,
    draw:  DrawFn,
 }
 
@@ -144,7 +144,9 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    if !gpui::supports_accessories() {
       return;
    }
-   let found = match crate::located::get("reaction_pill", || reaction_pill::reaction_pill(ix)) {
+   let found = match crate::located::get("reaction_avatars::reaction_button", || {
+      reaction_avatars::reaction_button(ix)
+   }) {
       Ok(found) => found,
       Err(err) => {
          log::warn!("reaction avatars: {err}");
@@ -153,7 +155,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    };
    // The builders `image_any` draws with.
    gpui::locate_img(ix);
-   // SAFETY: runs before Discord's threads, and `reaction_pill` found both
+   // SAFETY: runs before Discord's threads, and `reaction_button` found both
    // renders, which take what `DrawFn` lists.
    let count = unsafe {
       crate::hook_sret::<DrawFn>(
@@ -225,7 +227,7 @@ fn emoji_of(captured: &[u64]) -> Option<Emoji> {
    }
 }
 
-fn note(found: &ReactionPill, captured: *const u64) {
+fn note(found: &ReactionButton, captured: *const u64) {
    // SAFETY: the locator takes only a closure that captures this much.
    let words = unsafe { std::slice::from_raw_parts(captured, CAPTURED / 8) };
    let (Some(&message), Some(emoji)) = (words.get(found.message / 8), emoji_of(words)) else {
@@ -262,7 +264,7 @@ unsafe fn noticed(key: *const u64, hashes: [u64; 2], ours: u64) {
       Hash as _,
       Hasher as _,
    };
-   if !phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::MessageReactions) {
+   if !phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::ReactionAvatars) {
       return;
    }
    // SAFETY: the caller's key, whose string follows the id as its capacity,
@@ -312,8 +314,8 @@ unsafe extern "C" fn keep_detour(
 }
 
 /// The people to draw after `count`.
-fn reactors(found: &ReactionPill, count: *const u64) -> Option<Reactors> {
-   if !phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::MessageReactions) {
+fn reactors(found: &ReactionButton, count: *const u64) -> Option<Reactors> {
+   if !phoenix_runtime::wasm_decorates(phoenix_runtime::Decoration::ReactionAvatars) {
       return None;
    }
    // SAFETY: a `Count` holds this much, and starts with its id.

@@ -57,6 +57,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "audio-spectrum"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "auto-dnd-while-playing"
 version = "1.0.0"
 dependencies = [
@@ -85,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "better-youtube-embeds"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -154,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "clip-upload"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -272,7 +279,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "example"
-version = "0.2.0"
+version = "0.3.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -341,7 +348,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "font-changer"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -349,6 +356,13 @@ dependencies = [
 [[package]]
 name = "game-activity-toggle"
 version = "1.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "gif-links"
+version = "1.0.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -608,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "no-animations"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -678,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "no-unblock-to-jump"
-version = "1.0.0"
+version = "1.1.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -692,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "one-ping-per-dm"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -751,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "preview-message"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1228,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "who-reacted"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "sunbird-sdk",
 ]

@@ -12,6 +12,9 @@
 //! colors reach them earlier: the closure that renders a frame is handed a
 //! copy of its captures with the tint swapped.
 
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+pub mod voice_message;
+
 use std::cell::{
    Cell,
    LazyCell,
@@ -109,8 +112,8 @@ unsafe fn painted<const KIND: usize>(mut call: Call) -> usize {
    {
       let mut done = false;
       // SAFETY: the caller's call, of `KIND`.
-      guard("painting a lens", || {
-         done = unsafe { super::lens::paint(KIND, &call) }
+      guard("painting a lens or a voice message", || unsafe {
+         done = super::lens::paint(KIND, &call) || (KIND == QUAD && voice_message::hold(call));
       });
       if done {
          return 0;

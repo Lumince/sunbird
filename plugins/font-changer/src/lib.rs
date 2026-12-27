@@ -112,7 +112,16 @@ fn picked(slot: &str) -> String {
 }
 
 fn show_fonts() {
-   let look = set_fonts(&picked("main"), &picked("mono"));
+   // Discord draws a font it can't find as its UI font, code too.
+   let found = |slot| {
+      let font = picked(slot);
+      if FAMILIES.with_borrow(|families| families.is_empty() || families.contains(&font)) {
+         font
+      } else {
+         String::new()
+      }
+   };
+   let look = set_fonts(&found("main"), &found("mono"));
    SHOWN.set(None);
    match look {
       Ok(look) => SHOWN.set(Some(look)),
@@ -320,7 +329,7 @@ struct FontChanger;
    platform: ["android", "desktop"],
    grants: [],
    description: "Change Discord's fonts on desktop or import a font on Android",
-   version: "0.3.0",
+   version: "0.3.1",
    author: "klfnn",
 )]
 impl Plugin for FontChanger {

@@ -1,159 +1,119 @@
-//! The reaction buttons under a message, for drawing in one after its count.
+//! Locates the reaction pill's node builder for `message-reactions`.
 //!
-//! The reaction bar keeps a closure per button, which draws it from what it
-//! captured. The count is a component of its own, which returns a GPUI
-//! element that Discord measures, so what is added to it widens the button.
-//! Both carry the element id the bar made for the button with [`COUNT_ID`],
-//! which tells whose count is drawn.
-//!
-//! Discord keeps each button drawn until one of two hashes the bar passes for
-//! it changes, so what is added has to change one with it.
+//! The reaction bar builds each pill in a closure that makes its emoji, count,
+//! confetti and pointer components (keyed by literals like `confetti`), lays
+//! them in a struct and hands it to the pill's node builder:
+//! `fn(message, props, pill) -> node`, `message` its id. That builder adds
+//! three `Vec<Component>`s of the struct as children with one function, each
+//! loaded with `movups xmm, [pill + offset]` before the call: the pointer
+//! layer, the children after the count, and the confetti beside the pill. The
+//! emoji and count components come first in the struct, so the first list
+//! starts two components in.
+
+use std::collections::HashMap;
 
 use crate::{
    Found,
    index::{
-      Func,
       Index,
       Isa,
-      Op,
+      Step,
+      op::Native,
    },
-   locate::gateway::vtable_words,
-   only,
 };
 
-/// Names the count's element after a hash of the message's and the emoji's.
-pub const COUNT_ID: &[u8] = b"reaction-count-in-{}-{}";
-/// Only a super reaction's button flies its emoji in.
-const SUPER: &[u8] = b"flight";
-/// The file of what keeps a button drawn, among smaller functions.
-const KEEPER: &str = "chat/burst.rs";
-const SMALL: usize = 0x400;
-/// The bar makes plain buttons and those of super reactions.
-const BUTTONS: usize = 2;
-/// What a button captures, which has held the same since 2.0.102043.
-pub const CAPTURED: usize = 0x320;
-const COMPONENT: std::ops::RangeInclusive<usize> = 0x40..=0x100;
+/// How far before each children call its list is loaded.
+const REACH: usize = 16;
+/// Direct calls the builder may have: one from each of the two closures that
+/// lay out a pill (none on Linux, which calls it through a pointer).
+const MOST_CALLS: usize = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+   Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct ReactionPill {
-   /// `fn(out: &mut AnyElement, captured: &Captured, window, cx) -> out`, of
-   /// a button that isn't a super reaction's. `Captured` is [`CAPTURED`]
-   /// bytes and starts with the emoji.
-   pub draw:      usize,
-   /// Where `Captured` keeps the message's id.
-   pub message:   usize,
-   /// `fn(out: &mut AnyElement, count: &Count, window, cx) -> out`. `Count`
-   /// starts with the element id.
-   pub count:     usize,
-   /// Bytes in a `Count`.
-   pub component: usize,
-   /// `fn(out, window, key: &(u64, String), hash: u64, hash: u64, content, cx)
-   /// -> out`, which draws a button's content anew where a hash is not the
-   /// one it was last given for `key`, a message's id and an emoji.
-   pub keep:      usize,
-   /// [`COUNT_ID`], which the ids point at.
-   pub id:        usize,
-}
-
-/// The size and `call` of the `dyn Fn` or component vtable at `vtable`, whose
-/// two last slots are the same method.
-fn method(ix: &Index<'_>, vtable: usize) -> Option<(usize, usize)> {
-   let [_, size, align, _, by_mut, by_ref] = vtable_words(ix, vtable)?;
-   (align == 8 && by_mut == by_ref && ix.func(by_ref).is_ok()).then_some((size, by_ref))
+   /// The pill's node builder.
+   pub pill:        usize,
+   /// Where the pill struct keeps the `Vec<Component>` drawn after the count.
+   pub after_count: usize,
+   /// A component's size.
+   pub component:   usize,
 }
 
 pub fn reaction_pill(ix: &Index<'_>) -> Found<ReactionPill> {
    if !matches!(ix.isa, Isa::X86_64 { .. }) {
-      return Err("only read on x86-64".to_owned());
+      return Err("only x86-64 is supported".to_owned());
    }
-   let bar = ix.literal(COUNT_ID).one("reaction bar")?;
-   let id = only(
-      ix.text(COUNT_ID)
-         .into_iter()
-         .filter(|at| bar.loads().contains(at))
-         .collect(),
-      "reaction count id",
-   )?;
-   let calls = bar.calls();
-   let keep = ix
-      .source(KEEPER)
-      .filter(|func| {
-         func.size() > SMALL && calls.iter().filter(|&&call| call == func.start).count() == BUTTONS
-      })
-      .one("reaction button keeper")?
-      .start;
-   let supers = ix.literal(SUPER);
-   let mut closures = bar
-      .loads()
-      .into_iter()
-      .filter_map(|vtable| method(ix, vtable))
-      .filter(|&(size, _)| size == CAPTURED)
-      .map(|(_, draw)| draw)
-      .collect::<Vec<_>>();
-   closures.sort_unstable();
-   closures.dedup();
-   let mut pills = closures
-      .into_iter()
-      .filter_map(|draw| ix.func(draw).ok())
-      .filter(|func| supers.iter().all(|found| found.start != func.start))
-      .filter_map(|func| {
-         let (count, component, message) = parts(ix, &func)?;
-         Some(ReactionPill {
-            draw: func.start,
-            message,
-            count,
-            component,
-            keep,
-            id,
-         })
-      })
-      .collect::<Vec<_>>();
-   if pills.len() == 1
-      && let Some(pill) = pills.pop()
-   {
-      return Ok(pill);
+   let mut found = Vec::new();
+   for builder in ix.literal(b"confetti").iter() {
+      let mut callees = builder.calls();
+      callees.sort_unstable();
+      callees.dedup();
+      for callee in callees {
+         let Some(pill) = ix.function(callee) else {
+            continue;
+         };
+         if pill.start != callee || ix.call_sites(callee).len() > MOST_CALLS {
+            continue;
+         }
+         let steps = pill.steps();
+         let mut by_target: HashMap<usize, Vec<usize>> = HashMap::new();
+         for (index, step) in steps.iter().enumerate() {
+            if let crate::index::Op::Call(_) = step.op
+               && let Some(target) = pill.callee(step)
+            {
+               by_target.entry(target).or_default().push(index);
+            }
+         }
+         for calls in by_target.values().filter(|calls| calls.len() == 3) {
+            let lists = calls
+               .iter()
+               .filter_map(|&at| list_before(ix, &steps[at.saturating_sub(REACH)..at]))
+               .collect::<Vec<_>>();
+            if let [pointer, after, confetti] = lists[..]
+               && pointer < after
+               && after < confetti
+               && pointer % 2 == 0
+            {
+               found.push(ReactionPill {
+                  pill:        callee,
+                  after_count: after,
+                  component:   pointer / 2,
+               });
+            }
+         }
+      }
    }
-   Err(format!("reaction button matched {} times", pills.len()))
+   crate::only(found, "reaction pill builder")
 }
 
-/// The count's `render`, its size, and where the message's id is read right
-/// after the count is made.
-fn parts(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize, usize)> {
-   let steps = func.steps();
-   let length = ix.isa.arg(2)?;
-   let made = steps.iter().enumerate().filter_map(|(at, step)| {
-      let Op::Call(ctor) = step.op else {
+/// The offset of the only `movups xmm, [reg + offset]` in `window`, from a
+/// register other than the stack or frame pointer.
+fn list_before(ix: &Index<'_>, window: &[Step]) -> Option<usize> {
+   use iced_x86::{
+      Decoder,
+      DecoderOptions,
+      Mnemonic,
+      OpKind,
+      Register,
+   };
+   let mut loads = window.iter().filter_map(|step| {
+      let Native::X86(_) = step.native else {
          return None;
       };
-      let named = steps[at.saturating_sub(6)..at]
-         .iter()
-         .any(|step| matches!(step.op, Op::Imm { reg, value: 5 } if reg == length))
-         && steps[at.saturating_sub(6)..at].iter().any(|step| {
-            matches!(step.op, Op::Addr { target, .. }
-               if ix.image.read(target, 5) == Some(b"count"))
-         });
-      if !named {
-         return None;
-      }
-      let ctor = ix.func(ctor).ok()?;
-      let (component, count) = ctor
-         .loads()
-         .into_iter()
-         .filter_map(|vtable| method(ix, vtable))
-         .find(|(size, _)| COMPONENT.contains(size))?;
-      let message = steps[at + 1..].iter().take(8).find_map(|step| {
-         match step.op {
-            Op::Load {
-               base,
-               offset,
-               size: 8,
-               ..
-            } if base != ix.isa.sp() => usize::try_from(offset).ok(),
-            _ => None,
-         }
-      })?;
-      (message + 8 <= CAPTURED).then_some((count, component, message))
+      let code = ix.image.read(step.at, usize::from(step.len))?;
+      let insn = Decoder::with_ip(64, code, step.at as u64, DecoderOptions::NONE).decode();
+      let base = insn.memory_base().full_register();
+      (insn.mnemonic() == Mnemonic::Movups
+         && insn.op0_register().is_xmm()
+         && insn.op1_kind() == OpKind::Memory
+         && insn.memory_index() == Register::None
+         && base.is_gpr64()
+         && base != Register::RSP
+         && base != Register::RBP)
+         .then(|| usize::try_from(insn.memory_displacement64()).ok())
+         .flatten()
    });
-   let mut made = made.collect::<Vec<_>>();
-   (made.len() == 1).then(|| made.pop()).flatten()
+   let load = loads.next()?;
+   loads.next().is_none().then_some(load)
 }

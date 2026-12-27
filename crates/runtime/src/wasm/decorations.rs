@@ -64,6 +64,7 @@ const fn slot(decoration: Decoration) -> usize {
       Decoration::ComposerCount => 15,
       Decoration::TimeoutTooltip => 16,
       Decoration::MessageReactions => 17,
+      Decoration::ReactionAvatars => 18,
    }
 }
 
@@ -87,8 +88,9 @@ pub fn named(name: &str) -> Option<Decoration> {
       "message-row" => Decoration::MessageRow,
       "message-toolbar" => Decoration::MessageToolbar,
       "message-media" => Decoration::MessageMedia,
-      "message-reactions" => Decoration::MessageReactions,
+      "reaction-avatars" => Decoration::ReactionAvatars,
       "composer-count" => Decoration::ComposerCount,
+      "message-reactions" => Decoration::MessageReactions,
       _ => return None,
    })
 }

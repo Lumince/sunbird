@@ -99,6 +99,8 @@ pub mod sharp;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod win64;
 
+pub use layout::at_zoom;
+
 use std::{
    cell::RefCell,
    collections::BTreeMap,
@@ -168,6 +170,8 @@ use phoenix_themes::{
    },
 };
 
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+pub use self::paint::voice_message;
 use crate::{
    gpui_font::Handed,
    mana_theme::color_to_hsla,
@@ -397,6 +401,16 @@ fn debugging() -> bool {
    RECORDING.load(Ordering::Acquire) || LIGHTING.load(Ordering::Acquire)
 }
 
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+fn voicing() -> bool {
+   voice_message::wanted() && supported()
+}
+
+#[cfg(not(all(x86_desktop, any(windows, target_os = "linux"))))]
+const fn voicing() -> bool {
+   false
+}
+
 /// Whether the debug shell or voice panel needs the layout hook.
 fn inspecting() -> bool {
    (debugging() || VOICE_ACTIVE.load(Ordering::Acquire))
@@ -530,6 +544,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          if found.paints.is_some() {
             gray::install(ix);
             lens::install(image, ix);
+            voice_message::install(image, ix);
             #[cfg(windows)]
             sharp::install(image, ix);
          }
@@ -596,7 +611,7 @@ fn hooks(sheet: Option<&Sheet>) -> [(&'static Hook, bool); 8] {
       // Painting tells where the icons in message headers are.
       (
          quad,
-         ending(Target::Box) || lens || row || measure_icons() || measure_composer(),
+         ending(Target::Box) || lens || row || measure_icons() || measure_composer() || voicing(),
       ),
       (&paint::LOTTIE, ending(Target::Icon)),
    ]
@@ -842,8 +857,8 @@ struct Flushed {
    /// Whether the hooks went in for the debug shell.
    recording:  bool,
    /// Extra paints needed outside a theme: grayscale, the lens, voice previews,
-   /// gradients, clicks on message headers and the message box.
-   paints:     (bool, bool, bool, bool, bool, bool),
+   /// gradients, clicks on message headers, the message box and voice messages.
+   paints:     (bool, bool, bool, bool, bool, bool, bool),
    /// Whether they went in for the body's padding.
    padding:    bool,
 }
@@ -905,6 +920,7 @@ impl Flushed {
          gradient::wanted(),
          measure_icons(),
          measure_composer(),
+         voicing(),
       );
       let paints_changed = std::mem::replace(&mut self.paints, paints) != paints;
       let padding = padding();

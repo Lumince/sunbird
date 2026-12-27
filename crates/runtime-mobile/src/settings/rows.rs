@@ -297,15 +297,20 @@ fn configure_switch(track: &mut Tree, on: bool, toggle: Press) {
    let layouts = templates();
    track.press = Some(toggle);
    let worklets = super::batch::switch_worklets();
-   animate(track, worklets.map(|(track, _)| track), &layouts.track_off, on);
+   animate(
+      track,
+      worklets.map(|(track, _)| track),
+      &layouts.track_off,
+      on,
+   );
    if let Some(knob) = track.kids.first_mut() {
       animate(knob, worklets.map(|(_, knob)| knob), &layouts.knob_off, on);
    }
 }
 
-/// Gives a switch part built from the "on" template the props for `on`, and
-/// `worklet` to spring between both states. Without one it goes from one to the
-/// other at once.
+/// Gives a switch part built from the "on" template the props for `on` and the
+/// worklet to spring between both states. Without one the props alone show a
+/// change, at once.
 fn animate(node: &mut Tree, worklet: Option<&'static Worklet>, off: &Props, on: bool) {
    let mut off = off.clone();
    template_props(&mut off);

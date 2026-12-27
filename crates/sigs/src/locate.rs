@@ -94,6 +94,8 @@ pub mod media_viewer;
 #[cfg(desktop_locators)]
 pub mod message;
 #[cfg(desktop_locators)]
+pub mod message_alert;
+#[cfg(desktop_locators)]
 pub mod message_fade;
 #[cfg(desktop_locators)]
 pub mod message_toolbar;
@@ -109,6 +111,8 @@ pub mod profile_roles;
 pub mod profiles;
 #[cfg(desktop_locators)]
 pub mod rail;
+#[cfg(desktop_locators)]
+pub mod reaction_avatars;
 #[cfg(desktop_locators)]
 pub mod reaction_pill;
 #[cfg(desktop_locators)]
@@ -146,6 +150,8 @@ pub mod stream;
 #[cfg(desktop_locators)]
 pub mod stream_source;
 #[cfg(desktop_locators)]
+pub mod typing_dots;
+#[cfg(desktop_locators)]
 pub mod user_link;
 #[cfg(desktop_locators)]
 pub mod user_panel;
@@ -164,10 +170,6 @@ pub mod voice_native;
 pub mod titlebar;
 #[cfg(desktop_locators)]
 pub mod tokio;
-#[cfg(desktop_locators)]
-pub mod message_alert;
-#[cfg(desktop_locators)]
-pub mod typing_dots;
 #[cfg(desktop_locators)]
 pub mod wheel;
 
@@ -1091,6 +1093,16 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "embed script",
+      families: DESKTOP,
+      run:      |ix| {
+         on_profiles_target(ix, || {
+            embed_script::embed_script(ix).map(|found| format!("{found:x?}"))
+         })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "unloaded user check",
       families: DESKTOP,
       run:      |ix| user_link::open_unloaded_users(ix).map(|patch| format!("{patch:x?}")),
@@ -1569,6 +1581,16 @@ pub const LOCATORS: &[Locator] = &[
             hookable(ix, found.wayland)?,
             hookable(ix, found.x11)?
          ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "reaction pill",
+      families: DESKTOP,
+      run:      |ix| {
+         on_profiles_target(ix, || {
+            reaction_pill::reaction_pill(ix).map(|found| format!("{found:x?}"))
+         })
       },
    },
    #[cfg(desktop_locators)]
@@ -2280,6 +2302,12 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "voice message samples",
+      families: DESKTOP,
+      run:      |ix| on_profiles_target(ix, || hookable(ix, sounds::voice_read(ix)?)),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "bundled sounds",
       families: DESKTOP,
       run:      |ix| {
@@ -2394,7 +2422,7 @@ pub const LOCATORS: &[Locator] = &[
          if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
             return Ok("x86-64 only".to_owned());
          }
-         let found = reaction_pill::reaction_pill(ix)?;
+         let found = reaction_avatars::reaction_button(ix)?;
          hookable(ix, found.draw)?;
          hookable(ix, found.count)?;
          hookable(ix, found.keep)?;

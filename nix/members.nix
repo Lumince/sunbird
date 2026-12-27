@@ -87,6 +87,7 @@ let
         ]
         ++ map files selected
         ++ lib.optional config ../.cargo
+        ++ lib.optional (has "phoenix-ui-desktop" || has "phoenix-runtime-mobile") ../crates/keychain.rs
         ++ lib.optional (has "phoenix-hook") ../crates/platform.rs
         # The host imports shared volume modules by path. Keep the SDK
         # library target visible to Cargo even when the SDK isn't a root.
