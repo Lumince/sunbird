@@ -4,16 +4,16 @@ Installs a Sunbird pack made by scripts/pack-partner.ps1. Run it through
 Setup.cmd beside it, which needs no PowerShell settings changed.
 
 .DESCRIPTION
-Copies the launcher and phoenix.dll to %LOCALAPPDATA%\SunbirdPack, the packed
+Copies the launcher and phoenix.dll to %LOCALAPPDATA%\Sunbird, the packed
 Discord Phoenix (if the pack has one) to %LOCALAPPDATA%\DiscordPhoenix\app,
 the plugins to Sunbird's plugins folder, and makes "Discord (Sunbird)"
-shortcuts on the Desktop and in the Start Menu. The shortcuts start the
-launcher with this phoenix.dll, so it never downloads the official Sunbird
-over it. Discord's own data and login stay where they are.
+shortcuts on the Desktop and in the Start Menu. The launcher updates this
+install from the fork's GitHub releases, never from Sunbird's site. Discord's
+own data and login stay where they are.
 
 .EXAMPLE
 Setup.cmd               # install or update
-Setup.cmd -Uninstall    # remove the shortcuts and %LOCALAPPDATA%\SunbirdPack
+Setup.cmd -Uninstall    # remove the shortcuts and %LOCALAPPDATA%\Sunbird
 #>
 [CmdletBinding()]
 param(
@@ -23,7 +23,9 @@ param(
 $ErrorActionPreference = "Stop"
 $Pack = $PSScriptRoot
 $Local = $env:LOCALAPPDATA
-$Dest = Join-Path $Local "SunbirdPack"
+$Dest = Join-Path $Local "Sunbird"
+# Where packs went while they had no updates.
+$OldDest = Join-Path $Local "SunbirdPack"
 $Name = "Discord (Sunbird)"
 # What Sunbird stamps on Discord's windows, so these shortcuts and a pinned
 # window share one taskbar icon (crates/runtime-desktop/src/taskbar_id.rs).
@@ -135,24 +137,17 @@ function Read-Conf([string]$sunbird) {
    }
 }
 
-# Left in $Dest when automatic updates were off before the first install, so
-# removing the pack doesn't turn them on.
-$WasOff = Join-Path $Dest "auto-update-was-off"
+# Left by an older pack when automatic updates were off before it.
+$WasOff = Join-Path $OldDest "auto-update-was-off"
 
 if ($Uninstall) {
    $phoenix = Find-Phoenix
    # Discord holds phoenix.dll open, so it closes before anything is removed.
-   Close-Running @($Dest, $(if ($phoenix) { $phoenix.App }))
-   $keepOff = Test-Path $WasOff
-   if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
-   Shortcut-Paths | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Force }
-   if ($phoenix -and -not $keepOff) {
-      $conf = Read-Conf $phoenix.Home
-      if ($conf.Off) {
-         Write-Text $conf.Path "$((@($conf.Lines) + "auto_update=true") -join "`n")`n"
-         Say "Turned Sunbird's automatic updates back on."
-      }
+   Close-Running @($Dest, $OldDest, $(if ($phoenix) { $phoenix.App }))
+   foreach ($dir in $Dest, $OldDest) {
+      if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
    }
+   Shortcut-Paths | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Force }
    Say "Removed the Sunbird shortcuts and $Dest."
    Say "Discord Phoenix and its data are still there."
    exit 0
@@ -252,7 +247,7 @@ $packedApp = Join-Path $Pack "discord"
 if (Test-Phoenix $packedApp) {
    $app = Join-Path $Local "DiscordPhoenix\app"
    $phoenix = [pscustomobject]@{ App = $app; Discord = $app; Home = Join-Path $Local "DiscordPhoenix\sunbird" }
-   Close-Running @($Dest, $app)
+   Close-Running @($Dest, $OldDest, $app)
    $have = if (Test-Phoenix $app) { Phoenix-Version $app }
    $want = Phoenix-Version $packedApp
    if ($have -and $have -eq $want) {
@@ -290,10 +285,10 @@ if (Test-Phoenix $packedApp) {
 } else {
    $phoenix = Find-Phoenix
    if ($phoenix) {
-      Close-Running @($Dest, $phoenix.App)
+      Close-Running @($Dest, $OldDest, $phoenix.App)
       Say "Using the Discord Phoenix in $($phoenix.App)."
    } else {
-      Close-Running @($Dest)
+      Close-Running @($Dest, $OldDest)
       Say "No Discord Phoenix found. Sunbird will offer to install it the first time it starts."
       $phoenix = [pscustomobject]@{ App = $null; Discord = $null; Home = Join-Path $Local "DiscordPhoenix\sunbird" }
    }
@@ -301,13 +296,14 @@ if (Test-Phoenix $packedApp) {
 
 Say "Copying Sunbird to $Dest..."
 $conf = Read-Conf $phoenix.Home
-$firstInstall = -not (Test-Path (Join-Path $Dest "phoenix.dll"))
 New-Item -ItemType Directory -Force $Dest | Out-Null
-foreach ($file in "sunbird.exe", "phoenix.dll", "pack-info.txt") {
+# version.txt goes last: beside a phoenix.dll it was not written for, it would
+# pass for that one's version.
+foreach ($file in "sunbird.exe", "phoenix.dll", "source.txt", "version.txt", "pack-info.txt") {
    $from = Join-Path $Pack $file
    if (-not (Test-Path $from)) { continue }
    $to = Join-Path $Dest $file
-   if ((Test-Path $to) -and $file -like "*.dll") {
+   if ((Test-Path $to) -and $file -match '\.(dll|exe)$') {
       Remove-Item "$to.old" -Force -ErrorAction SilentlyContinue
       Move-Item $to "$to.old" -Force -ErrorAction SilentlyContinue
    }
@@ -325,17 +321,15 @@ Get-ChildItem (Join-Path $Pack "plugins") -File -ErrorAction SilentlyContinue |
    ForEach-Object { Copy-Item $_.FullName $plugins -Force; $count++ }
 Say "Copied $count plugins to $plugins."
 
-# Automatic updates off: they would swap these plugins for the official ones
-# and move Discord to a build this pack's patches weren't made for. Every
-# other setting in launcher.conf stays.
-if ($firstInstall -and $conf.Off) { Write-Text $WasOff "" }
-Write-Text $conf.Path "$((@($conf.Lines) + "auto_update=false") -join "`n")`n"
+# An older pack turned automatic updates off, since they came from Sunbird's
+# site then. Someone who had turned them off before it keeps them off.
+if ($conf.Off -and (Test-Path $OldDest) -and -not (Test-Path $WasOff)) {
+   Write-Text $conf.Path "$((@($conf.Lines) + "auto_update=true") -join "`n")`n"
+}
+if (Test-Path $OldDest) { Remove-Item $OldDest -Recurse -Force -ErrorAction SilentlyContinue }
 
-# The shortcuts: the launcher with this phoenix.dll, so it starts this build
-# and downloads nothing over it.
 $exe = Join-Path $Dest "sunbird.exe"
-$launchArgs = if ($phoenix.Discord) { "--discord `"$($phoenix.Discord)`" " } else { "" }
-$launchArgs += "`"$(Join-Path $Dest 'phoenix.dll')`""
+$launchArgs = if ($phoenix.Discord) { "--discord `"$($phoenix.Discord)`"" } else { "" }
 foreach ($lnk in Shortcut-Paths) {
    [SunbirdPack.Shortcut]::Save($lnk, $exe, $launchArgs, $Dest, $exe, "Discord with Sunbird", $AppId)
 }

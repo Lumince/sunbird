@@ -22,19 +22,18 @@ any plugins you added stay.
 
 What it puts where
 ------------------
-- Sunbird itself: %LOCALAPPDATA%\SunbirdPack
+- Sunbird itself: %LOCALAPPDATA%\Sunbird
 - Discord Phoenix (if the zip has it): %LOCALAPPDATA%\DiscordPhoenix\app
 - Plugins: %LOCALAPPDATA%\DiscordPhoenix\sunbird\plugins
 - Shortcuts named "Discord (Sunbird)" on the Desktop and in the Start Menu
 
-Automatic updates are turned off, so Sunbird keeps these plugins and this
-Discord version until a new zip comes.
+Sunbird updates itself after this, from github.com/Lumince/sunbird/releases, so
+you don't need a new zip each time.
 
 Remove it
 ---------
 Open a Command Prompt in this folder and run:  Setup.cmd -Uninstall
-That closes Discord, removes the shortcuts and %LOCALAPPDATA%\SunbirdPack, and
-turns automatic updates back on if this pack turned them off. Discord Phoenix,
-the plugins and your Discord data stay.
+That closes Discord and removes the shortcuts and %LOCALAPPDATA%\Sunbird.
+Discord Phoenix, the plugins and your Discord data stay.
 
 pack-info.txt says which build this is.

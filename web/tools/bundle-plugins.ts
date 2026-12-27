@@ -3,6 +3,8 @@
 // both in web/plugins/index.json for the site.
 // usage: node web/tools/bundle-plugins.ts   (esbuild on PATH, or ESBUILD=path/to/esbuild)
 //        node web/tools/bundle-plugins.ts --out <dir> [name...]   bundles only, unlisted ones too, for dev builds
+//        node web/tools/bundle-plugins.ts --release <dir>   a GitHub release's files, with version.json beside the
+//          loaders already in <dir> (scripts/release.ps1)
 // The bundles are not committed: CI runs this for the `site` release that sunbird-tools/site deploys.
 // It also writes web/version.json, what the site ships, for the runtime's update check (crates/runtime/src/update.rs):
 // the loader's baked version and the CRC-32 of each loader, desktop launcher and plugin bundle.
@@ -18,7 +20,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const esbuild = process.env.ESBUILD ?? 'esbuild';
 const args = process.argv.slice(2);
 const dev = args[0] === '--out';
-const out = dev ? `${args[1]}/` : fileURLToPath(new URL('../plugins/', import.meta.url));
+const release = args[0] === '--release';
+const out = dev || release ? `${args[1]}/` : fileURLToPath(new URL('../plugins/', import.meta.url));
 const only = dev ? args.slice(2) : [];
 interface Listed {
   name: string;
@@ -169,7 +172,7 @@ writeFileSync(`${out}index.json`, JSON.stringify(index, null, 2) + '\n');
 // crates/runtime/src/update.rs marks the version as `phoenix-version:<version>;`. An older loader has none: `0`
 // is older than every build, so nobody is told to update to it.
 // Without the Android loader (a desktop-only build, `scripts/dev.ps1 -Desktop`) there is no version to ship.
-const so = `${out}libphoenix-android-arm64.so`;
+const so = `${out}${release ? 'phoenix-windows-x86_64.dll' : 'libphoenix-android-arm64.so'}`;
 if (existsSync(so)) {
   const loader = readFileSync(so, 'latin1').match(/phoenix-version:([\w.-]+);/)?.[1] ?? '0';
   // Loaders up to 0.6.0 cap downloads at 8 MiB and fetch these names, so they get the 0.5.1 release's
@@ -212,11 +215,12 @@ if (existsSync(so)) {
   const wasm_plugins = Object.fromEntries(wasm.map((name) => [name, crc32(readFileSync(`${out}${name}.wasm`))]));
   // Last, and keyed by platform rather than file name: older launchers take the first `"loader"` and every
   // `"<loader file>": <crc>` line of this file, so the map must never repeat either.
-  const discord_loaders = discordLoaders();
+  // The older loaders are Sunbird's own, which the fork never installs.
+  const discord_loaders = release ? {} : discordLoaders();
   const plugin_versions = Object.fromEntries(Object.entries(versions).sort(([a], [b]) => a.localeCompare(b)));
   const plugin_min_discord = Object.fromEntries(Object.entries(minDiscord).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(
-    fileURLToPath(new URL('../version.json', import.meta.url)),
+    release ? `${out}version.json` : fileURLToPath(new URL('../version.json', import.meta.url)),
     JSON.stringify(
       { loader, loader_crcs, launcher_crcs, plugins, wasm_plugins, plugin_versions, plugin_min_discord, discord_loaders },
       null,
@@ -224,6 +228,7 @@ if (existsSync(so)) {
     ) + '\n',
   );
 } else {
+  if (release) throw new Error(`no ${so}`);
   console.log('no libphoenix-android-arm64.so, leaving web/version.json as it is');
 }
 console.log(`bundled ${index.map((p) => p.name).join(', ')}`);

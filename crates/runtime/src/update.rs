@@ -44,17 +44,42 @@ use crate::{
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
 pub const SITE: &str = "https://sunbird.tools/";
-/// The stable channel's assets. Every channel's URL is built from this by
-/// [`Channel::assets`]; use [`assets`] for the running install's.
-pub const ASSETS: &str = "https://assets.sunbird.tools/";
-/// The released Windows launchers. Google Safe Browsing flagged the whole site
-/// for serving them unsigned, so GitHub serves them until they are signed.
-pub const RELEASES: &str = "https://github.com/sunbird-tools/sunbird/releases/latest/download/";
-/// The worker serves `web/discord.json` from main between site releases.
-/// Stable reads it until its archive holds a `discord.json`
-/// ([`discord_builds`]), and stable phones always do
-/// ([`Channel::android_builds`]).
-pub const DISCORD_BUILDS: &str = "https://update.sunbird.tools/discord.json";
+/// This fork's latest release, never Sunbird's own site: the two builds would
+/// replace each other's loader and plugins. A release holds every file side by
+/// side, with no `plugins/` folder (`scripts/release.ps1`).
+pub const ASSETS: &str = "https://github.com/Lumince/sunbird/releases/latest/download/";
+/// The branch's copy, read while the release has no `discord.json`
+/// ([`discord_builds`]) and always by phones ([`Channel::android_builds`]).
+pub const DISCORD_BUILDS: &str =
+   "https://raw.githubusercontent.com/Lumince/sunbird/lumince-clean/web/discord.json";
+/// This platform's loader as `version.json` lists it.
+const LOADER_ASSET: &str = if cfg!(windows) {
+   if cfg!(target_arch = "aarch64") {
+      "phoenix-windows-aarch64.dll"
+   } else {
+      "phoenix-windows-x86_64.dll"
+   }
+} else if cfg!(target_os = "macos") {
+   if cfg!(target_arch = "aarch64") {
+      "libphoenix-macos-arm64.dylib"
+   } else {
+      "libphoenix-macos-x86_64.dylib"
+   }
+} else if cfg!(target_os = "ios") {
+   "libphoenix-ios.dylib"
+} else if cfg!(target_os = "android") {
+   if cfg!(target_arch = "x86_64") {
+      "libphoenix-android-x86_64.so"
+   } else if cfg!(target_arch = "aarch64") {
+      "libphoenix-android-arm64.so"
+   } else {
+      "libphoenix-android-armv7.so"
+   }
+} else if cfg!(target_arch = "aarch64") {
+   "libphoenix-linux-aarch64.so"
+} else {
+   "libphoenix-linux-x86_64.so"
+};
 
 /// Where `bundle-plugins.ts` reads the version from the loader the site ships.
 #[used]
@@ -100,13 +125,11 @@ impl Channel {
          .find(|channel| channel.name() == name.trim())
    }
 
-   /// The channel's base URL, ending in `/`.
+   /// The base URL, ending in `/`. The fork has one channel, so an install
+   /// that came from Sunbird's prerelease moves to it too.
    #[must_use]
    pub fn assets(self) -> String {
-      match self {
-         Self::Stable => ASSETS.to_owned(),
-         Self::Prerelease => format!("{ASSETS}prerelease/"),
-      }
+      ASSETS.to_owned()
    }
 
    /// The channel's `web/discord.json`, from the build its `version.json`
@@ -169,30 +192,11 @@ static CHANNEL: Mutex<Option<Channel>> = Mutex::new(None);
 /// other settings.
 const CONF: &str = "launcher.conf";
 
-/// The channel this run's update checks, plugin downloads and catalog use.
-/// Desktop keeps the one it started with until Discord restarts, since the
-/// launcher fetched the running loader from it.
+/// The channel this run's update checks, plugin downloads and catalog use. The
+/// fork publishes one, so a `channel=` line Sunbird saved is ignored.
 #[must_use]
-pub fn channel() -> Channel {
-   let mut current = CHANNEL.lock().unwrap_or_else(PoisonError::into_inner);
-   if let Some(channel) = *current {
-      return channel;
-   }
-   // Before the runtime starts there is no home to read, and nothing fetches.
-   let Some(state) = crate::state() else {
-      return Channel::default();
-   };
-   let channel = match fs::read_to_string(state.home.join(CONF)) {
-      Ok(text) => Channel::from_conf(&text),
-      Err(err) => {
-         if err.kind() != ErrorKind::NotFound {
-            log::warn!("{CONF}: {err}, using the stable channel");
-         }
-         Channel::default()
-      },
-   };
-   *current = Some(channel);
-   channel
+pub const fn channel() -> Channel {
+   Channel::Stable
 }
 
 /// The running install's base URL, ending in `/`.
@@ -385,18 +389,27 @@ impl Site {
       let mut site: Self =
          serde_json::from_slice(&body).map_err(|err| format!("version.json: {err}"))?;
       site.registry = crate::plugin_registry::fetch();
+      // Sunbird's registry only covers plugins this release doesn't carry.
+      let own = |name: &String| {
+         site.wasm_plugins.contains_key(name) || site.plugins.contains_key(name)
+      };
+      site.registry.available.retain(|name, _| !own(name));
+      site.registry.names.retain(|name| !own(name));
       Ok(site)
    }
 
    /// The CRC-32 of the site's copy of plugin `name` when it should replace
    /// the installed one, which declares `version` and whose code has CRC-32
-   /// `running`, and whether the site's copy is a component.
+   /// `running`, and whether the site's copy is a component. Sunbird's copy
+   /// can carry the same version as the fork's, so equal versions with other
+   /// code update too, except on a `development` build.
    fn update_for(
       &self,
       name: &str,
       version: Option<&str>,
       running: Option<u32>,
       wasm: bool,
+      development: bool,
    ) -> Option<(u32, bool)> {
       let component = self.wasm_plugins.get(name);
       // A site that lists only the JS build predates the component, so a
@@ -410,7 +423,11 @@ impl Site {
       }
       if let Some(listed) = self.plugin_versions.get(name)
          && let Some(running) = version
-         && newer_version(listed, running) == Some(false)
+         && if development {
+            newer_version(listed, running) == Some(false)
+         } else {
+            newer_version(running, listed) == Some(true)
+         }
       {
          return None;
       }
@@ -658,7 +675,7 @@ pub fn catalog_now() -> Catalog {
 }
 
 fn load_catalog() -> Catalog {
-   let fetched = crate::fetch::get(&format!("{}plugins/index.json", assets()))
+   let fetched = crate::fetch::get(&format!("{}index.json", assets()))
       .map_err(|err| err.to_string())
       .and_then(|body| serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string()));
    let mut releases = crate::plugin_registry::fetch();
@@ -666,8 +683,11 @@ fn load_catalog() -> Catalog {
       fetched
    } else {
       let mut listed = fetched.unwrap_or_default();
-      listed.retain(|item| !releases.names.contains(&item.name));
       releases.unconfirmed.append(&mut releases.available);
+      // The fork's copy of a plugin wins over the registry's.
+      releases
+         .unconfirmed
+         .retain(|name, _| listed.iter().all(|item| item.name != *name));
       listed.extend(
          releases
             .unconfirmed
@@ -705,7 +725,7 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
    }
    let format = item.map_or(Format::Js, |entry| entry.format);
    crate::install(&format!(
-      "{}plugins/{name}.{}",
+      "{}{name}.{}",
       assets(),
       format.extension()
    ))
@@ -788,7 +808,9 @@ fn query() -> Result<Option<Update>, String> {
    // A development build is never offered the site's loader, but the site's
    // plugins may need it, so each changed one is checked for what it declares.
    let screen = updates.development() && wanted(&site.loader, VERSION, channel);
-   let loader = (kept.is_none() && offered(&site.loader, VERSION, channel, &updates))
+   // A release can lack this platform's loader.
+   let built = site.loader_crcs.contains_key(LOADER_ASSET);
+   let loader = (built && kept.is_none() && offered(&site.loader, VERSION, channel, &updates))
       .then(|| site.loader.clone());
    // Plugins come along with an in-app loader update, so one tap brings both.
    // Elsewhere the site's plugins would run on this older loader, so they wait
@@ -836,6 +858,7 @@ fn query() -> Result<Option<Update>, String> {
          plugin.header.version.as_deref(),
          crate::code_crc(&plugin.name),
          crate::runs_wasm(&plugin.name),
+         updates.development(),
       ) else {
          continue;
       };
@@ -951,7 +974,7 @@ pub fn launcher_crcs() -> BTreeMap<String, u32> {
       .clone()
 }
 
-/// Downloads `plugins/<asset>` and checks that it starts with `magic` and
+/// Downloads release file `asset` and checks that it starts with `magic` and
 /// has CRC-32 `expected_crc`, for files `version.json` lists without a
 /// version marker (the desktop launchers).
 pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result<Vec<u8>, String> {
@@ -960,16 +983,8 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
    Ok(bytes)
 }
 
-/// [`download_verified`] from the latest GitHub release instead of the site.
-pub fn download_released(asset: &str, magic: &[u8], expected_crc: u32) -> Result<Vec<u8>, String> {
-   let bytes = crate::fetch::get(&format!("{RELEASES}{asset}"))
-      .map_err(|err| format!("download {asset}: {err}"))?;
-   verify_asset(asset, magic, expected_crc, &bytes)?;
-   Ok(bytes)
-}
-
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
-   crate::fetch::get(&format!("{}plugins/{asset}", assets()))
+   crate::fetch::get(&format!("{}{asset}", assets()))
       .map_err(|err| format!("download {asset}: {err}"))
 }
 
@@ -1362,7 +1377,7 @@ pub fn verify_loader(
    check_crc(asset, expected, bytes)
 }
 
-/// The site's `plugins/<name>.js`, checked against its CRC-32.
+/// The release's `<name>.js`, checked against its CRC-32.
 pub fn download_plugin(name: &str, expected_crc: Option<u32>) -> Result<String, String> {
    let asset = format!("{name}.js");
    let bytes = fetch_asset(&asset)?;
@@ -1372,7 +1387,7 @@ pub fn download_plugin(name: &str, expected_crc: Option<u32>) -> Result<String, 
    String::from_utf8(bytes).map_err(|err| format!("invalid UTF-8: {err}"))
 }
 
-/// The site's `plugins/<name>.wasm`, checked against its CRC-32.
+/// The release's `<name>.wasm`, checked against its CRC-32.
 fn download_component(name: &str, expected_crc: Option<u32>) -> Result<Vec<u8>, String> {
    let asset = format!("{name}.wasm");
    let expected = expected_crc.ok_or_else(|| format!("{asset}: version.json lists no CRC-32"))?;
@@ -1770,27 +1785,36 @@ mod tests {
       .unwrap();
       // A component this loader refused to run, as the wasm host lists it.
       assert_eq!(
-         site.update_for("member-count", Some("1.0.0"), Some(1), true),
+         site.update_for("member-count", Some("1.0.0"), Some(1), true, true),
          Some((2, true))
       );
       assert_eq!(
-         site.update_for("member-count", Some("1.0.0"), Some(2), true),
+         site.update_for("member-count", Some("1.0.0"), Some(2), true, true),
          None
       );
       assert_eq!(
-         site.update_for("member-count", Some("1.1.0"), Some(1), true),
+         site.update_for("member-count", Some("1.1.0"), Some(1), true, true),
          None
       );
       assert_eq!(
-         site.update_for("member-count", Some("1.0.0"), None, true),
+         site.update_for("member-count", Some("1.0.0"), None, true, true),
          None
       );
-      assert_eq!(site.update_for("js-only", None, Some(1), true), None);
+      assert_eq!(site.update_for("js-only", None, Some(1), true, true), None);
       assert_eq!(
-         site.update_for("js-only", None, Some(1), false),
+         site.update_for("js-only", None, Some(1), false, true),
          Some((7, false))
       );
-      assert_eq!(site.update_for("unlisted", None, Some(1), true), None);
+      assert_eq!(site.update_for("unlisted", None, Some(1), true, true), None);
+      // Sunbird's copy with the fork's version gives way outside development.
+      assert_eq!(
+         site.update_for("member-count", Some("1.1.0"), Some(1), true, false),
+         Some((2, true))
+      );
+      assert_eq!(
+         site.update_for("member-count", Some("1.2.0"), Some(1), true, false),
+         None
+      );
    }
 
    #[test]
@@ -1819,7 +1843,7 @@ mod tests {
       assert_eq!(Channel::Stable.assets(), ASSETS);
       assert_eq!(
          Channel::Prerelease.assets(),
-         "https://assets.sunbird.tools/prerelease/"
+         ASSETS
       );
    }
 
@@ -1828,16 +1852,16 @@ mod tests {
       use crate::fetch::FetchError;
       assert_eq!(
          Channel::Stable.discord_builds(),
-         "https://assets.sunbird.tools/discord.json"
+         "https://github.com/Lumince/sunbird/releases/latest/download/discord.json"
       );
       assert_eq!(
          Channel::Prerelease.discord_builds(),
-         "https://assets.sunbird.tools/prerelease/discord.json"
+         "https://github.com/Lumince/sunbird/releases/latest/download/discord.json"
       );
       assert_eq!(Channel::Stable.android_builds(), DISCORD_BUILDS);
       assert_eq!(
          Channel::Prerelease.android_builds(),
-         "https://assets.sunbird.tools/prerelease/discord.json"
+         "https://github.com/Lumince/sunbird/releases/latest/download/discord.json"
       );
       let asked = Mutex::new(Vec::new());
       // A site that answers `missing` with `status` and every other URL with
@@ -1869,7 +1893,7 @@ mod tests {
          assert_eq!(take(), [url]);
       }
       // Stable's archive from before it had one.
-      let stable_url: &'static str = "https://assets.sunbird.tools/discord.json";
+      let stable_url: &'static str = "https://github.com/Lumince/sunbird/releases/latest/download/discord.json";
       assert_eq!(
          discord_builds_with(Channel::Stable, site(stable_url, 404)).unwrap(),
          DISCORD_BUILDS.as_bytes()
@@ -1878,7 +1902,7 @@ mod tests {
       // Only a missing copy falls back, and only on stable.
       assert!(discord_builds_with(Channel::Stable, site(stable_url, 503)).is_err());
       assert_eq!(take(), [stable]);
-      let prerelease_url: &'static str = "https://assets.sunbird.tools/prerelease/discord.json";
+      let prerelease_url: &'static str = "https://github.com/Lumince/sunbird/releases/latest/download/discord.json";
       assert!(discord_builds_with(Channel::Prerelease, site(prerelease_url, 404)).is_err());
       assert_eq!(take(), [prerelease]);
    }

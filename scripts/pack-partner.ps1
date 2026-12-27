@@ -8,8 +8,8 @@ Builds the release phoenix.dll and launcher (phoenix-inject, shipped as
 sunbird.exe), bundles the plugins, takes the Discord Phoenix this PC runs, and
 zips them with scripts/pack/setup.ps1, a Setup.cmd that runs it, and a
 README. On the other PC, Setup.cmd copies everything into place and makes
-"Discord (Sunbird)" shortcuts that start the launcher with this phoenix.dll,
-so it never swaps in the official Sunbird.
+"Discord (Sunbird)" shortcuts. From then on that install updates itself from
+this fork's GitHub releases (scripts/release.ps1), never from Sunbird's site.
 
 Only Discord Phoenix's program folder is packed, never its data, so no login
 or messages leave this PC.
@@ -200,6 +200,14 @@ try {
    New-Item -ItemType Directory -Force (Join-Path $Stage "plugins") | Out-Null
    Copy-Item $dll (Join-Path $Stage "phoenix.dll")
    Copy-Item $launcher (Join-Path $Stage "sunbird.exe")
+   # What the launcher records after a download, so its first start keeps this
+   # build until a newer release (crates/inject/src/main.rs).
+   $marker = [regex]::Match([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll)), 'phoenix-version:([\w.-]+);')
+   if (-not $marker.Success) { throw "$dll carries no version" }
+   Set-Content (Join-Path $Stage "version.txt") $marker.Groups[1].Value -Encoding ASCII -NoNewline
+   $site = [regex]::Match((Get-Content (Join-Path $RepoRoot "crates\inject\src\main.rs") -Raw), 'const SITE: &str = "([^"]+)"')
+   if (-not $site.Success) { throw "crates\inject\src\main.rs names no SITE" }
+   Set-Content (Join-Path $Stage "source.txt") $site.Groups[1].Value -Encoding ASCII -NoNewline
 
    # The plugins scripts/dev.ps1 -Desktop installs here.
    $names = (Get-Content $index -Raw | ConvertFrom-Json) | Where-Object { $_.name -ne "example" } | ForEach-Object { $_.name }

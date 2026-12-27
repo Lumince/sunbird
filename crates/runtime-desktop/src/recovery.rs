@@ -269,7 +269,7 @@ fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool
    if crc32fast::hash(&have) == expected {
       return Ok(false);
    }
-   let bytes = update::download_released(LAUNCHER, b"MZ", expected)?;
+   let bytes = update::download_verified(LAUNCHER, b"MZ", expected)?;
    swap(launcher, &bytes)?;
    // Held only when a launcher still runs; its next start removes it then.
    let _ = std::fs::remove_file(launcher.with_file_name("sunbird.exe.old"));

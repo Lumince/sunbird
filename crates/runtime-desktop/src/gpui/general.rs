@@ -214,7 +214,6 @@ pub(super) fn updater_tab(b: &Builder) -> RawDiv {
          BtnSize::Medium,
          action,
       ),
-      channel_row(b),
    ];
    #[cfg(any(windows, target_os = "linux"))]
    {
@@ -239,6 +238,7 @@ pub(super) fn updater_tab(b: &Builder) -> RawDiv {
 /// started with until then, so a switch shows a restart. A switch to
 /// prerelease waits for the Discord build prerelease needs
 /// (`channel_gate`), and the switch stays off meanwhile.
+#[expect(dead_code, reason = "the fork has one channel")]
 fn channel_row(b: &Builder) -> RawDiv {
    use crate::channel_gate::Gate;
 

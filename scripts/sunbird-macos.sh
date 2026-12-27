@@ -4,10 +4,10 @@
 # loader inserted. Discord's own app stays untouched, so its updates never undo
 # Sunbird, and the copy is rebuilt whenever Discord changes.
 #
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- "/path/to/Discord Development.app"
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- --uninstall
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-macos.sh | sh
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-macos.sh | sh -s -- "/path/to/Discord Development.app"
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-macos.sh | sh -s -- --uninstall
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-macos.sh | sh -s -- --channel prerelease
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # Sunbird.app where it is and keeps the loader it has.
@@ -27,7 +27,7 @@
 # groups) can't come along, so the copy may ask you to log in once.
 set -eu
 
-site=${SUNBIRD_SITE:-https://assets.sunbird.tools}
+site=${SUNBIRD_SITE:-https://github.com/Lumince/sunbird/releases/latest/download}
 home="$HOME/Library/Application Support/Sunbird"
 launcher_only=
 channel=${SUNBIRD_CHANNEL:-}
@@ -128,7 +128,7 @@ is_phoenix() {
    return 1
 }
 
-script="curl -fsSL $site/plugins/sunbird-macos.sh | sh -s --"
+script="curl -fsSL $site/sunbird-macos.sh | sh -s --"
 discord=${1:-}
 if [ -n "$discord" ] && ! is_phoenix "$discord"; then
    echo "$discord is not Discord Phoenix. Pass the path of Discord Phoenix's app:" >&2
@@ -365,7 +365,6 @@ esac
 # Empty for Sunbird's mark, so copies from before the setting need no rebuild.
 icon_stamp=\$icon\${icns:+ \${icns##*/}}
 base=\$site
-[ "\$channel" = prerelease ] && base=\$site/prerelease
 # Prerelease loaders carry -pre. in their version, so a loader from the other
 # channel is replaced even with updates off.
 case \$(cat "\$home/version" 2>/dev/null) in
@@ -386,7 +385,7 @@ if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${SUNBIRD_SELF_UPDATED:
    [ -w "\$app/Contents" ] && [ -w "\$app/Contents/MacOS" ] &&
    [ "\$crc" != "\$(cat "\$home/installer.crc" 2>/dev/null)" ]; then
    tmp=\$(mktemp "\$home/installer.XXXXXX")
-   if fetch --max-time 30 -o "\$tmp" "\$base/plugins/sunbird-macos.sh" &&
+   if fetch --max-time 30 -o "\$tmp" "\$base/sunbird-macos.sh" &&
       [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
       SUNBIRD_SITE=\$site SUNBIRD_APP=\$app sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
       rm -f "\$tmp"
@@ -410,7 +409,7 @@ if newer_copy; then
    build=\$(bundle_build "\$copy")
 fi
 case \$build in *[!0-9.]* | .* | *.) build= ;; esac
-from=\$base/plugins/libphoenix-macos-\$arch.dylib
+from=\$base/libphoenix-macos-\$arch.dylib
 want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\"libphoenix-macos-\$arch.dylib\": *\([0-9]*\).*/\1/p")
 old=
 [ -n "\$build" ] && [ -n "\$version" ] && old=\$(mapped "\$build" "macos-\$arch")

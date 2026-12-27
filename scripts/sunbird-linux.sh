@@ -3,11 +3,11 @@
 # loader into Discord, and a desktop entry for it. Discord's own files stay
 # untouched apart from its desktop entry, so its updates never undo Sunbird.
 #
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- /path/to/Discord.AppImage
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --no-runtime
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --uninstall
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-linux.sh | sh
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-linux.sh | sh -s -- /path/to/Discord.AppImage
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-linux.sh | sh -s -- --no-runtime
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-linux.sh | sh -s -- --uninstall
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/sunbird-linux.sh | sh -s -- --channel prerelease
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # the launcher and the desktop entries and keeps the loader it has.
@@ -20,7 +20,7 @@
 # SUNBIRD_SITE points it at a local server for testing.
 set -eu
 
-site=${SUNBIRD_SITE:-https://assets.sunbird.tools}
+site=${SUNBIRD_SITE:-https://github.com/Lumince/sunbird/releases/latest/download}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 home=$data/sunbird
 terminal_entry=$HOME/.local/bin/sunbird
@@ -91,7 +91,7 @@ case $home in
       ;;
 esac
 
-script="curl -fsSL $site/plugins/sunbird-linux.sh | sh -s --"
+script="curl -fsSL $site/sunbird-linux.sh | sh -s --"
 discord=${1:-}
 if [ -n "$discord" ] && [ ! -f "$discord" ]; then
    echo "No file at $discord. Pass the path of Discord Phoenix's AppImage:" >&2
@@ -298,7 +298,6 @@ case \${SUNBIRD_CHANNEL:-} in
 esac
 unset SUNBIRD_CHANNEL
 base=\$site
-[ "\$channel" = prerelease ] && base=\$site/prerelease
 # Prerelease loaders carry -pre. in their version, so a loader from the other
 # channel is replaced even with updates off.
 case \$(cat "\$home/version" 2>/dev/null) in
@@ -318,7 +317,7 @@ if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${SUNBIRD_SELF_UPDATED:
    ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null &&
    [ "\$crc" != "\$(cat "\$home/installer.crc" 2>/dev/null)" ]; then
    tmp=\$(mktemp "\$home/installer.XXXXXX")
-   if fetch --max-time 30 -o "\$tmp" "\$base/plugins/sunbird-linux.sh" &&
+   if fetch --max-time 30 -o "\$tmp" "\$base/sunbird-linux.sh" &&
       [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
       SUNBIRD_SITE=\$site sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
       rm -f "\$tmp"
@@ -363,7 +362,7 @@ fi
 case \$build in *[!0-9.]* | .* | *.) build= ;; esac
 # A build the newest loader no longer runs on gets the last one that did,
 # which the site keeps at its root for every channel.
-from=\$base/plugins/\$loader
+from=\$base/\$loader
 want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\"\$loader\": *\([0-9]*\).*/\1/p")
 old=
 [ -n "\$build" ] && [ -n "\$version" ] && old=\$(mapped "\$build" "\$platform")
@@ -385,7 +384,7 @@ esac
 # (runtime-desktop/src/discord_update.rs) is kept, since an older one asks
 # only once, and only a folder install-discord.sh made can be staged.
 # Offline the newest loader comes as before.
-if [ "\$from" = "\$base/plugins/\$loader" ] && [ -n "\$version" ] && [ -n "\$build" ] &&
+if [ "\$from" = "\$base/\$loader" ] && [ -n "\$version" ] && [ -n "\$build" ] &&
    [ "\$have" = "\$channel" ] && grep -qaF 'sunbird-fetches-discord;' "\$home/libphoenix.so" 2>/dev/null &&
    [ "\$root" != "\$discord" ] && [ -f "\$root/.install-discord" ] &&
    [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; then

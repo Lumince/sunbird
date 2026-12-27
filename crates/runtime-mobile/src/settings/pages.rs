@@ -447,7 +447,6 @@ pub fn updater_sections() -> Vec<Tree> {
       Some(Press::CheckUpdates),
       false,
    )]));
-   sections.extend(channel_section());
    sections
 }
 
@@ -540,6 +539,7 @@ fn sunbird_item() -> Option<Tree> {
 /// The Stable/Prerelease switch. Android installs the other channel's loader
 /// in-app; an iOS loader comes only with a new IPA from the site, which
 /// patches stable, so iOS stays there.
+#[expect(dead_code, reason = "the fork has one channel")]
 fn channel_section() -> Option<Tree> {
    use phoenix_runtime::update::{
       self,

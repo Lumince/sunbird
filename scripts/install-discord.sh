@@ -4,10 +4,9 @@
 # recommends (web/discord.json's `distros`) first, then the latest build on
 # each of Discord's channels. Running it again replaces the build it installed.
 #
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh -s -- [--update] [--no-sunbird] [dir]
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh -s -- --uninstall [dir]
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/install-discord.sh | sh
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/install-discord.sh | sh -s -- [--update] [--no-sunbird] [dir]
+#   curl -fsSL https://github.com/Lumince/sunbird/releases/latest/download/install-discord.sh | sh -s -- --uninstall [dir]
 #
 # --update skips the menu and installs the recommended build when it differs
 # from the installed one, leaving Sunbird as it is. --uninstall removes the
@@ -22,7 +21,7 @@
 set -eu
 
 main() {
-   site=${SUNBIRD_SITE:-https://assets.sunbird.tools}
+   site=${SUNBIRD_SITE:-https://github.com/Lumince/sunbird/releases/latest/download}
    sunbird=1
    update=
    uninstall=
@@ -115,7 +114,8 @@ main() {
    if [ -z "$channel" ]; then
       channel=$(sed -n 's/^ *channel *= *//p' "$conf/sunbird/launcher.conf" 2>/dev/null | tail -n 1 | tr -d ' \r')
    fi
-   [ "$channel" = prerelease ] || channel=stable
+   # The fork publishes one channel.
+   channel=stable
    # Each channel's build publishes the pins its release is tested with.
    # Stable's archives from before that have none, so stable then takes main's.
    builds=$site/discord.json
@@ -190,7 +190,7 @@ main() {
       [ "$channel" = stable ] || base=$site/$channel
       tmp_script=$(mktemp) ||
          { echo "Couldn't download Sunbird's installer from $site" >&2; exit 1; }
-      if ! curl -fsSL -o "$tmp_script" "$base/plugins/sunbird-$os.sh"; then
+      if ! curl -fsSL -o "$tmp_script" "$base/sunbird-$os.sh"; then
          echo "Couldn't download Sunbird's installer from $site" >&2
          rm -f "$tmp_script"
          exit 1
@@ -494,7 +494,7 @@ $1"
          sunbird_sh --uninstall
       elif [ "$os" != windows ]; then
          echo "Sunbird was left as it is. To remove it too, run:"
-         echo "  curl -fsSL $site/plugins/sunbird-$os.sh | sh -s -- --uninstall"
+         echo "  curl -fsSL $site/sunbird-$os.sh | sh -s -- --uninstall"
       fi
       exit 0
    fi
@@ -530,7 +530,7 @@ $1"
    }
    trap cleanup EXIT
    pins=$(curl -fsSL "$builds" 2>/dev/null) || {
-      [ "$channel" = stable ] && builds=https://update.sunbird.tools/discord.json &&
+      [ "$channel" = stable ] && builds=https://raw.githubusercontent.com/Lumince/sunbird/lumince-clean/web/discord.json &&
          pins=$(curl -fsSL "$builds")
    } || pins=
    # Each pin nests the build it replaced, whose fields would otherwise win.

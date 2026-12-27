@@ -1000,7 +1000,7 @@ pub fn describe(state: &State) -> (String, Option<f32>) {
          (
             format!(
                "{summary} Sunbird updates Discord when it was installed with `curl -fsSL \
-                https://assets.sunbird.tools/plugins/install-discord.sh | sh`. An AppImage \
+                https://github.com/Lumince/sunbird/releases/latest/download/install-discord.sh | sh`. An AppImage \
                 can't be updated in place."
             )
             .trim_start()
