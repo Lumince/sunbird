@@ -9,8 +9,9 @@ Linux (scripts/build-linux.ps1) and arm64 phones (scripts/phone.ps1), bundles
 every
 plugin into plugins.zip, and puts it all in target\sunbird-release\files. With
 -Publish it uploads them to github.com/Lumince/sunbird with the GitHub CLI, as
-v and the version in Cargo.toml. Where that one is out already it becomes
-v0.8.8.1, then v0.8.8.2.
+v and the version in Cargo.toml. Where that release is out already its files
+are replaced, and installs still see the new build: they compare the date built
+into it, not the number. -Number starts another release.
 
 Everything runs on this PC.
 
@@ -19,6 +20,7 @@ Everything runs on this PC.
 .\scripts\release.ps1                     # build only, to look at the files
 .\scripts\release.ps1 -WindowsOnly -Publish   # leave out Linux and Android
 .\scripts\release.ps1 -SkipBuild          # use the last release build
+.\scripts\release.ps1 -Number 0.8.9 -Publish   # a release of its own
 #>
 [CmdletBinding()]
 param(
@@ -26,6 +28,8 @@ param(
    # Installs on Linux and Android then stay on the version they have.
    [switch]$WindowsOnly,
    [switch]$SkipBuild,
+   # The version in Cargo.toml by default.
+   [string]$Number,
    [string]$Notes
 )
 
@@ -34,7 +38,7 @@ $Repo = "Lumince/sunbird"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $meta = cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $RepoRoot "Cargo.toml") | ConvertFrom-Json
 $TargetDir = [IO.Path]::GetFullPath($meta.target_directory)
-$Number = ($meta.packages | Where-Object { $_.name -eq "phoenix-inject" }).version
+if (-not $Number) { $Number = ($meta.packages | Where-Object { $_.name -eq "phoenix-inject" }).version }
 $Work = Join-Path $TargetDir "sunbird-release"
 $Files = Join-Path $Work "files"
 $Plugins = Join-Path $Work "plugins"
@@ -55,10 +59,7 @@ if (-not (git -C $RepoRoot branch -r --contains $commit)) {
    throw "This commit isn't on GitHub yet. Push it first."
 }
 
-$taken = @(git -C $RepoRoot ls-remote --tags origin | ForEach-Object { ($_ -split "refs/tags/")[1] })
-if ($LASTEXITCODE) { throw "Reading the tags on GitHub failed." }
 $tag = "v$Number"
-for ($n = 1; $taken -contains $tag; $n++) { $tag = "v$Number.$n" }
 # The number is built into Sunbird, so it can show it.
 $Numbered = Join-Path $Work "number.txt"
 if ($SkipBuild) {
@@ -132,9 +133,27 @@ if (-not $Notes) {
 Write-Host ""
 Write-Host "Release $tag (build $version), $($all.Count) files: $Files"
 if ($Publish) {
-   # gh uploads to a draft and publishes it last, so installs never see half.
-   & $gh.Source release create $tag --repo $Repo --target $commit --title $tag --notes $Notes --latest @all
-   if ($LASTEXITCODE) { throw "Publishing failed. Delete the draft on GitHub, if one is left, then try again." }
+   $out = @(& $gh.Source release list --repo $Repo --limit 1000 --json tagName --jq ".[].tagName")
+   if ($LASTEXITCODE) { throw "Reading the releases on GitHub failed." }
+   if ($out -contains $tag) {
+      # version.json goes last. Until then the other files don't match the
+      # checksums in the old one, so an install keeps what it has.
+      $retry = "Run this again with -SkipBuild -Publish."
+      $list = Join-Path $Files "version.json"
+      $rest = @($all | Where-Object { $_ -ne $list })
+      & $gh.Source release upload $tag --repo $Repo --clobber @rest
+      if ($LASTEXITCODE) { throw "Uploading failed. $retry" }
+      & $gh.Source release upload $tag --repo $Repo --clobber $list
+      if ($LASTEXITCODE) { throw "Uploading version.json failed. $retry" }
+      git -C $RepoRoot push --force origin "${commit}:refs/tags/$tag"
+      if ($LASTEXITCODE) { throw "Moving the tag failed. $retry" }
+      & $gh.Source release edit $tag --repo $Repo --title $tag --notes $Notes --latest
+      if ($LASTEXITCODE) { throw "Updating the release's text failed. $retry" }
+   } else {
+      # gh uploads to a draft and publishes it last, so installs never see half.
+      & $gh.Source release create $tag --repo $Repo --target $commit --title $tag --notes $Notes --latest @all
+      if ($LASTEXITCODE) { throw "Publishing failed. Delete the draft on GitHub, if one is left, then try again." }
+   }
    Write-Host "Published $tag. Installs pick it up the next time they check."
 } else {
    Write-Host "Nothing was uploaded. To publish it: .\scripts\release.ps1 -SkipBuild -Publish"

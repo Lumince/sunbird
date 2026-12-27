@@ -982,7 +982,7 @@ pub fn kept_loader() -> Option<DiscordLoader> {
 }
 
 /// Loader `version` as people know it: its release's number where the last
-/// check gave one.
+/// check gave one, with the build where that is this build's number too.
 #[must_use]
 pub fn shown(version: &str) -> String {
    LATEST
@@ -990,16 +990,21 @@ pub fn shown(version: &str) -> String {
       .unwrap_or_else(PoisonError::into_inner)
       .as_ref()
       .filter(|(loader, _)| loader == version)
-      .map_or_else(|| version.to_owned(), |(_, release)| release.clone())
+      .map_or_else(
+         || version.to_owned(),
+         |(_, release)| {
+            if release == RELEASE {
+               format!("{release} (build {version})")
+            } else {
+               release.clone()
+            }
+         },
+      )
 }
 
-/// The latest release's number, once a check read one.
-fn latest() -> Option<String> {
-   LATEST
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .as_ref()
-      .map(|(_, release)| release.clone())
+/// The latest release's loader version and number, once a check read them.
+fn latest() -> Option<(String, String)> {
+   LATEST.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// The desktop launchers' CRC-32s from the last check, empty before one.
@@ -1156,8 +1161,8 @@ pub fn check_now() {
                   )
                },
                |note| {
-                  let latest = latest().map_or_else(String::new, |release| {
-                     format!(" The latest release is {release}.")
+                  let latest = latest().map_or_else(String::new, |(loader, release)| {
+                     format!(" The latest release is {release} (build {loader}).")
                   });
                   (
                      format!("{note}. Plugins are up to date.{latest}"),
