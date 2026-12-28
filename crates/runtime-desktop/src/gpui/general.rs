@@ -35,7 +35,9 @@ use super::{
    register_action,
 };
 
-pub(super) const SERVER_INVITE: &str = "https://discord.gg/HuJbSbZctZ";
+/// Where this fork answers questions. Sunbird's own server can't help with a
+/// build it didn't make.
+pub(super) const HELP: &str = "https://github.com/Lumince/sunbird";
 
 pub(super) fn general_tab(b: &Builder, overview: RawDiv) -> RawDiv {
    let mut parts = vec![overview, section(b, "Developer", developer_rows(b))];
@@ -201,7 +203,7 @@ fn appearance_row(b: &Builder) -> RawDiv {
 }
 
 /// Sunbird's own update check and Discord's on Windows and Linux, then the
-/// server invite.
+/// link to this fork's GitHub page.
 pub(super) fn updater_tab(b: &Builder) -> RawDiv {
    let (desc, button, variant, action) = update_state();
    let mut rows = vec![
@@ -229,7 +231,7 @@ pub(super) fn updater_tab(b: &Builder) -> RawDiv {
    rows.extend(discord_info_row(b));
    sections(b, vec![
       section(b, "Updates", rows),
-      section(b, "Community", vec![server_row(b)]),
+      section(b, "Help", vec![help_row(b)]),
    ])
 }
 
@@ -658,15 +660,15 @@ fn discord_info_row(b: &Builder) -> Option<RawDiv> {
    (!line.is_empty()).then(|| b.text_block("Discord", &line))
 }
 
-fn server_row(b: &Builder) -> RawDiv {
+fn help_row(b: &Builder) -> RawDiv {
    b.action_row(
-      "sunbird-join-server",
-      "Sunbird Discord Server",
-      "Get help, report bugs, and follow new releases.",
-      "Join Server",
+      "sunbird-help",
+      "Need help?",
+      "This is an unofficial version of Sunbird. Get help and find new releases on this GitHub page.",
+      "Open GitHub",
       BtnVariant::Secondary,
       BtnSize::Medium,
-      Action::JoinServer,
+      Action::OpenHelp,
    )
 }
 

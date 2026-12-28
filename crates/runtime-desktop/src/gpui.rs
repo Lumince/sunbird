@@ -692,7 +692,7 @@ enum Action {
    /// Enable All or Disable All, with the names of the plugins listed.
    SetPlugins(Arc<[String]>, bool),
    OpenDevTools,
-   JoinServer,
+   OpenHelp,
    CheckUpdates,
    ApplyUpdates,
    RestartSunbird,
@@ -938,9 +938,9 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ReloadAll => phoenix_runtime::reload_all_soon(|| {}),
          Action::SetPlugins(names, on) => set_plugins(&names, on),
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
-         Action::JoinServer => {
-            if let Err(err) = phoenix_ui_desktop::open_url(general::SERVER_INVITE) {
-               log::warn!("sunbird: open invite: {err}");
+         Action::OpenHelp => {
+            if let Err(err) = phoenix_ui_desktop::open_url(general::HELP) {
+               log::warn!("sunbird: open help: {err}");
             }
          },
          Action::ChannelStep(ChannelStep::Download) => crate::channel_gate::download(),
