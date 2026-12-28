@@ -111,7 +111,7 @@ mod message;
 #[cfg(x86_desktop)] mod message_alerts;
 #[cfg(x86_desktop)] mod call_tiles;
 #[cfg(any(test, all(windows, x86_desktop)))] mod toasts;
-#[cfg(all(windows, x86_desktop))] mod nvenc;
+#[cfg(any(test, all(windows, x86_desktop)))] mod nvenc;
 #[cfg(x86_desktop)] mod message_fade;
 #[cfg(x86_desktop)] mod reaction_avatars;
 #[cfg(x86_desktop)] mod message_toolbar;

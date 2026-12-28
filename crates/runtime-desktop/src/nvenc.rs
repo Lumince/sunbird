@@ -4,9 +4,11 @@
 //! Discord picks the slowest preset it thinks the card keeps up with and
 //! encodes each frame twice, which its estimate leaves out. On a card with one
 //! encoder that is too much for 1440p at 60 fps. Its media engine takes a
-//! preset of ours in place of its guess, in the options it is started with.
-//! That is as Discord starts, before plugins load, so the choice last held is
+//! preset of ours in place of its guess, in the options it is started with,
+//! which Discord leaves out unless its servers send some. That is as Discord starts, before plugins load, so the choice last held is
 //! kept in a file for the next start, as [`crate::encoders`] does.
+
+#![cfg_attr(not(windows), allow(dead_code, unused_imports, reason = "tests build only the text"))]
 
 use std::{
    ffi::c_void,
@@ -28,10 +30,12 @@ use std::{
 use phoenix_hook::image::Image;
 use phoenix_runtime::NvencEffort;
 use phoenix_sigs::locate::nvenc_options::{
-   MULTI_PASS,
-   PIN_PRESET,
-   SIZE,
-   nvenc_options,
+   EncoderOptions,
+   FAILED,
+   NAME,
+   NONE,
+   WRITTEN,
+   encoder_options,
 };
 
 const PLUGIN: &str = "stream-encoder-filter";
@@ -39,31 +43,52 @@ const FILE: &str = "nvenc-effort";
 /// No effort held.
 const DISCORDS: u8 = 0;
 
-/// `serialize(out, &options, serializer) -> out`.
-type WriteFn = unsafe extern "C" fn(*mut u8, *const [u8; SIZE], *mut c_void) -> *mut u8;
+/// `field(out, &serializer, &options) -> out`.
+type FieldFn = unsafe extern "C" fn(*mut u64, *const *mut c_void, *const u32) -> *mut u64;
+/// `write(serializer, bytes, len) -> error`.
+type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> u64;
 
-static WRITE: OnceLock<WriteFn> = OnceLock::new();
+static FIELD: OnceLock<(FieldFn, WriteFn)> = OnceLock::new();
 static HELD: AtomicU8 = AtomicU8::new(DISCORDS);
 /// Whether a plugin held one since Discord started.
 static CLAIMED: AtomicBool = AtomicBool::new(false);
 static SAVED: OnceLock<PathBuf> = OnceLock::new();
 
-/// The preset and the second pass for `effort`.
-const fn options(effort: NvencEffort) -> (u8, u8) {
-   const QUARTER: u8 = 1;
-   const NEVER: u8 = 2;
+/// NVENC's preset number and the engine's name for the second pass.
+const fn options(effort: NvencEffort) -> (u8, &'static str) {
    match effort {
-      NvencEffort::Balanced => (4, QUARTER),
-      NvencEffort::Fast => (3, NEVER),
-      NvencEffort::Fastest => (1, NEVER),
+      NvencEffort::Balanced => (4, "quarter"),
+      NvencEffort::Fast => (3, "off"),
+      NvencEffort::Fastest => (1, "off"),
    }
 }
 
-const fn changed(mut from: [u8; SIZE], (preset, pass): (u8, u8)) -> [u8; SIZE] {
-   from[PIN_PRESET] = 1;
-   from[PIN_PRESET + 1] = preset;
-   from[MULTI_PASS] = pass;
-   from
+/// The options field with `effort`, as CBOR:
+/// `"encoder_options": {"all": {"nvenc": {"pinPreset": 4, "multiPass":
+/// "quarter"}}, "vendors": {}}`.
+fn field(effort: NvencEffort) -> Vec<u8> {
+   const TEXT: u8 = 0x60;
+   const MAP: u8 = 0xA0;
+   let (preset, pass) = options(effort);
+   let mut bytes = Vec::new();
+   // Every length and number here is below 24, which goes in the first byte.
+   let text = |bytes: &mut Vec<u8>, text: &str| {
+      bytes.push(TEXT | text.len() as u8);
+      bytes.extend_from_slice(text.as_bytes());
+   };
+   text(&mut bytes, NAME);
+   bytes.push(MAP | 2);
+   text(&mut bytes, "all");
+   bytes.push(MAP | 1);
+   text(&mut bytes, "nvenc");
+   bytes.push(MAP | 2);
+   text(&mut bytes, "pinPreset");
+   bytes.push(preset);
+   text(&mut bytes, "multiPass");
+   text(&mut bytes, pass);
+   text(&mut bytes, "vendors");
+   bytes.push(MAP);
+   bytes
 }
 
 const fn number(effort: NvencEffort) -> u8 {
@@ -79,23 +104,27 @@ fn held() -> Option<NvencEffort> {
 
 /// Finds the options, and takes the effort the last run held unless its plugin
 /// was turned off since or this start has plugins off.
+#[cfg(windows)]
 pub fn install(home: &Path, image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let path = SAVED.get_or_init(|| home.join(FILE));
-   let func = match crate::located::get("nvenc_options::nvenc_options", || nvenc_options(ix)) {
-      Ok(func) => func,
+   let found = match crate::located::get("nvenc_options::encoder_options", || encoder_options(ix)) {
+      Ok(found) => found,
       Err(err) => {
          log::warn!("NVIDIA encoder: {err}");
          return;
       },
    };
+   let EncoderOptions { field, write } = found;
    // SAFETY: runs before Discord's threads, and the detour has the function's
    // ABI.
    let Some(orig) = (unsafe {
-      crate::hook_sret::<WriteFn>(image, func, write as *const () as usize, "NVIDIA encoder")
+      crate::hook_sret::<FieldFn>(image, field, detour as *const () as usize, "NVIDIA encoder")
    }) else {
       return;
    };
-   let _ = WRITE.set(orig);
+   // SAFETY: the locator checked how the function takes its arguments.
+   let write = unsafe { std::mem::transmute::<usize, WriteFn>(write) };
+   let _ = FIELD.set((orig, write));
    if crate::safe_mode::pending(home) || !phoenix_runtime::wasm::opted_in(home, PLUGIN) {
       return;
    }
@@ -112,7 +141,7 @@ pub fn install(home: &Path, image: &Image<'static>, ix: &crate::located::LazyInd
 }
 
 pub fn ready() -> bool {
-   WRITE.get().is_some()
+   FIELD.get().is_some()
 }
 
 /// Takes `effort`, or Discord's own choice for none, from the media engine's
@@ -141,35 +170,47 @@ pub fn hold(effort: Option<NvencEffort>) {
    }
 }
 
-unsafe extern "C" fn write(
-   out: *mut u8,
-   from: *const [u8; SIZE],
-   serializer: *mut c_void,
-) -> *mut u8 {
-   let write = *WRITE.wait();
-   let Some(effort) = held().filter(|_| !from.is_null()) else {
+unsafe extern "C" fn detour(
+   out: *mut u64,
+   serializer: *const *mut c_void,
+   from: *const u32,
+) -> *mut u64 {
+   let &(original, write) = FIELD.wait();
+   // Options from Discord's servers win over ours.
+   // SAFETY: Discord's live options, which start with which kind they are.
+   let none = !from.is_null() && unsafe { from.read() } == NONE;
+   let Some(effort) = held().filter(|_| none && !out.is_null() && !serializer.is_null()) else {
       // SAFETY: forwards Discord's own arguments.
-      return unsafe { write(out, from, serializer) };
+      return unsafe { original(out, serializer, from) };
    };
-   // SAFETY: Discord's live options, which are this many bytes.
-   let ours = changed(unsafe { from.read() }, options(effort));
    log::info!("NVIDIA encoder: starting the media engine with {}", effort.name());
-   // SAFETY: as above, with a copy that outlives the call.
-   unsafe { write(out, &raw const ours, serializer) }
+   let bytes = field(effort);
+   // SAFETY: Discord's own serializer, which copies the bytes, and the return
+   // slot, filled as the original does.
+   unsafe {
+      let error = write(serializer.read(), bytes.as_ptr(), bytes.len());
+      out.write(if error == 0 { WRITTEN } else { FAILED });
+      out.add(1).write(error);
+   }
+   out
 }
 
 #[cfg(test)]
 mod tests {
    use super::{
       NvencEffort,
-      changed,
-      options,
+      field,
    };
 
    #[test]
-   fn only_the_preset_and_the_second_pass_change() {
-      let from = [1, 0, 2, 0, 9, 3, 0, 1];
-      assert_eq!(changed(from, options(NvencEffort::Balanced)), [1, 0, 2, 1, 4, 3, 1, 1]);
-      assert_eq!(changed(from, options(NvencEffort::Fast)), [1, 0, 2, 1, 3, 3, 2, 1]);
+   fn the_field_is_the_cbor_the_engine_reads() {
+      assert_eq!(
+         field(NvencEffort::Balanced),
+         b"\x6Fencoder_options\xA2\x63all\xA1\x65nvenc\xA2\x69pinPreset\x04\x69multiPass\x67quarter\x67vendors\xA0"
+      );
+      assert_eq!(
+         field(NvencEffort::Fastest),
+         b"\x6Fencoder_options\xA2\x63all\xA1\x65nvenc\xA2\x69pinPreset\x01\x69multiPass\x63off\x67vendors\xA0"
+      );
    }
 }

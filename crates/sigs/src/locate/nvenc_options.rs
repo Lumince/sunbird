@@ -1,9 +1,16 @@
-//! Locates what hands Discord's media engine its NVIDIA encoder options, for
+//! Locates what hands Discord's media engine its video encoder options, for
 //! the `nvenc-*` tweaks.
 //!
-//! `serialize(out, &options, serializer) -> out` writes the options' fields by
-//! name into the message that starts the engine. The options are a handful of
-//! bytes, so a caller can pass a changed copy.
+//! `field(out, &serializer, &options) -> out` writes the `encoder_options`
+//! field of the message that starts the engine, as CBOR: its name, then the
+//! options, or null for none. Discord has none unless its servers send some,
+//! and the engine then goes by its defaults, as it does for each field some
+//! options leave out.
+
+use serde::{
+   Deserialize,
+   Serialize,
+};
 
 use crate::{
    Found,
@@ -11,6 +18,7 @@ use crate::{
       Index,
       Isa,
       Op,
+      Value,
    },
    locate::abi::{
       Abi,
@@ -18,18 +26,25 @@ use crate::{
    },
 };
 
-/// A field only the NVIDIA options have.
-const FIELD: &[u8] = b"modernPresetsFromApi10vulkanInputRingmultiPassnoTemporalAq";
-/// `Option<u8>`, the preset to use whatever the load: whether there is one,
-/// then the number after NVENC's `P`.
-pub const PIN_PRESET: usize = 3;
-/// How the second pass is chosen: 0 by table, 1 at a quarter of the size, 2
-/// never.
-pub const MULTI_PASS: usize = 6;
-/// How big the options are.
-pub const SIZE: usize = 8;
+const FIELD: &[u8] = b"encoder_optionsprobe_optionsencoder_session";
+/// The field's name.
+pub const NAME: &str = "encoder_options";
+/// What `out` starts with when the field was written, and when it wasn't,
+/// with the error after it.
+pub const WRITTEN: u64 = u64::MAX - 1;
+pub const FAILED: u64 = u64::MAX;
+/// What `options` starts with when there are none.
+pub const NONE: u32 = 2;
 
-pub fn nvenc_options(ix: &Index<'_>) -> Found<usize> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncoderOptions {
+   pub field: usize,
+   /// `write(serializer, bytes, len) -> error`, null when it worked. It adds
+   /// the bytes as they are.
+   pub write: usize,
+}
+
+pub fn encoder_options(ix: &Index<'_>) -> Found<EncoderOptions> {
    if ix.isa == Isa::Aarch64 {
       return Err("arm64 not supported yet".to_owned());
    }
@@ -37,16 +52,41 @@ pub fn nvenc_options(ix: &Index<'_>) -> Found<usize> {
       .literal(FIELD)
       .filter(|func| {
          let steps = func.steps();
-         let field = |at: usize| {
+         let stores = |value: u64| {
             steps.iter().any(|step| {
-               matches!(step.op, Op::Offset { offset, .. }
-                  if usize::try_from(offset) == Ok(at))
+               matches!(step.op, Op::Store { value: Value::Imm(imm), offset: 0, size: 8, .. }
+                  if imm == value)
             })
          };
-         field(PIN_PRESET) && field(MULTI_PASS) && field(SIZE - 1)
+         stores(WRITTEN)
+            && stores(FAILED)
+            && steps.iter().any(|step| {
+               matches!(step.op, Op::CmpMem { offset: 0, size: 4, value, .. }
+                  if i64::try_from(value) == Ok(i64::from(NONE)))
+            })
       })
-      .one("NVIDIA encoder options")?
-      .start;
-   Abi::sret(&[Arg::Ptr, Arg::Ptr]).check(ix, "NVIDIA encoder options", func)?;
-   Ok(func)
+      .one("encoder options field")?;
+   Abi::sret(&[Arg::Ptr, Arg::Ptr]).check(ix, "encoder options field", func.start)?;
+   // The name's text is loaded for the call that writes it.
+   let steps = func.steps();
+   let named = ix.text(FIELD);
+   let at = steps
+      .iter()
+      .position(|step| matches!(step.op, Op::Addr { target, .. } if named.contains(&target)))
+      .ok_or("the encoder options field's name isn't loaded")?;
+   let write = steps[at..]
+      .iter()
+      .take(6)
+      .find_map(|step| {
+         match step.op {
+            Op::Call(target) => Some(target),
+            _ => None,
+         }
+      })
+      .ok_or("nothing writes the encoder options field's name")?;
+   Abi::plain(&[Arg::Ptr, Arg::Ptr, Arg::Scalar]).check(ix, "encoder options text", write)?;
+   Ok(EncoderOptions {
+      field: func.start,
+      write,
+   })
 }

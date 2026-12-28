@@ -1643,7 +1643,7 @@ pub const LOCATORS: &[Locator] = &[
          if ix.isa == crate::index::Isa::Aarch64 || !toast::windows(ix) {
             Ok("x86-64 Windows only".to_owned())
          } else {
-            nvenc_options::nvenc_options(ix).map(|func| format!("{func:#x}"))
+            nvenc_options::encoder_options(ix).map(|found| format!("{found:x?}"))
          }
       },
    },
