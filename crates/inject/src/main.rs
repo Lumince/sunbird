@@ -819,7 +819,7 @@ mod windows {
                let supported = pins
                   .as_deref()
                   .and_then(|pins| crate::loaders::pinned(pins, PLATFORM));
-               let Some(picked) = pick(&found, &default_app(local), supported) else {
+               let Some(picked) = pick(&found, local, supported) else {
                   return Ok(None);
                };
                picked
@@ -988,8 +988,11 @@ mod windows {
    /// Asks which of several Discord installs to start, by index. `None` when
    /// the user cancels. Without the task dialog it takes `default`, the
    /// official installer's, when found, else the first, and says so. The
-   /// install of `supported`, the channel's pinned build, is marked.
-   fn pick(apps: &[PathBuf], default: &Path, supported: Option<&str>) -> Option<usize> {
+   /// install of `supported`, the channel's pinned build, is marked, and so is
+   /// each one whose data folder already holds Sunbird's plugins, since another
+   /// folder starts without them.
+   fn pick(apps: &[PathBuf], local: &Path, supported: Option<&str>) -> Option<usize> {
+      let default = default_app(local);
       let labels: Vec<String> = apps
          .iter()
          .map(|app| {
@@ -1001,7 +1004,15 @@ mod windows {
             } else {
                ""
             };
-            format!("Discord {version}{note}\n{}", app.display())
+            let plugins = crate::discord::data_dir(local, app)
+               .join("sunbird")
+               .join("plugins.json");
+            let yours = if plugins.is_file() {
+               ", has your plugins"
+            } else {
+               ""
+            };
+            format!("Discord {version}{note}{yours}\n{}", app.display())
          })
          .collect();
       let picked = command_links(
@@ -1014,7 +1025,7 @@ mod windows {
          Choice::Picked(index) => Some(index),
          Choice::Declined => None,
          Choice::NoDialog => {
-            let index = apps.iter().position(|app| app == default).unwrap_or(0);
+            let index = apps.iter().position(|app| *app == default).unwrap_or(0);
             inform(&format!(
                "Sunbird found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
                 Sunbird installer with --discord <folder> to start another.",
@@ -1049,8 +1060,9 @@ mod windows {
          .collect();
       let (title, instruction, content) = (wide("Sunbird"), wide(instruction), wide(content));
       let config = TaskConfig {
-         // `TDF_ALLOW_DIALOG_CANCELLATION | TDF_USE_COMMAND_LINKS`.
-         flags: 0x18,
+         // `TDF_ALLOW_DIALOG_CANCELLATION | TDF_USE_COMMAND_LINKS |
+         // TDF_SIZE_TO_CONTENT`, the last so a long folder isn't cut off.
+         flags: 0x0100_0018,
          // `TDCBF_CANCEL_BUTTON`.
          common_buttons: 0x8,
          button_count: buttons.len().try_into().unwrap_or(0),

@@ -100,7 +100,18 @@ if (-not $WindowsOnly) {
       [IO.File]::WriteAllText((Join-Path $Files $name), $text, (New-Object Text.UTF8Encoding $false))
    }
 }
-Copy-Item (Join-Path $RepoRoot "web\discord.json") $Files
+# Discord's manifests list no size, so a pin without one gets it here from
+# Discord's server. Sunbird checks each download against it.
+$pins = [IO.File]::ReadAllText((Join-Path $RepoRoot "web\discord.json"))
+foreach ($distro in ($pins | ConvertFrom-Json).distros.PSObject.Properties.Value) {
+   if ($distro.size) { continue }
+   $head = Invoke-WebRequest -Uri $distro.url -Method Head -UseBasicParsing
+   $size = [long]($head.Headers["Content-Length"] | Select-Object -First 1)
+   if ($size -le 0) { throw "Discord's server gave no size for $($distro.url)." }
+   $hash = '"sha256": "' + $distro.sha256 + '"'
+   $pins = $pins.Replace($hash, "$hash,`n      ""size"": $size")
+}
+[IO.File]::WriteAllText((Join-Path $Files "discord.json"), $pins, (New-Object Text.UTF8Encoding $false))
 
 # pack-partner.ps1 left $env:ESBUILD set.
 node (Join-Path $RepoRoot "web\tools\bundle-plugins.ts") --release ($Files -replace '\\', '/')
