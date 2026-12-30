@@ -334,6 +334,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hide-device-menus"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "hide-media"
 version = "0.1.0"
 dependencies = [
