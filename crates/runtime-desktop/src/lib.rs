@@ -5,6 +5,8 @@
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 
 mod accessories;
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+mod animated_images;
 mod app_icon;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod autoscroll;
@@ -623,6 +625,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("completions", || completions::install(&image, &ix));
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    feature("embed_script", || embed_script::install(&image, &ix));
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   feature("animated_images", || animated_images::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
    feature("user_settings", || user_settings::install(&ix));
@@ -1544,6 +1548,7 @@ impl Platform for Desktop {
          Tweak::NoF1 => Hold::NoF1,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::AnimateImages => Hold::AnimateImages,
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)
