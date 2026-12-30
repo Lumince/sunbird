@@ -14,6 +14,7 @@ use sunbird::plugin::{
       intercept,
    },
    host::{
+      current_user,
       defer,
       sleep,
    },
@@ -28,8 +29,8 @@ use sunbird_sdk::SendOp;
 
 /// The account's setting that holds the status.
 const STATUS: &str = "status.status";
-/// Where the status to go back to is kept, for a Discord that closes during a
-/// game.
+/// Where the status to go back to is kept, with the one the game set and the
+/// account it is for, for a Discord that closes during a game.
 const BEFORE: &str = "before";
 /// Discord's activity type for a game.
 const PLAYING: i64 = 0;
@@ -39,6 +40,9 @@ const CHANGED: u32 = 0;
 const LEFT_OVER: u32 = 1;
 /// How long a game gets to be found after Discord starts.
 const FIND_GAMES_MS: u32 = 60_000;
+/// How often a change Discord refused is tried again, and how long after.
+const RETRIES: u32 = 3;
+const RETRY_MS: u32 = 5_000;
 
 /// The status a game sets.
 #[derive(Clone, Copy, Default, PartialEq, Eq, sunbird_sdk::Choice)]
@@ -101,6 +105,8 @@ struct State {
    status:  Option<String>,
    /// A change is being made, so another waits for it.
    busy:    bool,
+   /// The last change couldn't be made, so the next update tries it again.
+   pending: bool,
 }
 
 thread_local! {
@@ -134,54 +140,112 @@ fn read(d: &str, ignored: &str) -> Option<(bool, Option<String>)> {
    Some((playing, status.filter(|_| !found_idle)))
 }
 
-fn saved() -> Option<String> {
-   storage::get(BEFORE).and_then(|json| Value::parse(&json)?.text())
+/// What a game that started leaves for when it closes.
+struct Saved {
+   before:  String,
+   /// The status the game set.
+   set:     String,
+   account: Option<u64>,
 }
 
-/// The status to set and the one to remember for later, if any, from whether
-/// a game runs, the status now, the one saved when the game started and what
-/// the settings say.
-fn next<'a>(
-   playing: bool,
-   now: &str,
-   before: Option<&'a str>,
-   options: &Options,
-) -> (Option<&'a str>, bool) {
-   let wanted = options.status.name();
-   match (playing, before) {
-      (true, None) if now == wanted || (now == "invisible" && options.keep_invisible) => {
-         (None, false)
-      },
-      (true, None) => (Some(wanted), true),
-      // Whoever changed it during the game keeps what they picked.
-      (false, Some(before)) if now == wanted => (Some(before), false),
-      _ => (None, false),
+impl Saved {
+   fn load() -> Option<Self> {
+      let saved = Value::parse(&storage::get(BEFORE)?)?;
+      let text = |key| saved.get(key).and_then(|value| value.text());
+      Some(Self {
+         before:  text("before")?,
+         set:     text("set")?,
+         account: saved
+            .get("account")
+            .and_then(|id| id.unsigned())
+            .filter(|&id| id != 0),
+      })
    }
+
+   fn store(&self) -> Result<(), String> {
+      let Self {
+         before,
+         set,
+         account,
+      } = self;
+      let account = account.unwrap_or_default();
+      storage::set(
+         BEFORE,
+         &format!(r#"{{"before":"{before}","set":"{set}","account":"{account}"}}"#),
+      )
+      .map_err(|_| "it can't be saved for later".to_owned())
+   }
+
+   /// Whether the account in front is the one the game changed.
+   fn is_ours(&self) -> bool {
+      self.account.is_none_or(|id| current_user() == Some(id))
+   }
+}
+
+/// How bringing the status in line went.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Synced {
+   Done,
+   /// The status isn't known yet, or another account is in front.
+   Later,
+}
+
+/// Sets the account's status, which is the latest until an update says another.
+async fn set(status: String) -> Result<(), String> {
+   set_account_text(STATUS.to_owned(), status.clone()).await?;
+   STATE.with_borrow_mut(|state| state.status = Some(status));
+   Ok(())
+}
+
+/// Sets the game's status and keeps the one before it.
+async fn start(now: Option<String>, options: &Options) -> Result<Synced, String> {
+   let Some(before) = now else {
+      return Ok(Synced::Later);
+   };
+   let wanted = options.status.name();
+   if before == wanted || (before == "invisible" && options.keep_invisible) {
+      return Ok(Synced::Done);
+   }
+   // Kept first, so a status that did change can always go back.
+   Saved {
+      before,
+      set: wanted.to_owned(),
+      account: current_user(),
+   }
+   .store()?;
+   if let Err(err) = set(wanted.to_owned()).await {
+      storage::delete(BEFORE);
+      return Err(err);
+   }
+   Ok(Synced::Done)
+}
+
+/// Goes back to the status before the game. Without `now`, the status is the
+/// one the game set.
+async fn go_back(saved: Saved, now: Option<String>) -> Result<Synced, String> {
+   if !saved.is_ours() {
+      return Ok(Synced::Later);
+   }
+   // Whoever changed it during the game keeps what they picked.
+   if now.is_none_or(|now| now == saved.set) {
+      set(saved.before).await?;
+   }
+   storage::delete(BEFORE);
+   Ok(Synced::Done)
 }
 
 /// Brings the status in line with whether a game runs.
-async fn sync(playing: bool, now: &str) -> Result<(), String> {
-   let before = saved();
-   if playing == before.is_some() {
-      return Ok(());
+async fn sync(playing: bool, now: Option<String>) -> Result<Synced, String> {
+   match (playing, Saved::load()) {
+      (true, None) => start(now, &Options::load()).await,
+      (false, Some(saved)) => go_back(saved, now).await,
+      _ => Ok(Synced::Done),
    }
-   let (change, remember) = next(playing, now, before.as_deref(), &Options::load());
-   if let Some(status) = change {
-      if remember {
-         // Kept first, so a status that did change can always go back.
-         storage::set(BEFORE, &format!("\"{now}\"")).map_err(|_| "it can't be saved for later")?;
-      }
-      if let Err(err) = set_account_text(STATUS.to_owned(), status.to_owned()).await {
-         if remember {
-            storage::delete(BEFORE);
-         }
-         return Err(err);
-      }
-   }
-   if !playing {
-      storage::delete(BEFORE);
-   }
-   Ok(())
+}
+
+/// What the last update said: whether a game runs, and the status.
+fn latest() -> (bool, Option<String>) {
+   STATE.with_borrow(|state| (state.playing == Some(true), state.status.clone()))
 }
 
 struct AutoDndWhilePlaying;
@@ -199,17 +263,42 @@ impl Plugin for AutoDndWhilePlaying {
       let hook = intercept(0, SendOp::PresenceUpdate.op())
          .map_err(|err| format!("presence updates can't be read: {err:?}"))?;
       STATE.with_borrow_mut(|state| state.hook = Some(hook));
-      if saved().is_some() {
+      if Saved::load().is_some() {
          defer(LEFT_OVER, 0);
       }
       Ok(())
+   }
+
+   async fn account_switched(_user: u64) {
+      let pending = STATE.with_borrow_mut(|state| {
+         // The status was another account's.
+         state.status = None;
+         state.pending
+      });
+      if pending {
+         defer(CHANGED, 0);
+      }
+   }
+
+   async fn stopping() {
+      let hook = STATE.with_borrow_mut(|state| state.hook.take());
+      drop(hook);
+      while STATE.with_borrow(|state| state.busy) {
+         sleep(10).await;
+      }
+      if let Some(saved) = Saved::load() {
+         let (_, now) = latest();
+         if let Err(err) = go_back(saved, now).await {
+            write(Level::Warn, &format!("status: {err}"));
+         }
+      }
    }
 
    fn gateway_send(_tag: u32, _op: u32, d: String) -> Verdict {
       if let Some((playing, status)) = read(&d, &Options::load().ignored) {
          let changed = STATE.with_borrow_mut(|state| {
             state.status = status.or_else(|| state.status.take());
-            state.playing.replace(playing) != Some(playing)
+            state.playing.replace(playing) != Some(playing) || state.pending
          });
          if changed {
             defer(CHANGED, 0);
@@ -229,20 +318,24 @@ impl Plugin for AutoDndWhilePlaying {
       if STATE.with_borrow_mut(|state| std::mem::replace(&mut state.busy, true)) {
          return;
       }
+      let mut tries = 0;
       loop {
-         let (playing, now) = STATE.with_borrow(|state| {
-            let now = state.status.clone();
-            (state.playing == Some(true), now)
-         });
-         // Without an update yet, the status is the one set before Discord closed.
-         let now = now.unwrap_or_else(|| Options::load().status.name().to_owned());
-         if let Err(err) = sync(playing, &now).await {
+         let (playing, now) = latest();
+         let synced = sync(playing, now).await;
+         if let Err(err) = &synced {
             write(Level::Warn, &format!("status: {err}"));
+            tries += 1;
+            // The hook goes when the plugin stops.
+            if tries <= RETRIES && STATE.with_borrow(|state| state.hook.is_some()) {
+               sleep(RETRY_MS).await;
+               continue;
+            }
          }
          // A game can start or close meanwhile.
          let settled = STATE.with_borrow_mut(|state| {
             let settled = (state.playing == Some(true)) == playing;
             state.busy = !settled;
+            state.pending = synced != Ok(Synced::Done);
             settled
          });
          if settled {
