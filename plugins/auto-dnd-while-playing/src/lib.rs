@@ -83,9 +83,9 @@ struct Options {
    keep_invisible: bool,
    #[setting(
       key = "ignored",
-      title = "Games that don't count",
-      description = "One per line, by the name others see. Add your Custom RPC here if you use \
-                     one. Case doesn't matter",
+      title = "Blacklist",
+      description = "Games that don't change your status. One per line, by the name others see. \
+                     Add your Custom RPC here if you use one. Case doesn't matter",
       default = "",
       multiline
    )]
