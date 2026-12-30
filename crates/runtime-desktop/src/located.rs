@@ -508,8 +508,9 @@ pub static FOLDER_TRANSITION: Locator<usize> =
    Locator::new("rail::folder_transition", |ix| rail::folder_transition(ix));
 pub static FOLDER_AREA: Locator<rail::FolderArea> =
    Locator::new("rail::folder_area", |ix| rail::folder_area(ix));
+// Discard misses cached when this ran after the server list entry was hooked.
 pub static RAIL_TOOLTIPS: Locator<Vec<rail::Tooltip>> =
-   Locator::new("rail::tooltips", |ix| rail::tooltips(ix));
+   Locator::new("rail::tooltips:v2", |ix| rail::tooltips(ix));
 pub static RAIL_BOXES: Locator<channel::RailBoxes> = Locator::new("channel::rail_boxes", |ix| {
    channel::rail_boxes(ix, &CHANNEL_SIDEBAR.get(ix)?)
 });
@@ -517,6 +518,9 @@ pub static PUBLISHED_COLUMN: Locator<channel::PublishedColumn> =
    Locator::new("channel::published_column", |ix| {
       channel::published_column(ix, &CHANNEL_SIDEBAR.get(ix)?)
    });
+pub static SERVER_MENU: Locator<channel::ServerMenu> = Locator::new("channel::server_menu", |ix| {
+   channel::server_menu(ix, &CHANNEL_SIDEBAR.get(ix)?, &PUBLISHED_COLUMN.get(ix)?)
+});
 pub static DISMISS_STACK: Locator<DismissStack> =
    Locator::new("dismiss_stack::dismiss_stack", |ix| {
       dismiss_stack::dismiss_stack(ix)
@@ -703,6 +707,7 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &RAIL_ITEM,
       &SERVER_HEADER,
       &RAIL_FOLDERS,
+      &RAIL_TOOLTIPS,
       &DISMISS_STACK,
       &CHANNEL_SIDEBAR,
       &STREAM_QUALITY,

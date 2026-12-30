@@ -25,7 +25,6 @@ use phoenix_runtime::{
    HeldKeys,
    ImageLens,
    Look,
-   MenuSide,
    MenuTarget,
    MountSlot,
    PageEvent,
@@ -67,8 +66,10 @@ use crate::{
    recorder::{
       ACCOUNT,
       Host,
+      Placement,
       RECORDER,
       Recorder,
+      on_network,
    },
    session::{
       Paths,
@@ -1154,6 +1155,8 @@ impl Posted {
 
 #[derive(Serialize)]
 struct Embed {
+   #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+   kind:  Option<&'static str>,
    url:   String,
    #[serde(skip_serializing_if = "Option::is_none")]
    title: Option<String>,
@@ -1402,7 +1405,19 @@ impl Message {
    #[must_use]
    pub fn embed(mut self) -> Self {
       self.embeds.push(Embed {
+         kind:  None,
          url:   "https://example.com/".to_owned(),
+         title: None,
+      });
+      self
+   }
+
+   /// With a media preview such as an `image` or `gifv`.
+   #[must_use]
+   pub fn media_embed(mut self, kind: &'static str, url: &str) -> Self {
+      self.embeds.push(Embed {
+         kind:  Some(kind),
+         url:   url.to_owned(),
          title: None,
       });
       self
@@ -1430,6 +1445,7 @@ impl Message {
    #[must_use]
    pub fn video(mut self, url: &str, title: &str) -> Self {
       self.embeds.push(Embed {
+         kind:  None,
          url:   url.to_owned(),
          title: Some(title.to_owned()),
       });
@@ -1568,8 +1584,19 @@ impl App {
    /// first, none on a phone.
    #[must_use]
    pub fn message_buttons(&self) -> Vec<Action<'_>> {
+      self.buttons_in(MenuTarget::MessageToolbar)
+   }
+
+   /// The buttons the plugin has in the box a message is edited in, oldest
+   /// first, none on a phone.
+   #[must_use]
+   pub fn edit_buttons(&self) -> Vec<Action<'_>> {
+      self.buttons_in(MenuTarget::EditBox)
+   }
+
+   fn buttons_in(&self, target: MenuTarget) -> Vec<Action<'_>> {
       RECORDER
-         .actions(MenuTarget::MessageToolbar)
+         .actions(target)
          .into_iter()
          .map(|(id, label)| {
             Action {
@@ -1770,6 +1797,12 @@ impl App {
       }
    }
 
+   /// Whether a plugin has a button mounted in `slot`.
+   #[must_use]
+   pub fn has_button(&self, slot: MountSlot) -> bool {
+      RECORDER.button(slot).is_some()
+   }
+
    /// A new server the account is in, with no channels.
    #[must_use]
    pub fn server(&self) -> Server {
@@ -1902,7 +1935,9 @@ impl App {
       };
       let sent = serde_json::to_vec(answer).expect("the answer is JSON");
       let got = match discord::watch_response("GET", &url) {
-         Some(watched) => discord::run_response_hooks(watched, 200, sent).1,
+         Some(watched) => {
+            on_network(|| discord::hook_response(watched, 200, sent)).wait().1
+         },
          None => sent,
       };
       self.settle();
@@ -2143,6 +2178,12 @@ impl App {
       let mut tweaks = RECORDER.tweaks();
       tweaks.sort_by_key(|tweak| format!("{tweak:?}"));
       tweaks
+   }
+
+   /// Has the client refuse `tweak` from here on, as a build does whose hook
+   /// was not found.
+   pub fn lack(&self, tweak: Tweak) {
+      RECORDER.lack(tweak);
    }
 
    /// The active replacement for a bundled desktop sound.
@@ -3154,6 +3195,12 @@ impl Server {
       Role(RECORDER.discord(|discord| discord.add_role(self.0, position, color)))
    }
 
+   /// A post in a new forum in it.
+   #[must_use]
+   pub fn forum_post(self) -> Channel {
+      Channel(RECORDER.discord(|discord| discord.add_forum_post(self.0)))
+   }
+
    /// `user` as a member of it, joining them first.
    pub fn member(self, user: User) -> Member {
       RECORDER.discord(|discord| discord.join(self.0, user.0));
@@ -3348,16 +3395,6 @@ pub struct Page<'app> {
 }
 
 impl Page<'_> {
-   /// Closes it as its X, Esc or a click outside does.
-   ///
-   /// # Panics
-   ///
-   /// When the plugin is still running ten seconds later.
-   pub fn dismiss(&self) {
-      phoenix_runtime::wasm_page_event(self.id, PageEvent::Dismissed);
-      self.app.settle();
-   }
-
    /// Simulates a native replacement without a dismissal callback.
    pub fn displace(&self) {
       RECORDER.displace_page(self.id);
@@ -3442,6 +3479,17 @@ impl Page<'_> {
          rest.extend(node.children.iter().rev());
       }
       found
+   }
+
+   /// Closes it as its X, Esc or a click outside does.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn dismiss(&self) {
+      RECORDER.dismiss_page(self.id);
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Dismissed);
+      self.app.settle();
    }
 
    fn buttons_with_keys(&self) -> Vec<(u32, &str)> {
@@ -3738,10 +3786,11 @@ impl Action<'_> {
       &self.label
    }
 
-   /// The side of Discord's own row this one asked to be on.
+   /// Where the plugin put this row, none where it stays at the end of the
+   /// menu.
    #[must_use]
-   pub fn place(&self) -> Option<(MenuSide, String)> {
-      RECORDER.place(self.id)
+   pub fn place(&self) -> Option<Placement> {
+      RECORDER.action_place(self.id)
    }
 
    /// Whether the row shows in the menu of `message`.
@@ -3824,8 +3873,8 @@ impl UserAction<'_> {
 
    /// The side of Discord's own row this one asked to be on.
    #[must_use]
-   pub fn place(&self) -> Option<(MenuSide, String)> {
-      RECORDER.place(self.id)
+   pub fn place(&self) -> Option<Placement> {
+      RECORDER.action_place(self.id)
    }
 
    /// Whether the row shows in the menu on `user`.
@@ -3898,6 +3947,12 @@ impl ServerAction<'_> {
       phoenix_runtime::wasm_menu_press(self.id, None, MenuTarget::Guild, server.0);
       self.app.settle();
    }
+
+   /// Presses submenu `row` in this action's menu on `server` and waits.
+   pub fn press_row(&self, row: u32, server: Server) {
+      phoenix_runtime::wasm_menu_press(self.id, Some(row), MenuTarget::Guild, server.0);
+      self.app.settle();
+   }
 }
 
 /// A row a plugin added to the menu on a channel.
@@ -3915,8 +3970,8 @@ impl ChannelAction<'_> {
 
    /// The side of Discord's own row this one asked to be on.
    #[must_use]
-   pub fn place(&self) -> Option<(MenuSide, String)> {
-      RECORDER.place(self.id)
+   pub fn place(&self) -> Option<Placement> {
+      RECORDER.action_place(self.id)
    }
 
    /// Whether the row shows in the menu on `channel`.

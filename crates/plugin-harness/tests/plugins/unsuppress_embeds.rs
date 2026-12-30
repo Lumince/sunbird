@@ -3,6 +3,7 @@ use plugin_harness::{
    Api,
    Host,
    Message,
+   Placement,
    scenario,
 };
 
@@ -16,7 +17,10 @@ const fn edit(suppressed: bool) -> Api {
 
 scenario!(sits_by_discords_own_rows, |app| {
    let place = (!matches!(app.host(), Host::Android | Host::Ios))
-      .then(|| (MenuSide::Before, "delete".to_owned()));
+      .then(|| Placement {
+         side: MenuSide::Before,
+         row:  "delete".to_owned(),
+      });
    assert_eq!(app.action().place(), place);
 });
 

@@ -266,6 +266,8 @@ pub enum Tweak {
    StayAfterForward,
    /// Discord's own Delete on a message deletes it without asking.
    NoDeleteConfirm,
+   /// A new reply starts with its ping off.
+   RepliesWithoutPing,
    /// Stops F1 from opening Discord's help page.
    NoF1,
    /// Pressing a mention of a user Discord has not loaded fetches their profile.
@@ -292,8 +294,6 @@ pub enum Tweak {
    /// The tiles of a call move between its grid and one large tile at once.
    /// x86-64 Windows and Linux only.
    NoAnimationCallTiles,
-   /// Replies start with their ping off, and the reply bar turns it on.
-   ReplyPingOff,
    /// The typing indicator's dots stay still. x86-64 Windows and Linux only.
    NoAnimationTypingDots,
    /// Use a member or role's color in an otherwise plain label.
@@ -572,6 +572,7 @@ impl FromStr for Tweak {
          "expand-profile-roles" => Self::ExpandProfileRoles,
          "stay-after-forward" => Self::StayAfterForward,
          "no-delete-confirm" => Self::NoDeleteConfirm,
+         "replies-without-ping" => Self::RepliesWithoutPing,
          "no-f1" => Self::NoF1,
          "open-unloaded-users" => Self::OpenUnloadedUsers,
          "super-reactions" => Self::SuperReactions,
@@ -600,7 +601,8 @@ impl FromStr for Tweak {
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
          "no-animation-call-tiles" => Self::NoAnimationCallTiles,
-         "reply-ping-off" => Self::ReplyPingOff,
+         // Its name in this fork before Sunbird had it.
+         "reply-ping-off" => Self::RepliesWithoutPing,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
          "no-unblock-to-jump" => Self::NoUnblockToJump,
          "nvenc-balanced" => Self::Nvenc(NvencEffort::Balanced),
@@ -1343,6 +1345,8 @@ pub enum MenuTarget {
    Guild,
    /// The toolbar over a hovered message, where a row is a button.
    MessageToolbar,
+   /// The box a message is edited in, where a row is a button.
+   EditBox,
    /// A server folder in the server list.
    Folder,
    /// The menu where you set your status, on yourself.
@@ -2260,7 +2264,7 @@ pub trait Platform: Sync {
    }
 
    /// Asks for one file and reads it. Blocks until the user chooses or cancels.
-   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+   fn pick_attachment(&self) -> Result<Option<Attachment>, String> {
       Err("Files can't be picked on this device".to_owned())
    }
 
@@ -2282,6 +2286,26 @@ pub trait Platform: Sync {
 
    /// Native Save As dialog. Blocks until the user chooses a path or cancels.
    fn save_path(&self, _suggested: &str) -> Result<Option<PathBuf>, UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// One document the user agrees to give a phone plugin. Blocks.
+   fn pick_file(
+      &self,
+      _plugin: &str,
+      _active: &dyn Fn() -> bool,
+   ) -> Result<Option<crate::arguments::Attachment>, UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Asks before publishing a new file to Downloads. Blocks until the user answers.
+   fn save_download(
+      &self,
+      _plugin: &str,
+      _name: &str,
+      _bytes: &[u8],
+      _active: &dyn Fn() -> bool,
+   ) -> Result<Option<String>, UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }
 

@@ -3134,7 +3134,7 @@ impl Guest {
       match hold {
          settings::Hold::Tweak(name) => {
             let tweak = name.parse::<Tweak>().map_err(|()| ui::UiError::NotFoundInThisBuild)?;
-            if tweak == Tweak::NoDeleteConfirm
+            if matches!(tweak, Tweak::NoDeleteConfirm | Tweak::RepliesWithoutPing)
                && !self.plugin.permissions.allows(Permission::DiscordWrite)
             {
                return Err(ui::UiError::Refused);
@@ -4429,6 +4429,14 @@ impl ui::Host for Guest {
       action: ui::MessageAction,
    ) -> Result<Resource<crate::wasm::actions::Action>, ui::UiError> {
       self.add_message_button(tag, action)
+   }
+
+   fn add_edit_button(
+      &mut self,
+      tag: u32,
+      action: ui::MessageAction,
+   ) -> Result<Resource<crate::wasm::actions::Action>, ui::UiError> {
+      self.add_edit_button(tag, action)
    }
 
    fn add_menu_action(

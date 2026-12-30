@@ -740,6 +740,14 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "edit box emoji",
+      families: DESKTOP,
+      run:      |ix| {
+         on_profiles_target(ix, || composer::edit_emoji(ix).map(|at| format!("{at:#x}")))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "composer insertion",
       families: DESKTOP,
       run:      |ix| gpui::composer_input::locate(ix).map(|found| format!("{found:x?}")),
@@ -1074,6 +1082,21 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          on_role_colors_target(ix, || {
             role_colors::voice_name(ix).map(|found| format!("{found:x?}"))
+         })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "voice user view",
+      families: DESKTOP,
+      run:      |ix| {
+         on_profiles_target(ix, || {
+            role_colors::voice_view(ix).map(|found| {
+               found.map_or_else(
+                  || "drawn by the row".to_owned(),
+                  |found| format!("{found:x?}"),
+               )
+            })
          })
       },
    },
@@ -1978,15 +2001,27 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| {
          mana_theme::mana_theme(ix).and_then(|found| {
+            let raise_version = match found.raise_version {
+               Some(raise) => format!("{raise:#x}"),
+               // Unused on arm64 Linux and Windows.
+               None
+                  if matches!(ix.isa, crate::index::Isa::Aarch64)
+                     && ix.image.format != phoenix_hook::image::Format::MachO =>
+               {
+                  "none".to_owned()
+               },
+               None => return Err("no function raises the theme's version".to_owned()),
+            };
             Ok(format!(
-               "set_global {}, pool {:#x}, pool_set {}, sync {:#x}, drop {:#x}, size {:#x}, \
-                get_mut {:#x}, colors {:#x}, {:x?}, gradient {:x?}",
+               "set_global {}, pool {:#x}, pool_set {}, raise_version {}, sync {:#x}, drop {:#x}, \
+                size {:#x}, get_mut {:#x}, colors {:#x}, {:x?}, gradient {:x?}",
                hookable(ix, found.set_global)?,
                found.sync_pool,
                match found.pool_set {
                   Some(pool_set) => hookable(ix, pool_set)?,
                   None => "none".to_owned(),
                },
+               raise_version,
                found.sync_theme,
                found.drop_in_place,
                found.size,
@@ -2905,7 +2940,35 @@ pub const LOCATORS: &[Locator] = &[
             .map(|site| format!("{site:#x}"))
             .collect::<Vec<_>>()
             .join(", ");
-         Ok(format!("{}, edges {edges}", hookable(ix, found.func)?))
+         let padded = found
+            .padded
+            .map_or_else(|| Ok("none".to_owned()), |at| hookable(ix, at))?;
+         let inlined = found
+            .inlined
+            .iter()
+            .map(|site| format!("{site:#x}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+         Ok(format!(
+            "{}, padded {padded}, read {}, inlined [{inlined}], edges {edges}",
+            hookable(ix, found.func)?,
+            hookable(ix, found.read)?
+         ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "server name menu",
+      families: DESKTOP,
+      run:      |ix| {
+         let sidebar = channel::channel_sidebar(ix)?;
+         let column = channel::published_column(ix, &sidebar)?;
+         let found = channel::server_menu(ix, &sidebar, &column)?;
+         Ok(format!(
+            "{}, rail call {:#x}",
+            hookable(ix, found.func)?,
+            found.rail
+         ))
       },
    },
    #[cfg(desktop_locators)]
@@ -2982,6 +3045,18 @@ pub const LOCATORS: &[Locator] = &[
             found.on_click,
             found.cx_arg
          ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "DM toolbar appends",
+      families: DESKTOP,
+      run:      |ix| {
+         let toolbar = channel::channel_toolbar(ix)?;
+         Ok(match channel::dm_appends(ix, &toolbar)? {
+            Some([profile, group]) => format!("{profile:#x}, {group:#x}"),
+            None => "no separate DM buttons".to_owned(),
+         })
       },
    },
    #[cfg(desktop_locators)]

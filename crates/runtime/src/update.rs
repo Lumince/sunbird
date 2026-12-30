@@ -252,6 +252,9 @@ fn discord_builds_with(
 /// moves the loader over; desktop saves through its launcher config and
 /// switches on the next start.
 pub fn select_channel(channel: Channel) -> Result<(), String> {
+   if !loader_updates().in_app() {
+      return Err("this install cannot switch update channels in-app".to_owned());
+   }
    let state = crate::state().ok_or("the runtime has not started")?;
    let path = state.home.join(CONF);
    let text = match fs::read_to_string(&path) {

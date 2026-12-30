@@ -147,14 +147,7 @@ dependencies = [
 
 [[package]]
 name = "clear-urls"
-version = "0.4.1"
-dependencies = [
- "sunbird-sdk",
-]
-
-[[package]]
-name = "client-theme"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -498,6 +491,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jump-to-top"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "keyword-notify"
 version = "1.0.1"
 dependencies = [
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "no-reply-mention"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -984,6 +984,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-image-links"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "show-me-your-name"
 version = "0.2.0"
 dependencies = [
@@ -1124,14 +1131,14 @@ dependencies = [
 
 [[package]]
 name = "text-replace"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "sunbird-sdk",
 ]
 
 [[package]]
 name = "translate"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "sunbird-sdk",
 ]

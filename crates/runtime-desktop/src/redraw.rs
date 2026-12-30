@@ -75,7 +75,7 @@ impl Queue {
       if key == Target::VoiceMessage {
          self.registrations.retain(|&(target, _)| target != key);
       }
-      // Each render refreshes the view so old tooltips are evicted first.
+      // Server tooltips can fill the registry while a chat is still visible.
       if let Some(at) = self
          .registrations
          .iter()
@@ -355,6 +355,15 @@ pub fn with_app(task: Task) -> bool {
    let mut queue = queue();
    queue.tasks.push(task);
    mem::replace(&mut queue.wake_pending, true) || post(wake, &mut queue)
+}
+
+/// The live `&mut App`, for a detour that Discord's render on GPUI's UI
+/// thread called and did not hand one. None before [`observe_app`] saw it.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn rendering_app() -> Option<*mut c_void> {
+   let (layout, app) = (LAYOUT.get()?, APP.get()?);
+   (app.thread == std::thread::current().id())
+      .then(|| ptr::with_exposed_provenance_mut(app.cell + layout.app.app_ptr))
 }
 
 fn post(wake: &transport::Wake, queue: &mut Queue) -> bool {

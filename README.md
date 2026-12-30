@@ -53,6 +53,10 @@ curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- --un
 
 On mobile, remove the Sunbird app as you would any other app.
 
+## Desktop themes
+
+Open **Sunbird → Themes** to import a theme or choose **Custom Color**. Use the gear to pick a background color that adapts to light and dark mode. Only one theme can be active at a time. Switching to a file keeps your custom color for later.
+
 ## Plugins
 
 Plugins are how Sunbird changes Discord. Bundled plugins are Rust compiled to WebAssembly against `sunbird-sdk`, and custom plugins can also be JavaScript bundles that Sunbird runs in QuickJS with a typed `phoenix` object. A plugin can watch or change events as Discord handles them, add UI inside Discord, keep its own settings and data, and, only with permission, talk to Discord or the web.
@@ -78,15 +82,17 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`fix-images-quality`](plugins/fix-images-quality) | Loads photos in chat without the extra compression Discord gives them, so they look as sharp as the original at the size shown (Windows and Linux) |
 | [`fix-spotify-embeds`](plugins/fix-spotify-embeds) | Turns down the Spotify players in chat, which start very loud (Windows and Linux) |
 | [`gif-links`](plugins/gif-links) | Shows the GIFs you send without their address, as the picture alone or with a short name |
+| [`jump-to-top`](plugins/jump-to-top) | Adds a button to the channel header that jumps to the first message in a channel (desktop, off by default) |
 | [`keyword-notify`](https://github.com/sunbird-tools/plugins/tree/main/keyword-notify) | Notifies you when someone says one of your keywords or regexes in the servers you pick |
 | [`message-latency`](plugins/message-latency) | Marks messages that took long to send with a clock in their header |
 | [`message-logger`](https://github.com/sunbird-tools/plugins/tree/main/message-logger) | Keeps deleted messages and edit history |
-| [`no-reply-mention`](plugins/no-reply-mention) | Stops your replies from pinging the person you reply to |
+| [`no-reply-mention`](plugins/no-reply-mention) | Your replies start without pinging the person you reply to. The @ switch over the message box turns the ping on for one reply |
 | [`picture-in-picture`](plugins/picture-in-picture) | Keeps a video or sound from chat playing in a small floating player when you scroll past it or switch channels (Windows and Linux) |
 | [`preview-message`](plugins/preview-message) | Adds a button by the message box that shows how the message you are typing will look, as your other plugins would send it, without sending it |
 | [`quick-delete`](plugins/quick-delete) | Adds a message action that deletes your message without asking to confirm |
 | [`quick-reply`](plugins/quick-reply) | Replies with Ctrl+Up and Ctrl+Down (Command on macOS), and edits your messages with Shift held too (Desktop) |
 | [`send-timestamps`](plugins/send-timestamps) | Turns a time you send in backticks into a Discord timestamp |
+| [`show-image-links`](plugins/show-image-links) | Shows the original URLs below messages containing only embedded image or GIF links. Off by default |
 | [`silent-message-toggle`](plugins/silent-message-toggle) | Sends messages without notifying anyone, from a chat bar button, when they start with a prefix, or always |
 | [`silent-typing`](plugins/silent-typing) | Prevents Discord from sending typing indicators |
 | [`spoiler-mode`](plugins/spoiler-mode) | Adds a toggle to automatically spoiler everything you send |
@@ -113,6 +119,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`server-list-indicators`](plugins/server-list-indicators) | Shows online friend and server counts under Home in the desktop server list |
 | [`server-time-limit`](plugins/server-time-limit) | Sets daily time limits for servers, and blocks a server until midnight once its time is used up |
 | [`session-notifier`](plugins/session-notifier) | Notifies you when your account signs in on a new device |
+| [`server-time-limit`](plugins/server-time-limit) | Sets daily time limits for servers, and blocks a server until midnight once its time is used up |
 | [`shortcut-screenshare`](plugins/shortcut-screenshare) | Starts, stops and switches a screen share of a display, a camera or the window in front from global shortcuts (Windows x86-64) |
 | [`show-pronouns`](plugins/show-pronouns) | Shows people's pronouns next to their name in chat |
 | [`show-timeout-duration`](plugins/show-timeout-duration) | Shows remaining timeout duration beside usernames |
@@ -130,7 +137,6 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`better-folders`](plugins/better-folders) | Shows open folders in a sidebar, opens or closes them as you switch servers, and offers plain or custom folder icons (Desktop) |
 | [`better-youtube-embeds`](plugins/better-youtube-embeds) | Blocks ads in YouTube embeds on Android, Windows x64 and Linux x64. Also retries blocked embeds on those desktops. Off by default |
 | [`character-counter`](plugins/character-counter) | Always shows the message box's character count as used/limit (Desktop) |
-| [`client-theme`](plugins/client-theme) | Tints all of Discord with a color you pick (Desktop) |
 | [`collapse-channels`](plugins/collapse-channels) | Collapses the channel list to the server rail and brings it back, from a header button or a shortcut |
 | [`compact-notifications`](plugins/compact-notifications) | Makes Windows notifications as small as regular Discord's, without the extra name, reply box, Mark As Read and emoji buttons, each with its own switch (Windows, off by default) |
 | [`ctrl-enter-send`](plugins/ctrl-enter-send) | Enter starts a new line and Ctrl+Enter sends (Desktop) |
@@ -318,11 +324,12 @@ Declare only what a plugin uses. Settings, storage, logging, commands, and high-
 - `gateway`: gateway events, and the message cache through `stores`
 - `discord`: Discord API requests made as you, and request and response interceptors
 - `http`: `fetch` to any host, and images and links from any host
-- `files`: writing new files where the user says, through `files` (desktop)
+- `files`: write new files through Save As on desktop or, after confirmation, to Downloads on Android 10 and later
+- `file-picker`: read one file chosen in the phone's document picker through `phoenix.pickFile()` (Rust: `file_picker`)
 - `messages`: reading and rewriting message and composer text through `messages`
 - `gateway-send`: changing or dropping the gateway frames the client sends, like presence and voice state, through `gateway.onSend`
 - `global-shortcuts`: shortcuts pressed in any app through `ui.addGlobalShortcut`, and recording one with `ui.recordShortcut` while the plugin's settings page is open (Windows only)
-- `hooks`: host modules through `bridge` and the raw view tree. It includes the permissions above except `files` and `global-shortcuts`.
+- `hooks`: host modules through `bridge` and the raw view tree. It includes the permissions above except `files`, `file-picker` and `global-shortcuts`.
 
 Each plugin page in Settings lists what the plugin can reach. An update that asks for more than the copy you have is refused until you remove the plugin and install it again.
 

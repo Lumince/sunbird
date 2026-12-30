@@ -13,7 +13,6 @@ use std::{
 };
 
 use phoenix_hook::image::Image;
-use phoenix_sigs::locate::chat::REPLY;
 
 /// `run(pane, command, message id, skip, window, app)`.
 type RunFn = unsafe extern "C" fn(usize, u8, u64, bool, usize, usize);
@@ -30,7 +29,7 @@ struct Runner<F> {
 static RUNNER: OnceLock<Runner<RunFn>> = OnceLock::new();
 static GROUPED: OnceLock<Runner<GroupedFn>> = OnceLock::new();
 static SKIP: AtomicBool = AtomicBool::new(false);
-static NO_PING: AtomicBool = AtomicBool::new(false);
+static QUIET_REPLIES: AtomicBool = AtomicBool::new(false);
 thread_local! {
    static SHIFT_REPLY: Cell<Option<u64>> = const { Cell::new(None) };
 }
@@ -83,18 +82,23 @@ pub fn skip(on: bool) {
    SKIP.store(on, Ordering::Relaxed);
 }
 
-/// Starts replies with their ping off, which the reply bar can turn on.
-pub fn no_ping(on: bool) {
-   NO_PING.store(on, Ordering::Relaxed);
+/// Has replies start with their ping off.
+pub fn quiet_replies(on: bool) {
+   QUIET_REPLIES.store(on, Ordering::Relaxed);
+}
+
+pub fn replies_are_quiet() -> bool {
+   QUIET_REPLIES.load(Ordering::Relaxed)
 }
 
 impl<F> Runner<F> {
    fn modifier(&self, command: u8, message: u64, held: bool) -> bool {
-      if command == REPLY && SHIFT_REPLY.get() == Some(message) {
-         return NO_PING.load(Ordering::Relaxed);
+      if command == phoenix_sigs::locate::chat::REPLY {
+         // Shift still asks for the other way than replies start.
+         let shift = held && SHIFT_REPLY.get() != Some(message);
+         return shift != replies_are_quiet();
       }
       held || command == self.delete && SKIP.load(Ordering::Relaxed)
-         || command == REPLY && NO_PING.load(Ordering::Relaxed)
    }
 }
 
@@ -140,5 +144,13 @@ mod tests {
          assert!(!runner.modifier(0, 42, true));
       });
       assert!(runner.modifier(0, 42, true));
+
+      super::quiet_replies(true);
+      assert!(runner.modifier(0, 42, false));
+      assert!(!runner.modifier(0, 42, true));
+      super::with_reply(Some(42), || assert!(runner.modifier(0, 42, true)));
+      assert!(!runner.modifier(1, 42, false));
+      assert!(!runner.modifier(runner.delete, 42, false));
+      super::quiet_replies(false);
    }
 }

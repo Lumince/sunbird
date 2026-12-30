@@ -275,8 +275,10 @@ pub fn supports(target: MenuTarget) -> bool {
       MenuTarget::Status => STATUS_ORIG.get().is_some(),
       #[cfg(x86_desktop)]
       MenuTarget::MessageToolbar => crate::message_toolbar::ready(),
+      #[cfg(x86_desktop)]
+      MenuTarget::EditBox => crate::edit_box::ready(),
       #[cfg(not(x86_desktop))]
-      MenuTarget::MessageToolbar => false,
+      MenuTarget::MessageToolbar | MenuTarget::EditBox => false,
    }
 }
 
@@ -322,7 +324,7 @@ impl Target {
 }
 
 /// One slot per [`MenuTarget`].
-const KINDS: usize = 7;
+const KINDS: usize = 8;
 
 const fn slot(kind: MenuTarget) -> usize {
    match kind {
@@ -333,6 +335,7 @@ const fn slot(kind: MenuTarget) -> usize {
       MenuTarget::MessageToolbar => 4,
       MenuTarget::Folder => 5,
       MenuTarget::Status => 6,
+      MenuTarget::EditBox => 7,
    }
 }
 
@@ -343,6 +346,9 @@ pub struct ActionMeta {
    pub id:          u64,
    pub label:       String,
    pub icon:        Option<String>,
+   /// Registered SVG path for edit buttons.
+   #[cfg(x86_desktop)]
+   pub asset:       Option<&'static str>,
    pub danger:      bool,
    pub priority:    i32,
    pub has_visible: bool,
@@ -479,6 +485,12 @@ pub fn wasm_added(action: &WasmAction) {
             Some(IconSpec::Mana(name)) => Some(name.clone()),
             Some(IconSpec::Svg(_) | IconSpec::Url(_)) | None => None,
          },
+         #[cfg(x86_desktop)]
+         asset: if action.target == MenuTarget::EditBox && parent.is_none() {
+            choice.icon.as_ref().and_then(crate::icons::path)
+         } else {
+            None
+         },
          danger: choice.danger,
          priority: action.priority,
          has_visible: action.conditional && parent.is_none(),
@@ -525,6 +537,8 @@ pub fn tab_added(tab: &WasmTab) {
       id:          NEXT.fetch_add(1, Ordering::Relaxed),
       label:       tab.title.clone(),
       icon:        None,
+      #[cfg(x86_desktop)]
+      asset:       None,
       danger:      false,
       priority:    tab.priority,
       has_visible: false,
@@ -789,17 +803,56 @@ fn secondary_click(parent: u64, target: Target, actions: &[ActionMeta]) -> Optio
    Some(PendingClick { action: item.id, target })
 }
 
+#[cfg(x86_desktop)]
+pub struct EditButton {
+   pub action: u64,
+   pub label:  String,
+   pub icon:   Option<&'static str>,
+   /// What [`press`] takes.
+   pub token:  u64,
+}
+
+/// Actions for the message being edited, in priority order.
+#[cfg(x86_desktop)]
+pub fn edit_buttons(message: u64) -> Vec<EditButton> {
+   if active(MenuTarget::EditBox) == 0 {
+      return Vec::new();
+   }
+   let target = toolbar_target(message);
+   all_actions()
+      .into_iter()
+      .filter(|action| action.kind == MenuTarget::EditBox && action.parent.is_none())
+      .filter(|action| is_action_visible(action, target))
+      .map(|action| {
+         EditButton {
+            action: action.id,
+            icon:   action.asset,
+            token:  register_click(PendingClick {
+               action: action.id,
+               target,
+            }),
+            label:  action.label,
+         }
+      })
+      .collect()
+}
+
+/// Visibility callbacks can change registrations, so release the lock first.
+#[cfg(x86_desktop)]
+fn all_actions() -> Vec<ActionMeta> {
+   ACTIONS
+      .read()
+      .unwrap_or_else(PoisonError::into_inner)
+      .clone()
+}
+
 /// The buttons plugins show in the toolbar over `message`.
 #[cfg(x86_desktop)]
 pub fn toolbar_buttons(message: u64) -> Vec<ToolbarButton> {
    if active(MenuTarget::MessageToolbar) == 0 {
       return Vec::new();
    }
-   // Cloned, since asking a plugin whether its button shows may change them.
-   let actions = ACTIONS
-      .read()
-      .unwrap_or_else(PoisonError::into_inner)
-      .clone();
+   let actions = all_actions();
    let target = toolbar_target(message);
    actions
       .iter()
@@ -826,7 +879,7 @@ fn message_json(kind: MenuTarget, message_id: u64, channel_id: u64) -> String {
    let menu = || menu_message(message_id);
    let row = || crate::rows::json(message_id).map(|json| json.to_string());
    // A previous context menu can still hold the pre-edit text.
-   let json = if kind == MenuTarget::MessageToolbar {
+   let json = if matches!(kind, MenuTarget::MessageToolbar | MenuTarget::EditBox) {
       row().or_else(menu)
    } else {
       menu().or_else(row)
@@ -2070,6 +2123,16 @@ const ROWS: &[(&str, &[Label])] = &[
       0x9EC3_072C_A2B8_A0DB,
       "Leave Group",
    )]),
+   ("reply", &[label(
+      "MESSAGE_ACTION_REPLY",
+      0x0150_BA13_1B2C_81E4,
+      "Reply",
+   )]),
+   ("forward", &[label(
+      "MESSAGE_ACTION_FORWARD",
+      0x56D1_E1E2_5C6D_7923,
+      "Forward",
+   )]),
    ("copy-text", &[label(
       "COPY_TEXT",
       0xB51C_7C4D_EC83_B126,
@@ -2826,6 +2889,7 @@ mod tests {
          id:          77,
          label:       "Copy raw message".into(),
          icon:        None,
+         asset:       None,
          danger:      false,
          priority:    0,
          has_visible: false,
@@ -2843,8 +2907,28 @@ mod tests {
       assert_eq!((click.action, click.target), (77, target));
       assert!(secondary_click(41, target, actions).is_none());
       assert!(secondary_click(42, target, &[]).is_none());
+      child.kind = MenuTarget::EditBox;
+      assert!(secondary_click(42, target, std::slice::from_ref(&child)).is_none());
       child.kind = MenuTarget::Message;
       assert!(secondary_click(42, target, &[child]).is_none());
+   }
+
+   #[test]
+   fn the_rows_have_the_names_plugins_are_tested_with() {
+      let names = ROWS.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+      assert_eq!(names, phoenix_runtime::capabilities::DESKTOP_MENU_ROWS);
+   }
+
+   #[test]
+   fn every_row_is_looked_up_by_the_hash_of_its_key() {
+      for label in ROWS.iter().flat_map(|(_, labels)| *labels) {
+         assert_eq!(
+            label.hash,
+            crate::discord_text::xxh64(label.key.as_bytes()),
+            "{}",
+            label.key
+         );
+      }
    }
 
    #[test]
@@ -2872,7 +2956,7 @@ mod tests {
    #[test]
    fn rows_match_the_names_the_harness_takes() {
       let names = ROWS.iter().map(|(name, _)| *name).collect::<Vec<_>>();
-      assert_eq!(names, phoenix_runtime::capabilities::DESKTOP_ROWS);
+      assert_eq!(names, phoenix_runtime::capabilities::DESKTOP_MENU_ROWS);
    }
 
    #[test]

@@ -46,6 +46,7 @@ mod distro;
 mod edge_scroll;
 mod elements;
 mod double_click;
+#[cfg(x86_desktop)] mod edit_box;
 mod edits;
 #[cfg(x86_desktop)] mod animated_images;
 #[cfg(x86_desktop)] mod media_pip;
@@ -726,6 +727,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("icons", || icons::install(&image, &ix));
    feature("composer", || composer::install(&image, &ix));
    feature("composer_buttons", || composer::buttons::install(&image, &ix));
+   #[cfg(x86_desktop)]
+   feature("edit_box", || edit_box::install(&image, &ix));
    feature("gif_picker", || gif_picker::install(&image, &ix));
    feature("user_panel", || user_panel::install(&image, &ix));
    if X86_CODE {
@@ -1229,8 +1232,10 @@ impl Platform for Desktop {
       stream_source::cursor_screen()
    }
 
-   #[cfg(all(x86_desktop, windows))]
    fn account_switched(&self) {
+      #[cfg(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64")))]
+      role_colors::account_switched();
+      #[cfg(all(x86_desktop, windows))]
       unread_badge::active::sync_front();
    }
 
@@ -1245,8 +1250,10 @@ impl Platform for Desktop {
       let front = phoenix_runtime::store::front_account(&state.files_dir())
          .and_then(|id| id.parse().ok())
          .map_or(FrontAccount::Untracked, FrontAccount::User);
-      #[cfg(all(x86_desktop, windows))]
+      #[cfg(any(x86_desktop, all(target_os = "macos", target_arch = "aarch64")))]
       if let FrontAccount::User(user) = front {
+         role_colors::front_observed(&state.files_dir(), user);
+         #[cfg(all(x86_desktop, windows))]
          unread_badge::active::front_ready(user);
       }
       front
@@ -1677,6 +1684,7 @@ impl Platform for Desktop {
          Tweak::ExpandProfileRoles => Hold::ExpandRoles,
          Tweak::StayAfterForward => Hold::StayAfterForward,
          Tweak::NoDeleteConfirm => Hold::NoDeleteConfirm,
+         Tweak::RepliesWithoutPing => Hold::RepliesWithoutPing,
          Tweak::OpenUnloadedUsers => Hold::OpenUnloadedUsers,
          Tweak::SuperReactions => Hold::SuperReactions,
          Tweak::SpotifyKeepPlayingInVoice => Hold::Spotify(spotify::Tweak::NoAutoPause),
@@ -1689,7 +1697,6 @@ impl Platform for Desktop {
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
          Tweak::NoAnimationCallTiles => Hold::StillCallTiles,
          Tweak::HideToastPart(part) => Hold::HiddenToastPart(part),
-         Tweak::ReplyPingOff => Hold::NoReplyPing,
          Tweak::NoAnimationTypingDots => Hold::StillTypingDots,
          Tweak::RoleColors(place) => Hold::RoleColors(place),
          Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
@@ -1973,7 +1980,7 @@ impl Platform for Desktop {
       gpui_theme::show_dir(dir).map_err(|_| UiRefusal::Failed)
    }
 
-   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+   fn pick_attachment(&self) -> Result<Option<Attachment>, String> {
       builtins::pick_file()
    }
 
@@ -2041,7 +2048,10 @@ impl Platform for Desktop {
    }
 
    fn open_url(&self, url: &str) -> Result<(), UiRefusal> {
-      open_url(url)
+      open_url(url).map_err(|err| {
+         log::warn!("open URL: {err}");
+         UiRefusal::Failed
+      })
    }
 
    fn discord_texts(&self, asked: &[(String, String)]) -> Vec<String> {
@@ -2126,9 +2136,6 @@ impl Platform for Desktop {
    fn started(&self, _first_run: bool, _plugins: &[String]) {
       #[cfg(all(target_os = "windows", x86_desktop))]
       voice_native::started();
-      // The start thread usually gets here before Discord's first frame, so a
-      // hidden saved theme doesn't flash.
-      looks::follow_theme_plugins();
       backdrop::started();
       #[cfg(x86_desktop)]
       streamer_mode::started();
@@ -2192,7 +2199,6 @@ impl Platform for Desktop {
    }
 
    fn plugins_changed(&self) {
-      looks::follow_theme_plugins();
       backdrop::check_soon();
    }
 
@@ -3167,33 +3173,18 @@ fn install_update(
 // The system may route discord:// to another client. Phoenix forwards a
 // link passed on its command line to the running window.
 #[cfg(any(windows, target_os = "linux"))]
-fn open_in_phoenix(url: &str) -> Result<(), UiRefusal> {
-   let exe = std::env::current_exe().map_err(|_| UiRefusal::Failed)?;
+fn open_in_phoenix(url: &str) -> Result<(), phoenix_ui_desktop::Error> {
+   let failed = |err: std::io::Error| phoenix_ui_desktop::Error::Platform { message: err.to_string() };
+   let exe = std::env::current_exe().map_err(failed)?;
    let mut phoenix = std::process::Command::new(exe);
    phoenix.arg(url);
    // It only passes the link on, so it needs no Sunbird of its own.
    #[cfg(target_os = "linux")]
    phoenix.env_remove("LD_PRELOAD");
-   let mut phoenix = phoenix.spawn().map_err(|_| UiRefusal::Failed)?;
+   let mut phoenix = phoenix.spawn().map_err(failed)?;
    // Reaped once it's done, or it stays a zombie on Linux.
    std::thread::spawn(move || phoenix.wait());
    Ok(())
-}
-
-/// Whether `url` is a user's profile or a place in Discord, and nothing more.
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
-fn in_discord(url: &str) -> bool {
-   let id = |step: &str| step.parse::<u64>().is_ok();
-   let Some(path) = url.strip_prefix("discord://-/") else {
-      return false;
-   };
-   match path.split('/').collect::<Vec<_>>()[..] {
-      ["users", user] => id(user),
-      ["channels", server, ref rest @ ..] => {
-         (server == "@me" || id(server)) && rest.len() <= 2 && rest.iter().all(|step| id(step))
-      },
-      _ => false,
-   }
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -3249,7 +3240,7 @@ fn leave_server() -> bool {
          if pressed.is_err()
             && let Err(err) = open_in_phoenix(DIRECT_MESSAGES)
          {
-            log::warn!("can't go to direct messages: {err:?}");
+            log::warn!("can't go to direct messages: {err}");
          }
       });
       true
@@ -3258,18 +3249,27 @@ fn leave_server() -> bool {
    false
 }
 
-fn open_url(url: &str) -> Result<(), UiRefusal> {
+fn open_url(url: &str) -> Result<(), phoenix_ui_desktop::Error> {
    #[cfg(any(windows, target_os = "linux"))]
    if url == DIRECT_MESSAGES && leave_server() {
       return Ok(());
    }
    #[cfg(any(windows, target_os = "linux"))]
-   if in_discord(url) {
+   if is_page_link(url) {
       return open_in_phoenix(url);
    }
-   phoenix_ui_desktop::open_url(url).map_err(|err| {
-      log::warn!("open URL: {err}");
-      UiRefusal::Failed
+   phoenix_ui_desktop::open_url(url)
+}
+
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+/// Whether `url` names a page in Discord, like a message or a profile, and
+/// holds nothing else a command line could take another way.
+fn is_page_link(url: &str) -> bool {
+   url.strip_prefix("discord://-/").is_some_and(|page| {
+      !page.is_empty()
+         && page
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/@-_".contains(&byte))
    })
 }
 
@@ -3280,27 +3280,17 @@ pub fn open_profile(id: u64) {
 }
 
 #[cfg(test)]
-mod url_tests {
-   use super::in_discord;
-
+mod tests {
    #[test]
-   fn only_links_into_discord_are_handed_to_it() {
-      for url in [
-         "discord://-/users/1",
-         "discord://-/channels/@me",
-         "discord://-/channels/@me/2",
-         "discord://-/channels/1/2/3",
-      ] {
-         assert!(in_discord(url), "{url}");
-      }
-      for url in [
-         "discord://-/users/me",
-         "discord://-/channels",
-         "discord://-/channels/1/2/3/4",
-         "discord://-/channels/@me --flag",
-         "https://discord.com/channels/@me",
-      ] {
-         assert!(!in_discord(url), "{url}");
-      }
+   fn only_plain_page_links_go_to_the_running_discord() {
+      use super::is_page_link;
+
+      assert!(is_page_link("discord://-/users/1"));
+      assert!(is_page_link("discord://-/channels/@me/1/2"));
+      assert!(is_page_link("discord://-/quest-home"));
+      assert!(!is_page_link("discord://-/"));
+      assert!(!is_page_link("discord://-/channels/1/2 --flag"));
+      assert!(!is_page_link("discord://-/users/1\""));
+      assert!(!is_page_link("https://discord.com/channels/1/2"));
    }
 }

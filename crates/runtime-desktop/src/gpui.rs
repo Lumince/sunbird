@@ -27,7 +27,10 @@ use std::{
 
 use phoenix_runtime::{
    DecorationHit,
-   plugin_list::matches_query,
+   plugin_list::{
+      PluginFilter,
+      matches_query,
+   },
    update::{
       self,
       Listed,
@@ -573,9 +576,9 @@ impl Tab {
       }
    }
 
-   /// Whether the tab is listed: Themes only while a theme plugin is on.
+   /// Safe mode leaves the saved theme off for this session.
    pub(crate) fn shown(self) -> bool {
-      self != Self::Themes || crate::looks::themes_shown()
+      self != Self::Themes || !phoenix_runtime::safe_mode()
    }
 
    /// The tab, or General in place of one that is hidden.
@@ -604,13 +607,6 @@ pub fn selected_tab() -> Tab {
 
 pub fn select_tab(tab: Tab) {
    UI_STATE.lock().unwrap_or_else(PoisonError::into_inner).tab = tab;
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PluginFilter {
-   All,
-   Enabled,
-   Disabled,
 }
 
 #[derive(Clone)]
@@ -3375,24 +3371,6 @@ pub fn render_sunbird_page(
    let plugins = phoenix_runtime::plugins();
    page::render(&b, &ui, &plugins, sret, window, app);
    true
-}
-
-impl PluginFilter {
-   const fn label(self) -> &'static str {
-      match self {
-         Self::All => "Show All",
-         Self::Enabled => "Show Enabled",
-         Self::Disabled => "Show Disabled",
-      }
-   }
-
-   const fn keeps(self, plugin: &phoenix_runtime::PluginInfo) -> bool {
-      match self {
-         Self::All => true,
-         Self::Enabled => plugin.state.is_on(),
-         Self::Disabled => !plugin.state.is_on(),
-      }
-   }
 }
 
 impl CatalogGroup {

@@ -835,7 +835,12 @@ fn launch(preview: &VoicePreview) {
          return;
       }
       #[cfg(windows)]
-      let current: Option<Opener> = Some(crate::open_in_phoenix);
+      let current: Option<Opener> = Some(|url| {
+         crate::open_in_phoenix(url).map_err(|err| {
+            log::warn!("open a voice channel: {err}");
+            crate::UiRefusal::Failed
+         })
+      });
       #[cfg(not(windows))]
       let current = None;
       let registered = |target: &str| {

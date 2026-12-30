@@ -189,6 +189,8 @@ impl DesktopAction<'_> {
          id:          self.id,
          label:       self.label.clone(),
          icon:        self.icon.clone(),
+         #[cfg(x86_desktop)]
+         asset:       None,
          danger:      self.danger,
          priority:    self.priority,
          has_visible: self.visible.is_some(),
@@ -953,7 +955,9 @@ fn build_menu_context<'js>(
       // The status menu is on yourself.
       MenuTarget::Status => ("status", "userId"),
       // Message rows are called with `build_message_context` instead.
-      MenuTarget::Message | MenuTarget::MessageToolbar => ("message", "messageId"),
+      MenuTarget::Message | MenuTarget::MessageToolbar | MenuTarget::EditBox => {
+         ("message", "messageId")
+      },
    };
    arg.set("target", kind)?;
    arg.set("id", id.to_string())?;
@@ -3825,7 +3829,7 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
                ),
             ));
          }
-         phoenix_ui_desktop::open_url(&url)
+         crate::open_url(&url)
             .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))
       })?,
    )?;

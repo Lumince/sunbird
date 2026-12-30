@@ -9,6 +9,7 @@ mod bridge;
 mod debug;
 mod discord;
 #[cfg(target_os = "android")] mod discord_update;
+#[cfg(target_os = "android")] mod downloads;
 #[cfg(all(any(target_os = "android", target_os = "ios"), target_arch = "aarch64"))]
 mod favorite_media;
 #[cfg(target_os = "android")] mod fetch;
@@ -193,7 +194,8 @@ impl Platform for Mobile {
       js::messages::patch_api(ctx, plugin, permissions, api, messages)?;
       api.set("themes", js::themes::object(ctx, plugin)?)?;
       if permissions.allows(Permission::Hooks) {
-         api.set("bridge", js::bridge::bridge_object(ctx)?)?;
+         let console = matches!(permissions, Permissions::Console);
+         api.set("bridge", js::bridge::bridge_object(ctx, console)?)?;
       }
       Ok(())
    }
@@ -251,9 +253,14 @@ impl Platform for Mobile {
          loader::forget_update(&state.files_dir());
       }
       std::thread::spawn(|| {
-         match host::load() {
+         let loaded = host::load().or_else(|err| {
+            log::warn!("host names: {err}, retrying in one second");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            host::load()
+         });
+         match loaded {
             Ok(()) => themes::names_loaded(),
-            Err(err) => log::error!("host names: {err}"),
+            Err(err) => log::error!("host names: {err}, plugin bridge calls are unavailable"),
          }
       });
       #[cfg(target_os = "android")]
@@ -338,6 +345,10 @@ impl Platform for Mobile {
       patches::commands::composer_visible(target)
    }
 
+   fn deliver(&self, event: &str, data: &str, expires: std::time::Instant) {
+      socket::deliver(event, data, expires);
+   }
+
    fn command_added(
       &self,
       command: &phoenix_runtime::WasmCommand,
@@ -359,6 +370,9 @@ impl Platform for Mobile {
          MobileTweak::YoutubeEmbedAds => Err(UiRefusal::NotOnThisPlatform),
          MobileTweak::OpenUnloadedUsers => Ok(Holding::Tweak(patches::mentions::HOLDS.take())),
          MobileTweak::NoDeleteConfirm => Ok(Holding::Tweak(patches::delete_confirm::HOLDS.take())),
+         MobileTweak::RepliesWithoutPing => {
+            Ok(Holding::Tweak(patches::quiet_replies::HOLDS.take()))
+         },
          #[cfg(target_arch = "aarch64")]
          MobileTweak::FavoriteMedia => favorite_media::take().map(Holding::Tweak),
          #[cfg(not(target_arch = "aarch64"))]
@@ -376,7 +390,8 @@ impl Platform for Mobile {
          Holding::Tweak(id) if favorite_media::release(id) => {},
          Holding::Tweak(id)
             if patches::mentions::HOLDS.release(id)
-               || patches::delete_confirm::HOLDS.release(id) => {},
+               || patches::delete_confirm::HOLDS.release(id)
+               || patches::quiet_replies::HOLDS.release(id) => {},
          #[cfg(target_os = "android")]
          Holding::Tweak(id) if bridge::youtube::HOLDS.release(id) => {},
          Holding::Tweak(id) => bridge::enable_haptics(id),
@@ -461,6 +476,42 @@ impl Platform for Mobile {
       themes::restart().map_err(phoenix_runtime::LookError::Failed)
    }
 
+   fn pick_file(
+      &self,
+      plugin: &str,
+      active: &dyn Fn() -> bool,
+   ) -> Result<Option<Attachment>, UiRefusal> {
+      picker::pick_for(plugin, active)
+   }
+
+   #[cfg(target_os = "android")]
+   fn save_download(
+      &self,
+      plugin: &str,
+      name: &str,
+      bytes: &[u8],
+      active: &dyn Fn() -> bool,
+   ) -> Result<Option<String>, UiRefusal> {
+      if discord_update::property(c"ro.build.version.sdk")
+         .and_then(|sdk| sdk.parse::<u32>().ok())
+         .is_none_or(|sdk| sdk < 29)
+      {
+         log::warn!("save to Downloads: could not confirm Android 10 or later");
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      let message = format!(
+         "{plugin} wants to save {name} in Downloads. Other apps with access to this folder can read this copy."
+      );
+      if !picker::confirm("Save to Downloads?", message, "Save", active)? {
+         return Ok(None);
+      }
+      // Once the user confirms the copy, unloading the plugin no longer cancels it.
+      downloads::save(name, bytes).map(Some).map_err(|err| {
+         log::warn!("save to Downloads: {err}");
+         UiRefusal::Failed
+      })
+   }
+
    fn copy(&self, text: &str) -> Result<(), UiRefusal> {
       picker::copy(text).map_err(|err| {
          log::warn!("copy: {err}");
@@ -478,10 +529,15 @@ impl Platform for Mobile {
    fn notify(&self, notice: Notice<'_>) {
       match notice {
          Notice::UpdateAvailable(update) => {
+            let in_app = self.loader_updates().in_app();
             // The IPA is signed, so iOS takes a new loader only from a
-            // reinstall, and applying one in-app can only say so.
-            let action = if cfg!(target_os = "ios") && update.loader.is_some() {
-               BannerAction::OpenSite
+            // reinstall, and non-in-app Android installs cannot self-repatch.
+            let action = if update.loader.is_some() && !in_app {
+               if cfg!(target_os = "ios") {
+                  BannerAction::OpenSite
+               } else {
+                  BannerAction::None
+               }
             } else {
                BannerAction::ApplyUpdate
             };
@@ -493,7 +549,7 @@ impl Platform for Mobile {
                   )
                },
                |version| {
-                  if self.loader_updates().in_app() {
+                  if in_app {
                      format!("Build {version}, tap to update in-app")
                   } else if cfg!(target_os = "ios") {
                      format!("Build {version}, patch a new IPA on the site")
@@ -526,7 +582,7 @@ impl Platform for Mobile {
 
    #[cfg(target_os = "android")]
    fn loader_updates(&self) -> LoaderUpdates {
-      if loader::sunbird_signed() {
+      if loader::signer() == loader::Signer::Sunbird {
          LoaderUpdates::InApp
       } else {
          LoaderUpdates::ByHand
@@ -584,7 +640,12 @@ impl Platform for Mobile {
             ),
             (
                "Signed",
-               if loader::sunbird_signed() { "Sunbird" } else { "another key" }.to_owned(),
+               match loader::signer() {
+                  loader::Signer::Sunbird => "Sunbird",
+                  loader::Signer::Other => "another key",
+                  loader::Signer::Unknown => "unknown",
+               }
+               .to_owned(),
             ),
          ]
       }
@@ -623,7 +684,7 @@ impl Platform for Mobile {
       patches::tree::close(id);
    }
 
-   fn pick_file(&self) -> Result<Option<Attachment>, String> {
+   fn pick_attachment(&self) -> Result<Option<Attachment>, String> {
       let Some((name, bytes)) = picker::pick_file()? else {
          return Ok(None);
       };

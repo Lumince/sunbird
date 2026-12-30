@@ -230,17 +230,21 @@ pub fn apply(rail: *mut u8, cx: *mut c_void) {
    let Some(toggle) = TOGGLE.get() else {
       return;
    };
-   // SAFETY: the render hands its live `Rail` on the UI thread, which the
-   // reads below bound by the counts they check.
-   let (tiles, selected, open) = unsafe {
+   // SAFETY: the render hands its live Rail on the UI thread.
+   let selected = unsafe { selected(rail, toggle.selected) };
+   if ACTS.load(Ordering::Acquire) == 0 {
+      SEEN.set(None);
+      return;
+   }
+   // SAFETY: the folder reads on the same Rail check their counts.
+   let (tiles, open) = unsafe {
       let tiles = folder_tiles(rail, toggle);
-      let selected = selected(rail, toggle.selected);
       let open = tiles
          .iter()
          .filter(|tile| is_open(rail, toggle, tile.id))
          .map(|tile| tile.id)
          .collect::<Vec<_>>();
-      (tiles, selected, open)
+      (tiles, open)
    };
    let mut wanted = open
       .iter()

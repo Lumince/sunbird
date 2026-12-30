@@ -68,7 +68,10 @@ pub use phoenix_runtime::{
    SpotifyRepeat,
    SpotifyState,
 };
-pub use recorder::Host;
+pub use recorder::{
+   Host,
+   Placement,
+};
 pub use session::{
    Error,
    Paths,

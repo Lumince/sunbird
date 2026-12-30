@@ -225,6 +225,16 @@ impl Guest {
       self.register_action(tag, MenuTarget::MessageToolbar, action)
    }
 
+   /// A button in the box a message is edited in, asked and pressed like a
+   /// message row on that message.
+   pub(crate) fn add_edit_button(
+      &mut self,
+      tag: u32,
+      action: ui::MessageAction,
+   ) -> Result<Resource<Action>, ui::UiError> {
+      self.register_action(tag, MenuTarget::EditBox, action)
+   }
+
    /// A row in one of the menus about a single thing, which only Desktop
    /// draws. It shares the message row's registry and `Action` resource.
    pub(crate) fn add_menu_row(
@@ -369,7 +379,7 @@ impl<T: Send> ui::HostWithStore<T> for HasSelf<Guest> {
          return Err("A file can't be picked from here".to_owned());
       }
       let platform = crate::platform().ok_or("Discord is still starting")?;
-      let picked = off_thread(&owner(accessor), move || platform.pick_file())
+      let picked = off_thread(&owner(accessor), move || platform.pick_attachment())
          .await
          .ok_or("The file picker did not open")??;
       Ok(picked.map(|file| {
@@ -808,7 +818,10 @@ const fn to_wit(target: MenuTarget) -> Option<ui::MenuTarget> {
       MenuTarget::User | MenuTarget::Status => Some(ui::MenuTarget::User),
       MenuTarget::Channel => Some(ui::MenuTarget::Channel),
       MenuTarget::Guild => Some(ui::MenuTarget::Guild),
-      MenuTarget::Message | MenuTarget::MessageToolbar | MenuTarget::Folder => None,
+      MenuTarget::Message
+      | MenuTarget::MessageToolbar
+      | MenuTarget::EditBox
+      | MenuTarget::Folder => None,
    }
 }
 

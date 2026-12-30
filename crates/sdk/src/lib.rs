@@ -165,6 +165,10 @@ names! {
       /// Discord's own Delete on a message deletes it without asking, as it does on Desktop
       /// with Shift held. Requires the `discord_write` grant.
       NoDeleteConfirm = "no-delete-confirm",
+      /// A new reply starts with its ping off, and the switch over the message box turns it on
+      /// for that reply. On Desktop, Shift on Discord's own Reply starts it with the ping on.
+      /// Requires the `discord_write` grant.
+      RepliesWithoutPing = "replies-without-ping",
       /// Stops F1 from opening Discord's help page.
       NoF1 = "no-f1",
       /// A clicked mention of someone Discord has not loaded fetches their
@@ -238,9 +242,6 @@ names! {
       /// The compositor draws the window's titlebar and frame, and Discord drops its own window
       /// buttons. Applies to windows opened after it is taken, so from the next start. Linux only.
       NativeTitlebar = "native-titlebar",
-      /// Replies start with "@ OFF" in the reply bar, as with Shift held, where a click still
-      /// turns the ping on. Desktop only.
-      ReplyPingOff = "reply-ping-off",
       /// New and deleted messages appear and disappear without fading.
       /// x86-64 only.
       NoAnimationMessageFade = "no-animation-message-fade",
@@ -484,6 +485,10 @@ names! {
       Roles = "roles",
       CloseDm = "close-dm",
       LeaveGroup = "leave-group",
+      /// A message's Reply.
+      Reply = "reply",
+      /// A message's Forward.
+      Forward = "forward",
       /// A message's Copy Text.
       CopyText = "copy-text",
       /// A message's Copy Message Link.

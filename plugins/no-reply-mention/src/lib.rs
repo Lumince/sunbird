@@ -31,13 +31,19 @@ thread_local! {
 
 struct NoReplyMention;
 
-#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.3.0", author: "amaanq")]
+#[sunbird_sdk::plugin(
+   grants: [discord_write],
+   description: "Your replies start without pinging the person you reply to. The @ switch over the message box turns the ping on for one reply",
+   version: "0.3.1",
+   author: "amaanq",
+)]
 impl Plugin for NoReplyMention {
    async fn init() -> Result<(), String> {
-      if let Ok(held) = take(Tweak::ReplyPingOff.name()) {
+      if let Ok(held) = take(Tweak::RepliesWithoutPing.name()) {
          HELD.set(Some(held));
          return Ok(());
       }
+      // Without the switch, the ping comes off as the reply is sent.
       let hook = intercept_requests(0, &Route {
          method:   Some(Method::Post),
          endpoint: Api::Messages.into(),
