@@ -507,9 +507,10 @@ fn item_id(ix: &Index<'_>, builder: &Func<'_>, at: usize) -> Option<Vec<u8>> {
    id.or_else(|| borrowed_id(ix, builder, &steps, at, &path[ctor + 1..]))
 }
 
-/// Windows 2.0.101989 passes the action by reference. Both the item builder
-/// and the ID function switch on its first byte. Follow that same reference
-/// through the constructor's case to the first call in the shared tail.
+/// Windows 2.0.101989 and Linux 2.0.102043 pass the action by reference. Both
+/// the item builder and the ID function switch on its first byte. Follow that
+/// same reference through the constructor's case to the first call in the
+/// shared tail.
 fn borrowed_id(
    ix: &Index<'_>,
    builder: &Func<'_>,
@@ -517,7 +518,7 @@ fn borrowed_id(
    at: usize,
    tail: &[Step],
 ) -> Option<Vec<u8>> {
-   if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
+   if !matches!(ix.isa, Isa::X86_64 { .. }) {
       return None;
    }
    let action = ix.isa.slot_arg(1)?;

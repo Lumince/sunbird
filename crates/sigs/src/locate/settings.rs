@@ -349,6 +349,7 @@ pub enum SectionArgs {
 ///
 /// Windows x64 2.0.101989 dropped `privacy-loading`. When it's absent,
 /// require the Accessibility and Developer Options ids in the same renderer.
+/// Linux x86-64 2.0.102043 dropped it too, and keeps `family-center-loading`.
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
    const HEAD: usize = 96;
 
@@ -357,6 +358,8 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
       if privacy.is_empty() && matches!(ix.isa, crate::index::Isa::X86_64 { win64: true }) {
          ix.literal(b"accessibility-loading")
             .and(&ix.literal(b"developer-options-loading"))
+      } else if privacy.is_empty() {
+         ix.literal(b"family-center-loading")
       } else {
          privacy
       };
@@ -1071,7 +1074,7 @@ fn named<'a>(
 /// It is one of the functions that can panic in
 /// `nav/settings/user/host/load.rs`, reads the page byte early, and at least
 /// three page setters call it right after storing it, directly or through
-/// a shared helper on Windows x64 2.0.101989.
+/// a shared helper on Windows x64 2.0.101989 and Linux x86-64 2.0.102043.
 ///
 /// Before 2.0.100825 the setters a sidebar row runs stored and called it
 /// unconditionally, so clicking the page already shown called it too.
@@ -1083,6 +1086,8 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
    const REACH: usize = 16;
 
    let offset = isize::try_from(page_offset).map_err(|err| err.to_string())?;
+   // Windows has [`split_page_setter`].
+   let win64 = matches!(ix.isa, crate::index::Isa::X86_64 { win64: true });
    let reads = |steps: &[Step]| {
       steps
          .iter()
@@ -1103,7 +1108,14 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
                .filter(|&(_, callee)| callee == handler.start)
                .any(|(site, _)| {
                   let call = steps.partition_point(|step| step.at < site);
-                  steps[call.saturating_sub(REACH)..call].iter().any(stores)
+                  let window = &steps[call.saturating_sub(REACH)..call];
+                  window.iter().any(stores)
+                     || !win64 && window.iter().any(|step| {
+                        matches!(step.op, Op::Call(callee) if callee != handler.start
+                        && ix.func(callee).is_ok_and(|helper| {
+                           helper.size() <= PAGE_WRITER && helper.steps().iter().any(stores)
+                        }))
+                     })
                })
          });
          setters.count() >= PAGE_SETTERS || split_page_setter(ix, handler, offset).is_some()
@@ -1114,6 +1126,8 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
 }
 
 const PAGE_SETTERS: usize = 3;
+/// The largest helper that stores the page for a setter.
+const PAGE_WRITER: usize = 0x400;
 
 /// On Windows x64 2.0.101989 several paths call the same page writer just
 /// before the page-changed handler. The sidebar setter forwards its three
@@ -1218,6 +1232,8 @@ pub fn settings_page_select(
 ) -> Found<PageSelect> {
    // The store opens the setter on every build seen.
    const HEAD: usize = 16;
+   /// The largest setter that stores the page through a helper.
+   const SETTER: usize = 0x80;
    // The select's call, compare and branch, and the setter's arguments.
    const REACH: usize = 12;
 
@@ -1226,15 +1242,38 @@ pub fn settings_page_select(
       ix.isa.arg(0).ok_or("no state register")?,
       ix.isa.arg(1).ok_or("no page register")?,
    );
+   // Linux x86-64 2.0.102043 stores it through a helper the setter calls first
+   // with its own arguments.
+   // Windows has [`split_page_setter`].
+   let win64 = matches!(ix.isa, crate::index::Isa::X86_64 { win64: true });
+   let stores_page = |func: usize| {
+      !win64 && ix.func(func).is_ok_and(|helper| {
+         helper.size() <= PAGE_WRITER
+            && helper
+               .steps()
+               .iter()
+               .any(|step| matches!(step.op, Op::Store { offset: at, size: 1, .. } if at == offset))
+      })
+   };
    let mut setters = ix
       .func(changed)?
       .callers()
       .iter()
       .filter(|func| {
-         func.flat_steps().iter().take(HEAD).any(|step| {
+         let steps = func.flat_steps();
+         let head = &steps[..steps.len().min(HEAD)];
+         head.iter().any(|step| {
             matches!(step.op, Op::Store { value: Value::Reg(value), base, offset: at, size: 1 }
                if value == page && base == state && at == offset)
-         })
+         }) || func.size() <= SETTER && {
+            let first = head.iter().position(|step| matches!(step.op, Op::Call(_)));
+            first.is_some_and(|first| {
+               let kept = head[..first]
+                  .iter()
+                  .all(|step| step.writes & (1 << state | 1 << page) == 0);
+               matches!(head[first].op, Op::Call(helper) if kept && stores_page(helper))
+            })
+         }
       })
       .map(|func| func.start)
       .collect::<Vec<_>>();
@@ -1731,13 +1770,15 @@ pub fn optimistic_delete_of<'ix>(ix: &'ix Index<'ix>) -> Found<OptimisticDelete>
 /// Discord's settings setter, `fn(sret, client, key, key_len, value)`.
 ///
 /// Phoenix split edits out of `ops/settings.rs`. The setter has several
-/// callers and either applies each dotted key separately or looks up the
-/// common switches in a table.
+/// callers and either applies each dotted key separately, about 30 of them on
+/// Linux x86-64 2.0.102043, or looks up the common switches in a table.
 pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
    const CALLERS: usize = 4;
    const REPEATS: usize = 50;
+   const FEWER_REPEATS: usize = 25;
 
    let mut found = Vec::new();
+   let mut fewer = Vec::new();
    let sources = ["ops/settings.rs", "ops/settings/edits.rs"];
    for func in sources.into_iter().flat_map(|path| ix.source(path)) {
       if func.callers().len() < CALLERS {
@@ -1747,9 +1788,17 @@ pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
       for (_, callee) in func.calls_at() {
          *counts.entry(callee).or_default() += 1;
       }
-      if counts.values().copied().max().unwrap_or(0) >= REPEATS || game_activity_edit(ix, &func) {
+      let most = counts.values().copied().max().unwrap_or(0);
+      if most >= REPEATS || game_activity_edit(ix, &func) {
          found.push(func.start);
+      } else if most >= FEWER_REPEATS {
+         fewer.push(func.start);
       }
+   }
+   if found.is_empty() {
+      fewer.sort_unstable();
+      fewer.dedup();
+      found = fewer;
    }
    let setter = only(found, "user settings setter")?;
    Abi::sret(&[Arg::Ptr, Arg::Ptr, Arg::Scalar, Arg::Ptr])

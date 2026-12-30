@@ -183,8 +183,9 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
          if let Some(flag) = borrows_mut(&tail[..tail.len().min(BORROW_REACH)], reg) {
             return Some((at, reg, offset, flag, None));
          }
-         // Win64 101989 copies the bounds before marking the borrow.
-         if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
+         // Windows 101989 and Linux 102043 copy the bounds before marking the
+         // borrow.
+         if !matches!(ix.isa, Isa::X86_64 { .. }) {
             return None;
          }
          let flag = borrows_mut(&tail[..tail.len().min(16)], reg)?;
@@ -208,7 +209,7 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
    })
 }
 
-/// Win64 advances the handle to the `RefCell` payload for a second borrow.
+/// x86-64 advances the handle to the `RefCell` payload for a second borrow.
 /// Its two range floats follow the same bounds it wrote in the first borrow.
 fn split_range(
    ix: &Index<'_>,
