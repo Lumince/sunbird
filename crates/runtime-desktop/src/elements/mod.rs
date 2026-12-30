@@ -595,7 +595,11 @@ fn hooks(sheet: Option<&Sheet>) -> [(&'static Hook, bool); 8] {
    [
       (
          &layout::DIV,
-         sheet.is_some_and(lays_out) || inspecting() || listening() || lens || row,
+         sheet.is_some_and(lays_out)
+            || inspecting()
+            || (supported() && listening())
+            || lens
+            || row,
       ),
       // The request also reads the rem size, which painted `px` follow.
       (
