@@ -2328,7 +2328,8 @@ pub const LOCATORS: &[Locator] = &[
          } else if ix.isa == crate::index::Isa::Aarch64 {
             Ok(avatar_zoom::X86_ONLY.to_owned())
          } else {
-            avatar_zoom::range_load(ix).map(|at| format!("range {at:#x}"))
+            avatar_zoom::avatar_zoom(ix)
+               .map(|found| format!("range {:#x} limit {:#x}", found.range, found.limit))
          }
       },
    },
