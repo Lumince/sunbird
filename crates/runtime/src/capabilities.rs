@@ -152,7 +152,8 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::Folders(_)
          | Tweak::VoiceMessageSpectrum
          | Tweak::VoiceMessageWave
-         | Tweak::YoutubeEmbedUnblock => Err(UiRefusal::NotOnThisPlatform),
+         | Tweak::YoutubeEmbedUnblock
+         | Tweak::AvatarZoom(_) => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 }
@@ -165,6 +166,11 @@ impl Tweak {
    /// Discord goes idle after this many minutes on its own, and a plugin can
    /// only put that off.
    pub const DISCORD_IDLE_MINUTES: u16 = 10;
+
+   /// The lowest and highest avatar crop zoom a plugin may set, as a
+   /// percentage.
+   pub const MIN_AVATAR_ZOOM: u16 = 200;
+   pub const MAX_AVATAR_ZOOM: u16 = 1000;
 
    pub fn check_desktop(self, (os, arch): (&str, &str)) -> Result<(), UiRefusal> {
       match self {
@@ -184,6 +190,7 @@ impl Tweak {
          | Self::VoiceMessageWave
          | Self::YoutubeEmbedAds
          | Self::YoutubeEmbedUnblock
+         | Self::AvatarZoom(_)
             if arch != "x86_64" || !matches!(os, "windows" | "linux") =>
          {
             Err(UiRefusal::NotOnThisPlatform)
@@ -203,6 +210,11 @@ impl Tweak {
          },
          Self::NoHaptics => Err(UiRefusal::NotOnThisPlatform),
          Self::QuickReactions(count) if !(1..=Self::MAX_QUICK_REACTIONS).contains(&count) => {
+            Err(UiRefusal::Failed)
+         },
+         Self::AvatarZoom(percent)
+            if !(Self::MIN_AVATAR_ZOOM..=Self::MAX_AVATAR_ZOOM).contains(&percent) =>
+         {
             Err(UiRefusal::Failed)
          },
          Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
