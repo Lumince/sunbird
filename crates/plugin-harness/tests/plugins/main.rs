@@ -10,6 +10,7 @@ mod always_expand_roles;
 mod always_super;
 mod anonymise_file_names;
 mod audio_spectrum;
+mod auto_dnd_while_playing;
 mod better_folders;
 mod better_youtube_embeds;
 mod bigger_stream_preview;

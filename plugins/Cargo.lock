@@ -50,6 +50,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "auto-dnd-while-playing"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

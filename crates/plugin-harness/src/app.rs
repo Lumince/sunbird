@@ -56,6 +56,7 @@ use crate::{
    discord::{
       Device,
       Discord,
+      STATUS,
       username,
    },
    go_live::Stream,
@@ -1689,6 +1690,23 @@ impl App {
    /// Hides what the account plays from others, as Discord's own setting does.
    pub fn hide_game_activity(&self) {
       RECORDER.discord(Discord::hide_game);
+   }
+
+   /// The status the account's settings hold, like `online` or `dnd`.
+   #[must_use]
+   pub fn status(&self) -> String {
+      RECORDER.discord(|discord| discord.status().to_owned())
+   }
+
+   /// Has the user pick `status`.
+   ///
+   /// # Panics
+   ///
+   /// When Discord has no such status.
+   pub fn set_status(&self, status: &str) {
+      RECORDER
+         .discord(|discord| discord.set_text(STATUS, status))
+         .expect("Discord has the status");
    }
 
    /// A new DM.

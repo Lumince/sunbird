@@ -538,6 +538,13 @@ impl<'a> UserSettings<'a> {
       str::from_utf8(message(value, 1)?).ok()
    }
 
+   /// `status.status`: `online`, `idle`, `dnd` or `invisible`.
+   #[must_use]
+   pub fn status(&self) -> Option<&'a str> {
+      let value = message(self.0, 11).and_then(|status| message(status, 1))?;
+      str::from_utf8(message(value, 1)?).ok()
+   }
+
    /// `status.show_current_game`, which Discord takes as on when unset.
    #[must_use]
    pub fn shows_current_game(&self) -> Option<bool> {

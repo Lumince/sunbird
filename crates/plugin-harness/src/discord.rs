@@ -111,6 +111,8 @@ pub struct Discord {
    online:    Vec<u64>,
    /// Others do not see what the account plays.
    hidden:    bool,
+   /// The status the settings hold, online without one.
+   status:    Option<String>,
    /// The language Discord is set to, American English when empty.
    language:  String,
    /// Messages Phoenix has flushed to SQLite, independent of gateway delivery.
@@ -134,6 +136,7 @@ struct Counted {
 
 /// The one switch in the account's settings the harness keeps.
 pub const SHOW_CURRENT_GAME: &str = "status.show_current_game";
+pub const STATUS: &str = "status.status";
 pub const DISABLE_STREAM_PREVIEWS: &str = "voice_and_video.disable_stream_previews";
 
 /// A protobuf varint off the front of `bytes`.
@@ -285,6 +288,26 @@ impl Discord {
          },
       }
       Ok(())
+   }
+
+   /// Sets a text setting, as Discord's own settings code does.
+   ///
+   /// # Errors
+   ///
+   /// When `key` is not the status, or `text` is none of the ones it takes.
+   pub fn set_text(&mut self, key: &str, text: &str) -> Result<(), DiscordError> {
+      if key != STATUS || !matches!(text, "online" | "idle" | "dnd" | "invisible") {
+         return Err(DiscordError::SettingRefused {
+            setting: key.to_owned(),
+         });
+      }
+      self.status = Some(text.to_owned());
+      Ok(())
+   }
+
+   /// The status the account shows.
+   pub fn status(&self) -> &str {
+      self.status.as_deref().unwrap_or("online")
    }
 
    pub const fn go_live(&mut self) -> &mut GoLive {
@@ -592,19 +615,23 @@ impl Discord {
       Ok(rows)
    }
 
-   /// The account's `PreloadedUserSettings`: `status.show_current_game` and
-   /// `localization.locale`.
+   /// The account's `PreloadedUserSettings`: its status, and the other settings
+   /// plugins read.
    fn preloaded(&self) -> Vec<u8> {
       let locale = if self.language.is_empty() {
          "en-US"
       } else {
          &self.language
       };
-      let shown = field(3, &[1 << 3, u8::from(!self.hidden)]);
+      let status = [
+         field(1, &field(1, self.status().as_bytes())),
+         field(3, &[1 << 3, u8::from(!self.hidden)]),
+      ]
+      .concat();
       let previews_off = field(10, &[1 << 3, u8::from(self.go_live.previews_off)]);
       [
          field(5, &previews_off),
-         field(11, &shown),
+         field(11, &status),
          field(12, &field(1, &field(1, locale.as_bytes()))),
       ]
       .concat()
