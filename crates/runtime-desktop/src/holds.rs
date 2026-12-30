@@ -94,6 +94,8 @@ pub enum Hold {
    /// Refused `YouTube` embeds reopen on `youtube-nocookie.com`
    /// ([`crate::embed_script`]).
    YoutubeEmbedUnblock,
+   /// Streamer Mode is on ([`crate::streamer_mode`]).
+   StreamerMode,
 }
 
 struct Held {
@@ -151,6 +153,7 @@ impl Hold {
          Self::VoiceSpectrum | Self::VoiceWave => "voice messages",
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
+         Self::StreamerMode => "Streamer Mode",
       }
    }
 }
@@ -304,6 +307,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => crate::embed_script::hooked(),
       #[cfg(not(all(x86_desktop, any(windows, target_os = "linux"))))]
       Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+      Hold::StreamerMode => crate::streamer_mode::ready(),
+      #[cfg(not(all(x86_desktop, any(windows, target_os = "linux"))))]
+      Hold::StreamerMode => false,
    };
    note(owner, &hold, taken);
    if !taken {
@@ -399,7 +406,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_)
          | Hold::YoutubeEmbedAds
-         | Hold::YoutubeEmbedUnblock => {},
+         | Hold::YoutubeEmbedUnblock
+         | Hold::StreamerMode => {},
       }
       false
    });
@@ -537,4 +545,6 @@ fn apply(held: &[Held]) {
          .iter()
          .any(|entry| entry.hold == Hold::YoutubeEmbedUnblock),
    );
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   crate::streamer_mode::enable(held.iter().any(|entry| entry.hold == Hold::StreamerMode));
 }

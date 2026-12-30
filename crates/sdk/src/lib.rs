@@ -187,6 +187,9 @@ names! {
       YoutubeEmbedAds = "youtube-embed-ads",
       /// Retry refused embeds on `youtube-nocookie.com` on x86-64 Windows and Linux.
       YoutubeEmbedUnblock = "youtube-embed-unblock",
+      /// Discord's Streamer Mode is on, and goes back off with the last hold
+      /// unless it was on before. x86-64 Windows and Linux only.
+      StreamerMode = "streamer-mode",
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",

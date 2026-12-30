@@ -95,6 +95,7 @@ mod silent_typing;
 mod spoiler_mode;
 mod spotify_tweaks;
 mod stream_codec_selector;
+mod streamer_mode_on_stream;
 mod taptap;
 mod text_replace;
 mod translate;

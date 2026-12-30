@@ -145,6 +145,8 @@ mod sticker;
 mod stream;
 #[cfg(all(windows, x86_desktop))]
 mod stream_source;
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+mod streamer_mode;
 mod super_reactions;
 mod theme_links;
 mod timestamps;
@@ -623,6 +625,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("completions", || completions::install(&image, &ix));
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    feature("embed_script", || embed_script::install(&image, &ix));
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   feature("streamer_mode", || streamer_mode::install(&ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
    feature("user_settings", || user_settings::install(&ix));
@@ -1544,6 +1548,7 @@ impl Platform for Desktop {
          Tweak::NoF1 => Hold::NoF1,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::StreamerMode => Hold::StreamerMode,
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)
@@ -1907,6 +1912,8 @@ impl Platform for Desktop {
 
    fn started(&self, _first_run: bool, _plugins: &[String]) {
       backdrop::started();
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+      streamer_mode::started();
       let Some(state) = phoenix_runtime::state() else {
          return;
       };

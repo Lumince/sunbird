@@ -128,6 +128,8 @@ pub mod staff;
 #[cfg(desktop_locators)]
 pub mod sticker;
 #[cfg(desktop_locators)]
+pub mod streamer_mode;
+#[cfg(desktop_locators)]
 pub mod svg;
 #[cfg(desktop_locators)]
 pub mod stream;
@@ -1068,6 +1070,17 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          on_profiles_target(ix, || {
             embed_script::embed_script(ix).map(|found| format!("{found:x?}"))
+         })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "streamer mode",
+      families: DESKTOP,
+      run:      |ix| {
+         on_profiles_target(ix, || {
+            streamer_mode::streamer_mode(ix)
+               .map(|found| format!("enabled {:#x} set {:#x}", found.enabled, found.set))
          })
       },
    },
