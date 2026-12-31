@@ -76,12 +76,15 @@ pub fn check() {
    let Some(supported) = pins.tested().first().map(|&version| version.to_owned()) else {
       return;
    };
-   // Sunbird can put the tested build in place of this one, older or newer.
+   let order = compare(&installed, &supported);
+   // Sunbird can put the tested build in place of an older one. A newer Discord
+   // is left alone, since a button to go back is easy to press by mistake.
    #[cfg(any(windows, target_os = "linux"))]
-   let installable = pins.pin.filter(|_| crate::discord_update::can_download());
+   let installable = pins
+      .pin
+      .filter(|_| order != Some(Ordering::Greater) && crate::discord_update::can_download());
    #[cfg(not(any(windows, target_os = "linux")))]
    let installable: Option<discord_pins::Pin> = None;
-   let order = compare(&installed, &supported);
    // A build stable isn't tested with yet may be prerelease's.
    let prerelease = order == Some(Ordering::Greater)
       && discord_pins::fetch_for(Channel::Prerelease).is_ok_and(|pins| pins.is_tested(&installed));
