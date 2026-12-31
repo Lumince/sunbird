@@ -1775,7 +1775,8 @@ pub(super) fn picture_layout_confirmed(ix: &Index<'_>) -> bool {
 
 /// Whether some copy of a shader struct the binary carries lists `wgsl`
 /// (Linux source before 102043), `metal` (macOS source before 2498) or `reflected` (Windows
-/// DXBC or macOS AIR `(name, offset)` members) field for field.
+/// DXBC or macOS AIR `(name, offset)` members) field for field, or its SPIR-V
+/// (Linux from 2.0.102204) lays out both structs this is asked about.
 fn layout_confirmed(
    ix: &Index<'_>,
    header: &[u8],
@@ -1806,7 +1807,10 @@ fn layout_confirmed(
          .collect::<Vec<_>>();
       fields == wgsl || fields == metal
    });
-   source || reflects_layout(ix, reflected) || super::metallib::reflects(ix.image, reflected)
+   source
+      || reflects_layout(ix, reflected)
+      || super::metallib::reflects(ix.image, reflected)
+      || super::spirv::confirms(ix.image)
 }
 
 /// Whether a SPIR-V module with the entry point `entry` lays a struct's

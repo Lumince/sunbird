@@ -595,7 +595,7 @@ unsafe fn hook_runs(
    let hooked = unsafe {
       [
          hook!(image, code.collect => collect, &COLLECT),
-         if code.matcher_wide {
+         if code.wide_matcher {
             hook!(image, code.matcher => matcher_wide, &MATCHER_WIDE)
          } else {
             hook!(image, code.matcher => matcher, &MATCHER)
@@ -1839,7 +1839,7 @@ fn run(
       answer(Done::Ran(None));
       attach(name, &files, arguments)?
    };
-   let text = sent(name, js::run_now(name, Input::Picked(arguments), channel));
+   let text = sent(name, js::run_any(name, Input::Picked(arguments), channel));
    (!answer(Done::Ran(text.clone()))).then_some(text).flatten()
 }
 
@@ -2727,7 +2727,7 @@ mod tests {
          convert:      callee,
          make:         callee,
          matcher:      callee,
-         matcher_wide: false,
+         wide_matcher: false,
          by_id:        callee,
          command_size: 0x238,
          id_at:        0x190,

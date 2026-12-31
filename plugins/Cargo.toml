@@ -8,6 +8,7 @@ members  = [
   "anonymise-file-names",
   "auto-dnd-while-playing",
   "audio-spectrum",
+  "auto-dnd-while-playing",
   "better-folders",
   "better-upload-button",
   "better-youtube-embeds",

@@ -694,19 +694,23 @@ impl Discord {
       Ok(rows)
    }
 
-   /// The account's `PreloadedUserSettings`: `status.show_current_game` and
-   /// `localization.locale`.
+   /// The account's `PreloadedUserSettings`: its status, and the other settings
+   /// plugins read.
    fn preloaded(&self) -> Vec<u8> {
       let locale = if self.language.is_empty() {
          "en-US"
       } else {
          &self.language
       };
-      let shown = field(3, &[1 << 3, u8::from(!self.hidden)]);
+      let status = [
+         field(1, &field(1, self.status().as_bytes())),
+         field(3, &[1 << 3, u8::from(!self.hidden)]),
+      ]
+      .concat();
       let previews_off = field(10, &[1 << 3, u8::from(self.go_live.previews_off)]);
       [
          field(5, &previews_off),
-         field(11, &shown),
+         field(11, &status),
          field(12, &field(1, &field(1, locale.as_bytes()))),
       ]
       .concat()

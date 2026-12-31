@@ -32,6 +32,18 @@ use sunbird_sdk::Event;
 /// a call goes on from the same start.
 const CALLS: &str = "calls";
 
+/// Discord can send the voice server before or after the joining state.
+/// A much later server change cannot confirm an old mute.
+const JOIN_MS: u64 = 10_000;
+
+struct Call {
+   /// None while in no call.
+   channel: Option<u64>,
+   since:   u64,
+   /// Guild or private channel still waiting for join confirmation.
+   waiting: Option<u64>,
+}
+
 #[derive(Default)]
 struct State {
    hooks:    Vec<Subscription>,
@@ -40,12 +52,15 @@ struct State {
    /// Each signed-in account's READY session. A voice state for another
    /// session is another device's call.
    sessions: HashMap<u64, String>,
-   /// Active call `(channel, started)` per logged-in account.
-   calls:    HashMap<u64, (u64, u64)>,
+   /// The last known call per logged-in account.
+   calls:    HashMap<u64, Call>,
    /// Accounts whose call was kept from before the plugin loaded, which their
    /// READY means is from before Discord started.
    kept:     HashSet<u64>,
-   /// Generation of the running tick loop, incremented when the shown call changes.
+   /// Servers that arrived first, keyed by guild or private channel.
+   servers:  HashMap<u64, u64>,
+   /// Generation of the running tick loop, incremented when the shown call
+   /// changes.
    tick:     u64,
 }
 
@@ -72,7 +87,8 @@ fn sync_display(state: &mut State) -> Option<(u64, u64)> {
    state.tick += 1;
    let started = active_user(state)
       .and_then(|me| state.calls.get(&me))
-      .map(|&(_, started)| started);
+      .filter(|call| call.channel.is_some() && call.waiting.is_none())
+      .map(|call| call.since);
    if let Some(since) = started {
       Some((state.tick, since))
    } else {
@@ -83,23 +99,24 @@ fn sync_display(state: &mut State) -> Option<(u64, u64)> {
    }
 }
 
-/// Keeps the calls for the next load, or forgets them once all ended.
+/// Keeps the running calls for the next load, or forgets them once all ended.
 fn keep(state: &State) {
-   if state.calls.is_empty() {
-      storage::delete(CALLS);
-      return;
-   }
    let calls = state
       .calls
       .iter()
-      .map(|(user, (channel, started))| format!("{user} {channel} {started}"))
+      .filter(|(_, call)| call.waiting.is_none())
+      .filter_map(|(user, call)| Some(format!("{user} {} {}", call.channel?, call.since)))
       .collect::<Vec<_>>()
       .join(" ");
-   let _ = storage::set(CALLS, &format!("\"{calls}\""));
+   if calls.is_empty() {
+      storage::delete(CALLS);
+   } else {
+      let _ = storage::set(CALLS, &format!("\"{calls}\""));
+   }
 }
 
 /// The calls [`keep`] wrote.
-fn kept(text: &str) -> HashMap<u64, (u64, u64)> {
+fn kept(text: &str) -> HashMap<u64, Call> {
    let words = text
       .trim_matches('"')
       .split(' ')
@@ -107,19 +124,29 @@ fn kept(text: &str) -> HashMap<u64, (u64, u64)> {
       .collect::<Vec<u64>>();
    words
       .chunks_exact(3)
-      .map(|call| (call[0], (call[1], call[2])))
+      .map(|call| {
+         (call[0], Call {
+            channel: Some(call[1]),
+            since:   call[2],
+            waiting: None,
+         })
+      })
       .collect()
+}
+
+fn id(json: &Value, field: &str) -> Option<u64> {
+   json.get(field)?.unsigned()
 }
 
 /// Updates one voice state entry and returns `(tick, since)` if the shown
 /// timer should start or restart.
-fn update_voice(state: &mut State, entry: &Value) -> Option<(u64, u64)> {
-   let user = entry.get("user_id").and_then(|id| id.unsigned())?;
+fn update_voice(state: &mut State, entry: &Value, guild: Option<u64>) -> Option<(u64, u64)> {
+   let user = id(entry, "user_id")?;
    let front = active_user(state);
    if Some(user) != front && !state.sessions.contains_key(&user) {
       return None;
    }
-   let channel = entry.get("channel_id").and_then(|id| id.unsigned());
+   let channel = id(entry, "channel_id");
    let session = entry.get("session_id").and_then(|id| id.text());
    // You have one voice state, so a call another device took ends this one.
    let known = state.sessions.get(&user);
@@ -131,22 +158,46 @@ fn update_voice(state: &mut State, entry: &Value) -> Option<(u64, u64)> {
       channel
    };
    state.kept.remove(&user);
-   if channel == state.calls.get(&user).map(|&(ch, _)| ch) {
+   let before = state.calls.get(&user);
+   if before.is_some_and(|call| call.channel == channel) {
       return None;
    }
-   match channel {
-      Some(ch) => {
-         state.calls.insert(user, (ch, now()));
-      },
-      None => {
-         state.calls.remove(&user);
-      },
-   }
+   // The first state seen can be a mute in a call that already ran.
+   let since = now();
+   let waiting = guild.or(channel).filter(|place| {
+      before.is_none()
+         && channel.is_some()
+         && state
+            .servers
+            .remove(place)
+            .is_none_or(|at| since.abs_diff(at) >= JOIN_MS)
+   });
+   state.calls.insert(user, Call {
+      channel,
+      since,
+      waiting,
+   });
    keep(state);
    if Some(user) != front {
       return None;
    }
    sync_display(state)
+}
+
+fn joined(state: &mut State, place: u64) -> Option<(u64, u64)> {
+   let at = now();
+   if let Some(call) = state
+      .calls
+      .values_mut()
+      .find(|call| call.waiting == Some(place) && at.abs_diff(call.since) < JOIN_MS)
+   {
+      call.waiting = None;
+      keep(state);
+      return sync_display(state);
+   }
+   state.servers.retain(|_, time| at.abs_diff(*time) < JOIN_MS);
+   state.servers.insert(place, at);
+   None
 }
 
 async fn run_timer(tick: u64, since: u64) {
@@ -168,7 +219,7 @@ struct CallTimer;
    platform: "desktop",
    grants: [gateway],
    description: "Shows elapsed time under the voice channel name (Desktop)",
-   version: "0.4.2",
+   version: "0.4.3",
    min_sunbird: "2026.12.24.1300",
    author: "pieter0101",
 )]
@@ -184,8 +235,10 @@ impl Plugin for CallTimer {
          subscribe(0, Event::Ready.name(), all)?,
          subscribe(0, Event::VoiceStateUpdate.name(), all)?,
       ];
-      if let Ok(batch) = subscribe(0, Event::VoiceStateUpdateBatch.name(), all) {
-         hooks.push(batch);
+      for event in [Event::VoiceStateUpdateBatch, Event::VoiceServerUpdate] {
+         if let Ok(hook) = subscribe(0, event.name(), all) {
+            hooks.push(hook);
+         }
       }
 
       let next = STATE.with_borrow_mut(|state| {
@@ -249,16 +302,19 @@ impl Plugin for CallTimer {
       }
 
       let next = STATE.with_borrow_mut(|state| {
-         if let Some(states) = json.get("voice_states") {
+         let guild = id(&json, "guild_id");
+         if payload.event() == Event::VoiceServerUpdate.name() {
+            joined(state, guild.or_else(|| id(&json, "channel_id"))?)
+         } else if let Some(states) = json.get("voice_states") {
             let mut next = None;
             for entry in states.items() {
-               if let Some(found) = update_voice(state, &entry) {
+               if let Some(found) = update_voice(state, &entry, id(&entry, "guild_id").or(guild)) {
                   next = Some(found);
                }
             }
             next
          } else {
-            update_voice(state, &json)
+            update_voice(state, &json, guild)
          }
       });
       if let Some((tick, since)) = next {
@@ -275,7 +331,8 @@ mod tests {
    fn reads_back_the_kept_calls() {
       let calls = kept("\"1 500 1700000000000 2 600 1700000000001\"");
       assert_eq!(calls.len(), 2);
-      assert_eq!(calls[&1], (500, 1_700_000_000_000));
+      assert_eq!(calls[&1].channel, Some(500));
+      assert_eq!(calls[&1].since, 1_700_000_000_000);
       assert!(kept("\"500\"").is_empty());
    }
 }

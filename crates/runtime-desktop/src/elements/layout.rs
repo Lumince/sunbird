@@ -122,11 +122,16 @@ unsafe fn request_layout(call: Call) -> usize {
    if (4.0..=256.0).contains(&rem) {
       let _ = REM.try_with(|cell| cell.set(rem));
    }
-   // SAFETY: the style the engine is handed, `&mut Style`, and the number of
-   // children.
-   guard("styling a layout node", || unsafe {
-      style_node(call.int(1 + keyed, 0), call.int(3 + keyed, 2));
-   });
+   let (children, count) = (call.int(2 + keyed, 2), call.int(3 + keyed, 2));
+   // Keyed builds bring texts and other measured boxes here too, which hand it
+   // an empty slice of their own rather than the window's buffer.
+   if keyed == 0 || (children, count) != (align_of::<u64>(), 0) {
+      // SAFETY: the style the engine is handed, `&mut Style`, and the number
+      // of children.
+      guard("styling a layout node", || unsafe {
+         style_node(call.int(1 + keyed, 0), count);
+      });
+   }
    // SAFETY: the caller's call.
    unsafe { NODE.pass(&call) }
 }

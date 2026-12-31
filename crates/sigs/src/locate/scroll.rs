@@ -109,16 +109,10 @@ fn x86(ix: &Index<'_>) -> Found<()> {
 pub fn scroll_handle(ix: &Index<'_>) -> Found<ScrollHandle> {
    x86(ix)?;
    let source = ix.source(SOURCE);
-   let clamps_of = |shape: ClampShape| {
-      source
-         .iter()
-         .filter_map(|func| clamp_layout(ix, func, shape))
-         .collect::<Vec<Clamp>>()
-   };
-   let mut clamps = clamps_of(ClampShape::Whole);
-   if clamps.is_empty() {
-      clamps = clamps_of(ClampShape::Split);
-   }
+   let clamps = source
+      .iter()
+      .filter_map(|func| clamp_layout(ix, func))
+      .collect::<Vec<Clamp>>();
    let [clamp] = clamps[..] else {
       return Err(format!(
          "clamp_scroll_position matched {} times",
@@ -159,31 +153,11 @@ struct Clamp {
    max_offset:    usize,
 }
 
-/// How `clamp_scroll_position` writes the handle.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ClampShape {
-   /// The scroll range as one 8-byte write.
-   Whole,
-   /// From 101991: the box's bounds go in between the borrow's check and the
-   /// borrow, the handle's register then moves on to its state, and the range
-   /// is two floats right after the bounds.
-   Split,
-}
-
-impl ClampShape {
-   const fn borrow_reach(self) -> usize {
-      match self {
-         Self::Whole => BORROW_REACH,
-         Self::Split => BORROW_REACH * 2,
-      }
-   }
-}
-
 /// `Interactivity::clamp_scroll_position(&self, bounds, style, window, cx)`:
 /// it loads `self.scroll_offset`, then borrows `self.tracked_scroll_handle`
 /// mutably, and writes the box's bounds (16 bytes) and the scroll range (8
 /// bytes) into the handle.
-fn clamp_layout(ix: &Index<'_>, func: &Func<'_>, shape: ClampShape) -> Option<Clamp> {
+fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
    let this = ix.isa.arg(0)?;
    let steps = func.steps();
    let masks = holders(ix.isa, &steps, this);
@@ -203,16 +177,80 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>, shape: ClampShape) -> Option<Cl
          }
       })
       .collect::<Vec<_>>();
-   let (handle_at, handle, tracked, borrow) = loads.iter().find_map(|&(at, reg, offset)| {
-      let to = steps.len().min(at + 1 + shape.borrow_reach());
-      borrows_mut(&steps[at + 1..to], reg)
-         .map(|flag| (at, reg, offset, flag))
-   })?;
+   let (handle_at, handle, tracked, borrow, split) =
+      loads.iter().find_map(|&(at, reg, offset)| {
+         let tail = &steps[at + 1..];
+         if let Some(flag) = borrows_mut(&tail[..tail.len().min(BORROW_REACH)], reg) {
+            return Some((at, reg, offset, flag, None));
+         }
+         // Windows 101989 and Linux 102204 copy the bounds before marking
+         // the borrow.
+         let flag = borrows_mut(&tail[..tail.len().min(16)], reg)?;
+         let fields = split_range(ix, tail, reg, flag)?;
+         Some((at, reg, offset, flag, Some(fields)))
+      })?;
    let scroll_offset = loads
       .iter()
       .find(|&&(at, _, offset)| at < handle_at && offset != tracked)?
       .2;
-   let writes = biased_writes(ix, &steps[handle_at..], handle, shape == ClampShape::Split);
+   let (bounds, max_offset) = match split {
+      Some(fields) => fields,
+      None => packed_range(ix, &steps[handle_at..], handle, borrow)?,
+   };
+   Some(Clamp {
+      tracked: usize::try_from(tracked).ok()?,
+      scroll_offset: usize::try_from(scroll_offset).ok()?,
+      borrow: usize::try_from(borrow).ok()?,
+      bounds,
+      max_offset,
+   })
+}
+
+/// They advance the handle to the `RefCell` payload for a second borrow.
+/// Its two range floats follow the same bounds it wrote in the first borrow.
+fn split_range(
+   ix: &Index<'_>,
+   steps: &[Step],
+   handle: Reg,
+   borrow: isize,
+) -> Option<(usize, usize)> {
+   let bias = borrow + 8;
+   let at = steps.windows(2).position(|pair| {
+      pair[0].op
+         == Op::Store {
+            value:  Value::Imm(u64::MAX),
+            base:   handle,
+            offset: borrow,
+            size:   8,
+         }
+         && pair[1].op
+            == Op::Offset {
+               reg:    handle,
+               base:   handle,
+               offset: bias,
+            }
+   })?;
+   let before = biased_writes(ix, &steps[..at], handle);
+   let after = biased_writes(ix, &steps[at + 2..], handle);
+   let &[(bounds, 16), (x, 4), (y, 4)] = after.as_slice() else {
+      return None;
+   };
+   if bounds < 0 || x != bounds + 16 || y != x + 4 || !before.contains(&(bounds + bias, 16)) {
+      return None;
+   }
+   Some((
+      usize::try_from(bounds + bias).ok()?,
+      usize::try_from(x + bias).ok()?,
+   ))
+}
+
+fn packed_range(
+   ix: &Index<'_>,
+   steps: &[Step],
+   handle: Reg,
+   borrow: isize,
+) -> Option<(usize, usize)> {
+   let writes = biased_writes(ix, steps, handle);
    let sized = |size: usize| {
       let found = writes
          .iter()
@@ -224,24 +262,7 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>, shape: ClampShape) -> Option<Cl
          _ => None,
       }
    };
-   let bounds = sized(16)?;
-   let max_offset = match shape {
-      ClampShape::Whole => sized(8)?,
-      ClampShape::Split => {
-         let range = bounds + 16;
-         [range, range + 4]
-            .iter()
-            .all(|&float| writes.contains(&(float.cast_signed(), 4)))
-            .then_some(range)?
-      },
-   };
-   Some(Clamp {
-      tracked: usize::try_from(tracked).ok()?,
-      scroll_offset: usize::try_from(scroll_offset).ok()?,
-      borrow: usize::try_from(borrow).ok()?,
-      bounds,
-      max_offset,
-   })
+   Some((sized(16)?, sized(8)?))
 }
 
 /// The borrow flag of `RefCell::borrow_mut` on what `reg` points at: `cmp
@@ -276,14 +297,8 @@ fn borrows_mut(steps: &[Step], reg: Reg) -> Option<isize> {
 ///
 /// A register or stack slot keeps such a value until another one replaces
 /// it: a branch that clears it to null can come before the writes in address
-/// order. ELF builds spill the field's address and reload it. With `advances`
-/// a constant added to such a register in place counts too.
-fn biased_writes(
-   ix: &Index<'_>,
-   steps: &[Step],
-   base: Reg,
-   advances: bool,
-) -> Vec<(isize, usize)> {
+/// order. ELF builds spill the field's address and reload it.
+fn biased_writes(ix: &Index<'_>, steps: &[Step], base: Reg) -> Vec<(isize, usize)> {
    let mut bias = HashMap::from([(base, 0_isize)]);
    let mut spills = HashMap::<(Reg, isize), isize>::new();
    let mut writes = Vec::new();
@@ -317,7 +332,7 @@ fn biased_writes(
             reg,
             base: from,
             offset,
-         } if advances || reg != from => {
+         } if reg != from => {
             if let Some(&at) = bias.get(&from) {
                bias.insert(reg, at + offset);
             }
@@ -401,7 +416,7 @@ fn setter_layout(ix: &Index<'_>, func: &Func<'_>, borrow: usize) -> Option<(usiz
    {
       return None;
    }
-   let floats = biased_writes(ix, tail, cell, false)
+   let floats = biased_writes(ix, tail, cell)
       .into_iter()
       .filter(|&(at, size)| size == 4 && at != borrow)
       .map(|(at, _)| at)
@@ -836,4 +851,34 @@ fn left_button(ix: &Index<'_>, wrappers: &[usize], pressed_button: usize) -> Fou
       _ => return Err(format!("pressed_button comparisons: {ranked:x?}")),
    };
    u8::try_from(value).map(Some).map_err(|err| err.to_string())
+}
+
+#[test]
+fn split_range_needs_the_same_bounds_across_borrows() {
+   use crate::index::test_image::{
+      BASE,
+      macho,
+   };
+
+   let find = |bounds, y| {
+      let code = vec![
+         0x48, 0x8B, 0x41, 0x78, // load scroll_offset
+         0x48, 0x8B, 0x51, 0x70, // load tracked_scroll_handle
+         0x48, 0x83, 0x7A, 0x10, 0, // check borrow
+         0x75, 0x02, 0x90, 0x90, 0x0F, 0x11, 0x42, bounds, // first bounds
+         0x90, 0x90, 0x90, 0x48, 0xC7, 0x42, 0x10, 0xFF, 0xFF, 0xFF, 0xFF, 0x48, 0xFF, 0x42,
+         0x10, // release
+         0x48, 0xC7, 0x42, 0x10, 0xFF, 0xFF, 0xFF, 0xFF, 0x48, 0x83, 0xC2,
+         0x18, // advance to payload
+         0xF3, 0x0F, 0x11, 0x42, 0x40, // x
+         0xF3, 0x0F, 0x11, 0x4A, y, 0x0F, 0x11, 0x52, 0x30, // second bounds
+         0xC3,
+      ];
+      let image = macho(code, &[1]);
+      let ix = Index::new(&image, Isa::X86_64 { win64: true });
+      clamp_layout(&ix, &ix.func(BASE).unwrap()).map(|clamp| (clamp.bounds, clamp.max_offset))
+   };
+   assert_eq!(find(0x48, 0x44), Some((0x48, 0x58)));
+   assert_eq!(find(0x40, 0x44), None);
+   assert_eq!(find(0x48, 0x48), None);
 }

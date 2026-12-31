@@ -190,6 +190,8 @@ pub mod mana_theme;
 #[cfg(desktop_locators)]
 mod metallib;
 #[cfg(desktop_locators)]
+mod spirv;
+#[cfg(desktop_locators)]
 pub mod select;
 
 use phoenix_hook::{
@@ -913,6 +915,15 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "gif tab row",
+      families: DESKTOP,
+      run:      |ix| {
+         gif_picker::gif_tab_row(ix)
+            .map(|site| site.map_or_else(|| "no GIF tab".to_owned(), |site| format!("{site:#x}")))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "gif front page",
       families: DESKTOP,
       run:      |ix| gif_picker::gif_front_page(ix).and_then(|func| hookable(ix, func)),
@@ -923,7 +934,7 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| {
          let render = hookable(ix, gif_picker::gif_picker(ix)?.render)?;
-         let found = gif_picker::gif_search(ix)?;
+         let found = gif_picker::gif_search(ix, gif_picker::gif_front_page(ix)?)?;
          let changed = hookable(ix, found.query_changed)?;
          let spawn = hookable(ix, found.spawn)?;
          Ok(format!(
@@ -1246,6 +1257,16 @@ pub const LOCATORS: &[Locator] = &[
       name:     "status menu",
       families: DESKTOP,
       run:      |ix| on_profiles_target(ix, || menu::status_menu(ix).map(|found| format!("{found:#x}"))),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "attach menu",
+      families: DESKTOP,
+      run:      |ix| {
+         on_profiles_target(ix, || {
+            menu::attach_menu(ix).map(|found| format!("{found:#x}"))
+         })
+      },
    },
    #[cfg(desktop_locators)]
    Locator {

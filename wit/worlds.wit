@@ -51,6 +51,10 @@ world with-http {
    import http;
 }
 
+world with-links {
+   import links;
+}
+
 world with-database {
    import database;
 }
@@ -83,6 +87,10 @@ world with-global-shortcuts {
    import global-shortcuts;
 }
 
+world with-ipc {
+   import ipc;
+}
+
 /// Everything a plugin can import or export. A plugin's own world exports only the handlers it
 /// implements; the host takes each one but `lifecycle` as optional.
 world plugin {
@@ -90,6 +98,7 @@ world plugin {
    include with-rewrite;
    include with-discord-write;
    include with-http;
+   include with-links;
    include with-database;
    include with-files;
    include with-file-picker;
@@ -98,6 +107,7 @@ world plugin {
    include with-gateway-send;
    include with-spotify;
    include with-global-shortcuts;
+   include with-ipc;
    export settings-handler;
    export ui-handler;
    export menu-handler;
@@ -120,4 +130,5 @@ world plugin {
    export stopping-handler;
    export gateway-send-handler;
    export dm-list-handler;
+   export ipc-handler;
 }

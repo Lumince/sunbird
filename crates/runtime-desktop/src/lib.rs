@@ -309,6 +309,7 @@ use crate::os::{
    Os,
 };
 
+pub use js::ui::intercept_send_body;
 #[cfg(target_os = "linux")]
 pub use safe_mode::begin as begin_safe_mode;
 
@@ -3257,6 +3258,9 @@ fn open_url(url: &str) -> Result<(), phoenix_ui_desktop::Error> {
    #[cfg(any(windows, target_os = "linux"))]
    if is_page_link(url) {
       return open_in_phoenix(url);
+   }
+   if phoenix_runtime::permissions::app_url(url) {
+      return phoenix_ui_desktop::open_app(url);
    }
    phoenix_ui_desktop::open_url(url)
 }

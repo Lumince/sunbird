@@ -608,6 +608,12 @@ pub fn open_url(url: &str) -> Result<(), Error> {
    Os::open(url)
 }
 
+/// Hands `url` to the app registered for its scheme. The caller checks that it
+/// is an app's link and not a file or a script.
+pub fn open_app(url: &str) -> Result<(), Error> {
+   Os::open(url)
+}
+
 /// Waits for the URL handler's launch result on a background worker.
 /// Never call this on the UI thread. The opener can block, and Windows
 /// may pump messages and re-enter GPUI during `ShellExecuteW`.

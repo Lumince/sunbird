@@ -788,6 +788,7 @@ pub enum Event {
    ReadySupplemental,
    ChannelCreate,
    VoiceStateUpdateBatch,
+   VoiceServerUpdate,
    StreamCreate,
    StreamDelete,
    MessageCreate,
@@ -809,6 +810,7 @@ impl Event {
          Self::ReadySupplemental => "READY_SUPPLEMENTAL",
          Self::ChannelCreate => "CHANNEL_CREATE",
          Self::VoiceStateUpdateBatch => "VOICE_STATE_UPDATE_BATCH",
+         Self::VoiceServerUpdate => "VOICE_SERVER_UPDATE",
          Self::StreamCreate => "STREAM_CREATE",
          Self::StreamDelete => "STREAM_DELETE",
          Self::MessageCreate => "MESSAGE_CREATE",
@@ -933,6 +935,7 @@ impl Draft {
 /// A message as Discord took it from the gateway, after the plugin saw it.
 #[derive(Deserialize)]
 pub struct Received {
+   /// Text from Discord, and a number from some plugins.
    #[serde(default)]
    channel_id:        serde_json::Value,
    #[serde(default)]
@@ -1693,6 +1696,24 @@ impl App {
       }
    }
 
+   /// Every row the plugin added to the menu of the message box's `+` button,
+   /// in the order it added them. They answer as rows on the open channel.
+   #[must_use]
+   pub fn attach_actions(&self) -> Vec<ChannelAction<'_>> {
+      RECORDER
+         .actions(MenuTarget::Attach)
+         .into_iter()
+         .map(|(id, label)| {
+            ChannelAction {
+               app: self,
+               id,
+               target: MenuTarget::Attach,
+               label,
+            }
+         })
+         .collect()
+   }
+
    /// Every row the plugin added to the menu where you set your status, in
    /// the order it added them. They answer as rows on yourself. Empty on a
    /// client with no such menu.
@@ -1771,6 +1792,7 @@ impl App {
             ChannelAction {
                app: self,
                id,
+               target: MenuTarget::Channel,
                label,
             }
          })
@@ -3967,11 +3989,13 @@ impl ServerAction<'_> {
    }
 }
 
-/// A row a plugin added to the menu on a channel.
+/// A row a plugin added to the menu on a channel, or to the one of a message
+/// box's `+` button.
 pub struct ChannelAction<'app> {
-   app:   &'app App,
-   id:    u64,
-   label: String,
+   app:    &'app App,
+   id:     u64,
+   target: MenuTarget,
+   label:  String,
 }
 
 impl ChannelAction<'_> {
@@ -3989,13 +4013,13 @@ impl ChannelAction<'_> {
    /// Whether the row shows in the menu on `channel`.
    #[must_use]
    pub fn shown_on(&self, channel: Channel) -> bool {
-      phoenix_runtime::wasm_menu_asked(self.id, MenuTarget::Channel, channel.0)
+      phoenix_runtime::wasm_menu_asked(self.id, self.target, channel.0)
          .expect("the plugin answers whether its row shows")
    }
 
    /// Presses the row in the menu on `channel` and waits for the plugin to finish.
    pub fn press(&self, channel: Channel) {
-      phoenix_runtime::wasm_menu_press(self.id, None, MenuTarget::Channel, channel.0);
+      phoenix_runtime::wasm_menu_press(self.id, None, self.target, channel.0);
       self.app.settle();
    }
 
@@ -4003,7 +4027,7 @@ impl ChannelAction<'_> {
    #[must_use]
    pub fn children(&self, channel: Channel) -> Vec<String> {
       let registered = RECORDER.action_children(self.id);
-      let dynamic = phoenix_runtime::wasm_menu_children(self.id, MenuTarget::Channel, channel.0)
+      let dynamic = phoenix_runtime::wasm_menu_children(self.id, self.target, channel.0)
          .expect("the plugin answers its submenu rows")
          .into_iter()
          .map(|choice| choice.label)
@@ -4017,7 +4041,7 @@ impl ChannelAction<'_> {
 
    /// Presses submenu `row` in this action's menu on `channel` and waits.
    pub fn press_row(&self, row: u32, channel: Channel) {
-      phoenix_runtime::wasm_menu_press(self.id, Some(row), MenuTarget::Channel, channel.0);
+      phoenix_runtime::wasm_menu_press(self.id, Some(row), self.target, channel.0);
       self.app.settle();
    }
 }
@@ -4045,10 +4069,11 @@ pub fn run(test: &str, body: impl FnOnce(&App)) {
 ///
 /// For the same reasons as [`run`].
 pub fn run_with_storage(test: &str, storage: Option<&str>, body: impl FnOnce(&App)) {
-   run_with_settings(test, storage, &[], body);
+   run_with_settings(test, storage, &[], &[], body);
 }
 
-/// Like [`run_with_storage`], with the user's choices in place before migration.
+/// Like [`run_with_storage`], with the user's choices in place before migration
+/// and `scripts`, JS plugins by name, bundled beside the plugin.
 ///
 /// # Panics
 ///
@@ -4057,6 +4082,7 @@ pub fn run_with_settings(
    test: &str,
    storage: Option<&str>,
    settings: &[(&str, Chosen)],
+   scripts: &[(&str, &str)],
    body: impl FnOnce(&App),
 ) {
    // Without the test binary's own crate name, as the test harness spells it.
@@ -4069,7 +4095,7 @@ pub fn run_with_settings(
 
    if let Some(host) = env::var(AS).ok().and_then(|host| host.parse::<Host>().ok()) {
       let paths = Paths::from_env(host).unwrap_or_else(|err| panic!("{err}"));
-      let session = Session::start_with_storage(&paths, host, &plugin, storage, settings)
+      let session = Session::start_with_storage(&paths, host, &plugin, storage, settings, scripts)
          .unwrap_or_else(|err| panic!("{err}"));
       match session.state().unwrap_or_else(|err| panic!("{err}")) {
          PluginState::Unsupported { .. } => {},

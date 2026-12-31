@@ -86,6 +86,7 @@ names! {
       TypingStart = "TYPING_START",
       VoiceStateUpdate = "VOICE_STATE_UPDATE",
       VoiceStateUpdateBatch = "VOICE_STATE_UPDATE_BATCH",
+      VoiceServerUpdate = "VOICE_SERVER_UPDATE",
       StreamCreate = "STREAM_CREATE",
       StreamDelete = "STREAM_DELETE",
       PassiveUpdateV2 = "PASSIVE_UPDATE_V2",
@@ -712,6 +713,13 @@ impl<'a> UserSettings<'a> {
    #[must_use]
    pub fn locale(&self) -> Option<&'a str> {
       let value = message(self.0, 12).and_then(|localization| message(localization, 1))?;
+      str::from_utf8(message(value, 1)?).ok()
+   }
+
+   /// `status.status`: `online`, `idle`, `dnd` or `invisible`.
+   #[must_use]
+   pub fn status(&self) -> Option<&'a str> {
+      let value = message(self.0, 11).and_then(|status| message(status, 1))?;
       str::from_utf8(message(value, 1)?).ok()
    }
 
