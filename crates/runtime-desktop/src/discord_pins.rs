@@ -8,6 +8,7 @@
 use std::{
    collections::HashMap,
    sync::{
+      LazyLock,
       Mutex,
       PoisonError,
    },
@@ -120,7 +121,13 @@ impl Pins {
       tested
    }
 
+   /// Whether `installed` is a build these pins list or this Sunbird was made
+   /// for, which the last release's pins can be too old to say.
    pub fn is_tested(&self, installed: &str) -> bool {
+      self.lists(installed) || BUILT_IN.lists(installed)
+   }
+
+   fn lists(&self, installed: &str) -> bool {
       let installed = parts(installed);
       installed.is_some()
          && self
@@ -160,6 +167,14 @@ impl Pins {
       }
    }
 }
+
+/// The pins this Sunbird was built with.
+static BUILT_IN: LazyLock<Pins> = LazyLock::new(|| {
+   Pins::parse(include_bytes!("../../../web/discord.json")).unwrap_or_else(|err| {
+      log::warn!("discord pins built in: {err}");
+      Pins::default()
+   })
+});
 
 static LAST: Mutex<Option<Pins>> = Mutex::new(None);
 
@@ -298,6 +313,16 @@ mod tests {
       assert!(!pins.is_tested("2.0.100900"));
       assert!(!pins.is_tested("unknown"));
       assert!(!self::pins(None).is_tested("0.1.0.2498"));
+   }
+
+   #[test]
+   fn a_build_this_sunbird_was_made_for_is_tested_whatever_the_pins_say() {
+      let own = BUILT_IN.tested();
+      assert!(!own.is_empty());
+      for version in own {
+         assert!(!pins(None).lists(version));
+         assert!(pins(None).is_tested(version));
+      }
    }
 
    #[test]

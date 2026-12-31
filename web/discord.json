@@ -56,7 +56,8 @@
     "linux-x86_64": {
       "version": "2.0.102043",
       "url": "https://development.dl2.discordapp.net/distro/phoenix/development/linux/x64/2.0.102043/full.distro",
-      "sha256": "7d77c3b393f61941f92a42d99645b19c43b705d450776570ec7ce0a825de6364"
+      "sha256": "7d77c3b393f61941f92a42d99645b19c43b705d450776570ec7ce0a825de6364",
+      "size": 367373108
     },
     "linux-aarch64": {
       "version": "0.1.0.2498",
