@@ -136,6 +136,9 @@ pub struct RenderedAccessory {
    pub markup:     Option<Arc<crate::markup::Prepared>>,
    /// Earlier versions, drawn above the body.
    pub edits:      Vec<String>,
+   /// Text and its color at the end of a reply's line about the message it
+   /// answers.
+   pub reply:      Vec<(String, Option<u32>)>,
    /// Washed over the row's background, its alpha the strength.
    pub row:        Option<u32>,
    /// Hides Discord's own buttons in the toolbar over the message.
@@ -175,6 +178,7 @@ impl RenderedAccessory {
          timeout: None,
          markup: None,
          edits: Vec::new(),
+         reply: Vec::new(),
          row: None,
          bare: false,
          gray: false,
@@ -204,6 +208,14 @@ impl RenderedAccessory {
                .pieces
                .into_iter()
                .map(|piece| piece.text)
+               .collect();
+         },
+         Decoration::MessageReply => {
+            item.reply = rendered
+               .pieces
+               .into_iter()
+               .filter(|piece| !piece.text.is_empty())
+               .map(|piece| (piece.text, piece.color))
                .collect();
          },
          Decoration::MessageRow => item.row = rendered.tint,
@@ -337,7 +349,7 @@ pub fn active() -> bool {
 }
 
 /// The places wasm decorators draw on a message.
-const MESSAGE_PLACES: [Decoration; 10] = [
+const MESSAGE_PLACES: [Decoration; 11] = [
    Decoration::MessageContent,
    Decoration::MessageHeader,
    Decoration::TimeoutTooltip,
@@ -345,6 +357,7 @@ const MESSAGE_PLACES: [Decoration; 10] = [
    Decoration::MessageText,
    Decoration::MessageMark,
    Decoration::MessageEdits,
+   Decoration::MessageReply,
    Decoration::MessageRow,
    Decoration::MessageToolbar,
    Decoration::MessageMedia,
@@ -578,6 +591,7 @@ fn lookup_cached(message_id: u64, render: RenderContext) -> Option<Vec<RenderedA
       item.tint.is_some()
          || item.text_color.is_some()
          || !item.edits.is_empty()
+         || !item.reply.is_empty()
    });
    if publish(message_id, items, revision) && recolors {
       render.redraw_tint();
@@ -663,6 +677,26 @@ pub fn cached_edits(message_id: u64) -> Vec<String> {
             .map(|item| item.edits.clone())
       })
       .unwrap_or_default()
+}
+
+/// What plugins draw at the end of the reply line of `message_id`, as text and
+/// its color.
+pub fn cached_reply(message_id: u64) -> Vec<(String, Option<u32>)> {
+   CACHE.read().map_or_else(
+      |_| Vec::new(),
+      |cache| {
+         cache
+            .get(message_id)
+            .map(|entry| {
+               entry
+                  .shown()
+                  .iter()
+                  .flat_map(|item| item.reply.iter().cloned())
+                  .collect()
+            })
+            .unwrap_or_default()
+      },
+   )
 }
 
 /// Whether a plugin hides Discord's own buttons in the toolbar over

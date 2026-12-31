@@ -884,6 +884,53 @@ fn append_text(
    }
 }
 
+/// Whether [`append_note`] draws on this build.
+pub fn draws_text() -> bool {
+   SYMBOLS.get().is_some_and(|symbols| symbols.nodes.text.is_some())
+}
+
+/// Adds `text` to `node` in the size of Discord's timestamps and in `color`, or
+/// its muted one. It keeps its width where the row runs out of space.
+///
+/// # Safety
+///
+/// On the render thread, with `node` the live handle of a node being built.
+pub unsafe fn append_note(node: *mut c_void, text: &str, color: Option<u32>) -> *mut c_void {
+   let Some((nodes, fns)) = SYMBOLS
+      .get()
+      .and_then(|symbols| Some((&symbols.nodes, symbols.nodes.text.as_ref()?)))
+   else {
+      return node;
+   };
+   let color = color.map_or_else(
+      || crate::mana_theme::sunbird_palette().text_muted.to_rgba_u32(),
+      accessories::argb_to_rgba,
+   );
+   let text = SmolStr::new(text);
+   // SAFETY: as in `append_text`.
+   unsafe {
+      let mut note = (fns.new)();
+      if note.is_null() {
+         return node;
+      }
+      if let Some(style) = fns.node.and_then(|getter| Style::of_node(getter, note)) {
+         style.length(style.at.font_size, crate::gpui::zoomed(12.0));
+         style.length(style.at.line_height, crate::gpui::zoomed(18.0));
+         style.length(style.at.margin[3], crate::gpui::zoomed(4.0));
+         style.float(style.at.flex_shrink, 0.0);
+      }
+      note = (fns.color)(note, color);
+      if !note.is_null() {
+         note = (fns.push)(note, &raw const text);
+      }
+      if note.is_null() {
+         node
+      } else {
+         (nodes.child_node)(node, note)
+      }
+   }
+}
+
 /// `child_node` adding the name wrapper, then the decorations' icons, or
 /// their text where they drew none. The island hands it what the builder's
 /// frame slots are addressed from as `frame`.
