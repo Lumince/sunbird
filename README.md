@@ -181,7 +181,7 @@ The bundled plugins live in [`plugins/`](plugins/). CI packs the Rust plugins in
 | [`one-ping-per-dm`](plugins/one-ping-per-dm) | Pings only for the first unread message of a DM, until you read it (Windows and Linux) |
 | [`streamer-mode-on-stream`](plugins/streamer-mode-on-stream) | Turns on Streamer Mode while you stream in Discord, like Vencord's StreamerModeOnStream (Windows and Linux) |
 | [`who-reacted`](plugins/who-reacted) | Shows the avatars of who reacted on each reaction (Windows, Linux) |
-| [`reply-timestamp`](plugins/reply-timestamp) | Shows when the message a reply answers was sent (Desktop) |
+| [`reply-timestamp`](plugins/reply-timestamp) | Shows when the message a reply answers was sent, at the end of the line above the reply (Windows and Linux) |
 | [`open-in-app`](plugins/open-in-app) | Opens Spotify, Steam, Epic Games, Tidal and Apple Music links in their apps instead of your browser (Windows) |
 | [`direct-file-download`](plugins/direct-file-download) | Saves files from chat straight to your Downloads folder instead of opening your browser (Windows) |
 | [`no-system-badge`](plugins/no-system-badge) | Hides the unread badge on the system tray icon and the taskbar or Dock (Desktop) |

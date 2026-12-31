@@ -2,13 +2,20 @@
   "desktop": {
     "linux": "2.0.102043",
     "macos": "2.0.101652",
-    "windows": "2.0.102043"
+    "windows": "2.0.102170"
   },
   "distros": {
     "windows-x86_64": {
-      "version": "2.0.102043",
-      "url": "https://development.dl2.discordapp.net/distro/phoenix/development/win/x64/2.0.102043/full.distro",
-      "sha256": "98f80e47fc1040c76f6a5e834be4fc5958a8e38b16de2c5df339f4d258f474b3"
+      "version": "2.0.102170",
+      "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/win/x64/2.0.102170/full.distro",
+      "sha256": "c021712ca57c9ada6001a7b99371de1fa2099c6e1126ea0d4b402d4eb947108a",
+      "size": 231358939,
+      "previous": {
+        "version": "2.0.102043",
+        "url": "https://development.dl2.discordapp.net/distro/phoenix/development/win/x64/2.0.102043/full.distro",
+        "sha256": "98f80e47fc1040c76f6a5e834be4fc5958a8e38b16de2c5df339f4d258f474b3",
+        "size": 253840336
+      }
     },
     "windows-aarch64": {
       "version": "2.0.101652",

@@ -1,5 +1,5 @@
 //! Shows when the message a reply answers was sent, like Vencord's
-//! `ReplyTimestamp`, next to the reply's author. A message's id tells its time,
+//! `ReplyTimestamp`, at the end of the line that shows it. An id tells its time,
 //! so this works for one that is deleted or not loaded too.
 
 use std::cell::{
@@ -17,8 +17,6 @@ use sunbird::plugin::{
    stores::drawn_message,
    ui::{
       Decorator,
-      Glyph,
-      GlyphArt,
       Piece,
       Rendered,
       decorate,
@@ -37,21 +35,16 @@ struct Options {
    hours24: bool,
 }
 
-/// After message-latency's icon and text, which are 0 and 1, so neither pair is
-/// split.
-const PRIORITY: i32 = 2;
 const DISCORD_EPOCH: u64 = 1_420_070_400_000;
 const DAY: i64 = 86_400;
 /// Discord's message type for a reply.
 const REPLY: u64 = 19;
-const MUTED: u32 = 0xFF80_848E;
-const ARROW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.7 5.3a1 1 0 0 1 0 1.4L6.4 10H13a8 8 0 0 1 8 8v1a1 1 0 1 1-2 0v-1a6 6 0 0 0-6-6H6.4l3.3 3.3a1 1 0 1 1-1.4 1.4l-5-5a1 1 0 0 1 0-1.4l5-5a1 1 0 0 1 1.4 0z"/></svg>"#;
 const MONTHS: [&str; 12] = [
    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
 thread_local! {
-   static HEADER: RefCell<Option<Decorator>> = const { RefCell::new(None) };
+   static LINE: RefCell<Option<Decorator>> = const { RefCell::new(None) };
    /// Whether the log already says that times can't be shown.
    static WARNED: Cell<bool> = const { Cell::new(false) };
 }
@@ -117,23 +110,24 @@ fn time(at: i64, reply: i64, hours24: bool) -> String {
 struct ReplyTimestamp;
 
 #[sunbird_sdk::plugin(
-   platform: "desktop",
+   platform: ["windows-x86_64", "linux-x86_64"],
    settings: Options,
    grants: [gateway],
    description: "Shows when the message a reply answers was sent",
-   version: "1.0.0",
+   version: "1.1.0",
+   min_sunbird: "2026.12.31.2139",
    author: "Lumince",
    enabled: false,
 )]
 impl Plugin for ReplyTimestamp {
    async fn init() -> Result<(), String> {
-      HEADER.set(Some(decorate(0, Decoration::MessageHeader.name(), PRIORITY)?));
+      LINE.set(Some(decorate(0, Decoration::MessageReply.name(), 0)?));
       Ok(())
    }
 
    async fn setting_changed(_key: OptionsKey, _options: Options) {
-      HEADER.with_borrow(|header| {
-         if let Some(decorator) = header {
+      LINE.with_borrow(|line| {
+         if let Some(decorator) = line {
             decorator.invalidate(None);
          }
       });
@@ -142,24 +136,12 @@ impl Plugin for ReplyTimestamp {
    fn render(_tag: u32, id: u64) -> Option<Rendered> {
       let replied = replied_to(&drawn_message(id)?)?;
       let text = time(sent_at(replied)?, sent_at(id)?, Options::load().hours24);
-      let arrow = Glyph {
-         art:   GlyphArt::Svg(ARROW.to_owned()),
-         color: Some(MUTED),
-         uri:   None,
-      };
       Some(Rendered {
-         pieces: vec![
-            Piece {
-               text:  String::new(),
-               color: None,
-               icons: vec![arrow],
-            },
-            Piece {
-               text,
-               color: Some(MUTED),
-               icons: Vec::new(),
-            },
-         ],
+         pieces: vec![Piece {
+            text,
+            color: None,
+            icons: Vec::new(),
+         }],
          tint:   None,
       })
    }

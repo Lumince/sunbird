@@ -181,6 +181,7 @@ mod user_settings;
 #[cfg(windows)]
 #[path = "../../inject/src/channel.rs"]
 mod channel;
+mod reply_line;
 #[cfg(windows)]
 #[path = "../../inject/src/version_info.rs"]
 mod version_info;
@@ -685,6 +686,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    let header = X86_CODE.then(|| headers::locate(&image, &ix));
    feature("accessories", || accessories::install(&image, &ix));
    feature("message_edits", || edits::install(&image, &ix));
+   feature("reply_line", || reply_line::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("message_toolbar", || message_toolbar::install(&image, &ix));
    #[cfg(all(x86_desktop, windows))]
@@ -2562,6 +2564,7 @@ impl Platform for Desktop {
       if decoration == Decoration::TimeoutTooltip && !headers::has_timeout_icon()
          || decoration == Decoration::MessageEdits
             && !(edits::installed() && accessories::tints_body())
+         || decoration == Decoration::MessageReply && !reply_line::installed()
          || decoration == Decoration::MessageToolbar
             && !context_menu::supports(MenuTarget::MessageToolbar)
          || decoration == Decoration::MessageMedia && !elements::grays()
@@ -2695,6 +2698,7 @@ fn redecorate(decoration: Decoration, id: Option<u64>) {
       | Decoration::MessageContentMarkup
       | Decoration::MessageText
       | Decoration::MessageEdits
+      | Decoration::MessageReply
       | Decoration::MessageRow
       | Decoration::MessageToolbar
       | Decoration::MessageMedia

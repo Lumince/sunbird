@@ -38,7 +38,8 @@ $Repo = "Lumince/sunbird"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $meta = cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $RepoRoot "Cargo.toml") | ConvertFrom-Json
 $TargetDir = [IO.Path]::GetFullPath($meta.target_directory)
-if (-not $Number) { $Number = ($meta.packages | Where-Object { $_.name -eq "phoenix-inject" }).version }
+# The launcher has a number of its own, which most releases leave alone.
+if (-not $Number) { $Number = ($meta.packages | Where-Object { $_.name -eq "phoenix-loader" }).version }
 $Work = Join-Path $TargetDir "sunbird-release"
 $Files = Join-Path $Work "files"
 $Plugins = Join-Path $Work "plugins"

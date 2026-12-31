@@ -17,15 +17,12 @@ const fn at(secs: u64) -> u64 {
 /// that minute is on the same day anywhere, March 9, 10 or 11.
 const SENT: u64 = 1_773_138_600;
 
-/// What the header says after the arrow.
+/// What the line above the reply says after the message it answers.
 fn shown(app: &App, message: &Message, id: u64) -> Option<String> {
    app.draw_message(message);
-   let header = app.decorations(Decoration::MessageHeader, id);
-   let [drawn] = header.as_slice() else {
-      return None;
-   };
-   assert_eq!(drawn.pieces.len(), 2, "the arrow and the time");
-   Some(drawn.text())
+   assert!(app.decorations(Decoration::MessageHeader, id).is_empty());
+   let line = app.decorations(Decoration::MessageReply, id);
+   line.first().map(|drawn| drawn.text())
 }
 
 scenario!(a_reply_tells_when_its_message_was_sent, |app| {

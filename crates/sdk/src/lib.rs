@@ -559,6 +559,10 @@ names! {
       /// an earlier version, oldest first, drawn dimmed in the message's type with Discord's
       /// "(edited)" after it. Hosts from before it refuse it as `not-found-in-this-build`.
       MessageEdits = "message-edits",
+      /// At the end of the line above a reply that shows the message it answers, on Desktop
+      /// x86-64. The id is the reply's. Only text is drawn, in Discord's muted color without one
+      /// of its own. Hosts from before it refuse it as `not-found-in-this-build`.
+      MessageReply = "message-reply",
       /// A message's row, on Desktop. The id is the message's. Pieces are not drawn: the tint
       /// washes the row's background, its alpha the strength. Hosts from before it refuse it as
       /// `not-found-in-this-build`.
