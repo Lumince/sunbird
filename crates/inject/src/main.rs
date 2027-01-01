@@ -20,9 +20,10 @@
 //!
 //! `--discord <dir>`, or `SUNBIRD_DISCORD`, starts the Discord Phoenix in
 //! `dir` (an install folder holding `app`, or the folder holding the
-//! executable). Installing saves it in `discord.txt`, which later starts
-//! follow. Without one saved, the launcher looks for Phoenix installs under
-//! `%LOCALAPPDATA%` and asks which to use when it finds several.
+//! executable). Installed launchers save `--discord`'s in `discord.txt`, which
+//! later starts follow, as Windows runs the startup entry without it. Without
+//! one saved, the launcher looks for Phoenix installs under `%LOCALAPPDATA%`
+//! and asks which to use when it finds several.
 //!
 //! When it finds none, it offers to install Discord Phoenix into
 //! `%LOCALAPPDATA%\DiscordPhoenix\app`, the official installer's folder: the
@@ -778,9 +779,9 @@ mod windows {
          .and_then(|()| fs::write(home.join(DISCORD_FILE), saved.as_os_str().as_encoded_bytes()));
    }
 
-   /// The folder holding Discord's executable: `--discord`'s, saved when this
-   /// run installs Sunbird, else `SUNBIRD_DISCORD`'s, else the saved one
-   /// unless this run installs, else the only Phoenix install found or the
+   /// The folder holding Discord's executable: `--discord`'s, saved when
+   /// `remember` is set and Phoenix is there, else `SUNBIRD_DISCORD`'s, else
+   /// the saved one unless this run installs, else the only Phoenix install found or the
    /// one the user picks, which is saved. With none found, the one the user
    /// installs from the `wanted` channel's pins. `None` when the user closed a
    /// picker.
@@ -788,13 +789,14 @@ mod windows {
       local: &Path,
       home: &Path,
       asked: Option<PathBuf>,
+      remember: bool,
       installing: bool,
       wanted: Option<Channel>,
    ) -> misstep::Result<Option<PathBuf>> {
       let var = env::var_os(DISCORD_VAR).filter(|dir| !dir.is_empty());
       let mut pins = None;
       let (mut app, mut save) = if let Some(dir) = asked {
-         (crate::discord::app_in(&dir).unwrap_or(dir), installing)
+         (crate::discord::app_in(&dir).unwrap_or(dir), remember)
       } else if let Some(dir) = var {
          let dir = std::path::absolute(dir)?;
          (crate::discord::app_in(&dir).unwrap_or(dir), false)
@@ -1322,7 +1324,11 @@ mod windows {
       let no_runtime = launch_args.no_runtime;
       let installing =
          explicit.is_none() && !same_file(&env::current_exe()?, &home.join("sunbird.exe"));
-      let Some(app) = discord_app(&local, &home, launch_args.app, installing, asked)? else {
+      // A developer's run names its own phoenix.dll and leaves the saved one.
+      let remember = explicit.is_none();
+      let Some(app) =
+         discord_app(&local, &home, launch_args.app, remember, installing, asked)?
+      else {
          return Ok(());
       };
       let exe = phoenix_exe(&app)?;
