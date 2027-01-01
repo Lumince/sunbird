@@ -137,6 +137,26 @@ function Read-Conf([string]$sunbird) {
    }
 }
 
+# The names of the login entries that start a Discord channel install other than
+# $discord, without the ones switched off in Task Manager.
+function Other-Startups([string]$discord) {
+   $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+   $approved = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+   $entries = Get-ItemProperty $run -ErrorAction SilentlyContinue
+   $states = Get-ItemProperty $approved -ErrorAction SilentlyContinue
+   foreach ($channel in "Discord", "DiscordPTB", "DiscordCanary", "DiscordDevelopment") {
+      $root = Join-Path $Local $channel
+      if ($root -eq $discord) { continue }
+      foreach ($entry in @($entries.PSObject.Properties)) {
+         if ("$($entry.Value)".IndexOf("$root\", [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+         # Task Manager marks a switched-off entry with an odd first byte.
+         $state = @($states.($entry.Name))
+         if ($state[0] -is [byte] -and ($state[0] -band 1)) { continue }
+         $entry.Name
+      }
+   }
+}
+
 # Left by an older pack when automatic updates were off before it.
 $WasOff = Join-Path $OldDest "auto-update-was-off"
 
@@ -335,6 +355,22 @@ $exe = Join-Path $Dest "sunbird.exe"
 $launchArgs = if ($phoenix.Discord) { "--discord `"$($phoenix.Discord)`"" } else { "" }
 foreach ($lnk in Shortcut-Paths) {
    [SunbirdPack.Shortcut]::Save($lnk, $exe, $launchArgs, $Dest, $exe, "Discord with Sunbird", $AppId)
+}
+
+# Discord's own startup entry opens its other copy beside this one, without the
+# plugins.
+if ($phoenix.Discord) {
+   $others = @(Other-Startups $phoenix.Discord)
+   if ($others) {
+      Say ""
+      Say "Another Discord on this PC also opens when Windows starts, without these plugins."
+      $answer = Read-Host "Stop that one from opening at startup? It stays installed. [Y/n]"
+      if ($answer -notmatch '^\s*n') {
+         $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+         foreach ($other in $others) { Remove-ItemProperty $run -Name $other -ErrorAction SilentlyContinue }
+         Say "Only '$Name' opens at startup now, unless you turned that off in its settings."
+      }
+   }
 }
 
 Say ""
