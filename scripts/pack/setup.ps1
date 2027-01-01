@@ -310,6 +310,9 @@ foreach ($file in "sunbird.exe", "phoenix.dll", "source.txt", "version.txt", "pa
    Copy-Item $from $to -Force
 }
 Unblock-All $Dest
+# Starting with Windows runs sunbird.exe alone, which then opens the Discord saved
+# here. Another one on this PC has a plugins folder of its own.
+if ($phoenix.Discord) { Write-Text (Join-Path $Dest "discord.txt") $phoenix.Discord }
 
 # Plugins: the loader reads them from its home's plugins folder. Ones added
 # by hand stay.
